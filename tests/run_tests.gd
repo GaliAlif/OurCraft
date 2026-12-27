@@ -2,6 +2,7 @@ extends SceneTree
 
 const TEST_FILES: Array[String] = [
 	"res://tests/test_voxel_math.gd",
+	"res://tests/test_chunk_data.gd",
 ]
 
 
