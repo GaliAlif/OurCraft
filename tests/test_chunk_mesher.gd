@@ -1,0 +1,175 @@
+extends RefCounted
+
+const BlockRegistryScript := preload("res://scripts/core/block_registry.gd")
+const ChunkDataScript := preload("res://scripts/world/chunk_data.gd")
+const ChunkMesherScript := preload("res://scripts/world/chunk_mesher.gd")
+
+
+func test_empty_chunk_no_geometry() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if mesh.opaque.verts.size() != 0:
+		return "expected 0 opaque verts"
+	if mesh.translucent.verts.size() != 0:
+		return "expected 0 translucent verts"
+	if mesh.collision_faces.size() != 0:
+		return "expected 0 collision faces"
+	return "OK"
+
+
+func test_single_block_emits_6_faces() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.BATU)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if mesh.opaque.verts.size() != 24:
+		return "expected 24 verts, got %d" % mesh.opaque.verts.size()
+	if mesh.opaque.indices.size() != 36:
+		return "expected 36 indices, got %d" % mesh.opaque.indices.size()
+	if mesh.collision_faces.size() != 36:
+		return "expected 36 collision verts, got %d" % mesh.collision_faces.size()
+	return "OK"
+
+
+func test_adjacent_blocks_cull_shared_face() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.BATU)
+	c.set_block(6, 10, 5, BlockRegistryScript.BATU)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if mesh.opaque.verts.size() != 40:
+		return "expected 40 verts (10 faces), got %d" % mesh.opaque.verts.size()
+	if mesh.opaque.indices.size() != 60:
+		return "expected 60 indices, got %d" % mesh.opaque.indices.size()
+	return "OK"
+
+
+func test_border_block_uses_neighbor_slice() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(15, 10, 5, BlockRegistryScript.BATU)
+
+	var empty_neighbor = ChunkDataScript.new(Vector2i(1, 0))
+	var mesh_open: Dictionary = ChunkMesherScript.build_mesh_data(
+		c, {Vector2i(1, 0): empty_neighbor.extract_edge_slice(Vector2i(-1, 0))}
+	)
+	if mesh_open.opaque.verts.size() != 24:
+		return "expected 24 verts with empty +X slice, got %d" % mesh_open.opaque.verts.size()
+
+	var solid_neighbor = ChunkDataScript.new(Vector2i(1, 0))
+	solid_neighbor.set_block(0, 10, 5, BlockRegistryScript.BATU)
+	var mesh_closed: Dictionary = ChunkMesherScript.build_mesh_data(
+		c, {Vector2i(1, 0): solid_neighbor.extract_edge_slice(Vector2i(-1, 0))}
+	)
+	if mesh_closed.opaque.verts.size() != 20:
+		return "expected 20 verts with solid +X slice, got %d" % mesh_closed.opaque.verts.size()
+	return "OK"
+
+
+func test_missing_neighbor_slice_skips_horizon_wall() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(15, 10, 5, BlockRegistryScript.BATU)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if mesh.opaque.verts.size() != 20:
+		return "expected 20 verts (missing +X treated opaque), got %d" % mesh.opaque.verts.size()
+	return "OK"
+
+
+func test_vertex_ao_darkens_occluded_corner() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.BATU)
+	c.set_block(6, 11, 5, BlockRegistryScript.BATU)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	var verts: PackedVector3Array = mesh.opaque.verts
+	var normals: PackedVector3Array = mesh.opaque.normals
+	var colors: PackedColorArray = mesh.opaque.colors
+
+	var min_near_wall: float = 2.0
+	var max_far_wall: float = 0.0
+	for i in range(verts.size()):
+		if normals[i] == Vector3.UP and is_equal_approx(verts[i].y, 11.0) and verts[i].x <= 6.01 and verts[i].x >= 4.99:
+			if is_equal_approx(verts[i].x, 6.0):
+				min_near_wall = minf(min_near_wall, colors[i].r)
+			elif is_equal_approx(verts[i].x, 5.0):
+				max_far_wall = maxf(max_far_wall, colors[i].r)
+
+	if min_near_wall >= 0.99:
+		return "expected occluded corner near wall to darken (< 0.99), got %f" % min_near_wall
+	if max_far_wall < 0.99:
+		return "expected unoccluded corner to be bright (~1.0), got %f" % max_far_wall
+	return "OK"
+
+
+func test_ao_diagonal_flip() -> String:
+	# Case A: occlude corner 0 & 2 -> ao0+ao2 < ao1+ao3 (flipped diagonal)
+	var c_a = ChunkDataScript.new(Vector2i.ZERO)
+	c_a.set_block(5, 10, 5, BlockRegistryScript.BATU)
+	c_a.set_block(4, 11, 4, BlockRegistryScript.BATU)
+	var mesh_a: Dictionary = ChunkMesherScript.build_mesh_data(c_a, {})
+
+	# Case B: occlude corner 1 -> ao0+ao2 > ao1+ao3 (default diagonal)
+	var c_b = ChunkDataScript.new(Vector2i.ZERO)
+	c_b.set_block(5, 10, 5, BlockRegistryScript.BATU)
+	c_b.set_block(6, 11, 4, BlockRegistryScript.BATU)
+	var mesh_b: Dictionary = ChunkMesherScript.build_mesh_data(c_b, {})
+
+	var diag_a := _extract_top_face_local_indices(mesh_a.opaque, Vector3(5, 11, 5))
+	var diag_b := _extract_top_face_local_indices(mesh_b.opaque, Vector3(5, 11, 5))
+	if diag_a.is_empty() or diag_b.is_empty():
+		return "could not locate top face on (5,10,5)"
+	if diag_a == diag_b:
+		return "expected quad diagonal to flip between opposite corner AO cases: %s" % [diag_a]
+	return "OK"
+
+
+func _extract_top_face_local_indices(surf: Dictionary, min_corner: Vector3) -> Array[int]:
+	var verts: PackedVector3Array = surf.verts
+	var normals: PackedVector3Array = surf.normals
+	var indices: PackedInt32Array = surf.indices
+	for q in range(0, indices.size(), 6):
+		var i0: int = indices[q]
+		if normals[i0] != Vector3.UP:
+			continue
+		var base_v: int = int(i0 / 4) * 4
+		var center := (verts[base_v] + verts[base_v + 1] + verts[base_v + 2] + verts[base_v + 3]) * 0.25
+		if center.distance_to(min_corner + Vector3(0.5, 0.0, 0.5)) < 0.05:
+			var out: Array[int] = []
+			for k in range(6):
+				out.append(indices[q + k] - base_v)
+			return out
+	return []
+
+
+func test_water_goes_to_translucent_no_collision() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.AIR)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if mesh.opaque.verts.size() != 0:
+		return "water must not emit opaque verts"
+	if mesh.translucent.verts.size() != 24:
+		return "expected 24 translucent verts for isolated water, got %d" % mesh.translucent.verts.size()
+	if mesh.collision_faces.size() != 0:
+		return "water must emit 0 collision faces"
+	var max_y: float = -1.0
+	for v in mesh.translucent.verts:
+		max_y = maxf(max_y, v.y)
+	if not is_equal_approx(max_y, 10.875):
+		return "expected lowered water top at 10.875, got %f" % max_y
+	return "OK"
+
+
+func test_face_winding_matches_normal() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.BATU)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	var verts: PackedVector3Array = mesh.opaque.verts
+	var normals: PackedVector3Array = mesh.opaque.normals
+	var indices: PackedInt32Array = mesh.opaque.indices
+	for t in range(0, indices.size(), 3):
+		var v0: Vector3 = verts[indices[t]]
+		var v1: Vector3 = verts[indices[t + 1]]
+		var v2: Vector3 = verts[indices[t + 2]]
+		var n: Vector3 = normals[indices[t]]
+		# Godot ArrayMesh uses CW front-face winding in right-handed Y-up space:
+		# (v1 - v0).cross(v2 - v0) points opposite to outward normal.
+		var d: float = (v1 - v0).cross(v2 - v0).dot(n)
+		if d >= 0.0:
+			return "triangle %d has reversed winding (dot=%f, normal=%s)" % [t / 3, d, n]
+	return "OK"
