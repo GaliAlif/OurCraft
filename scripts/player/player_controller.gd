@@ -13,11 +13,18 @@ const _Blocks := preload("res://scripts/core/block_registry.gd")
 var _pitch: float = 0.0
 var _spawn_point: Vector3 = Vector3(8.5, 32.0, 8.5)
 var _ready_for_physics: bool = false
+var camera: Camera3D
 
-@onready var camera: Camera3D = $Camera3D
+
+static func compute_water_jump_velocity(in_water: bool, at_surface: bool, jump_pressed: bool) -> float:
+	if not in_water or not jump_pressed:
+		return 0.0
+	# Surface exit hop (6.2 m/s) clears a 1-block shoreline/raft lip (y=23.0) from water surface (y=22.5).
+	return 6.2 if at_surface else 3.8
 
 
 func _ready() -> void:
+	camera = get_node_or_null("Camera3D") as Camera3D
 	floor_snap_length = 0.2
 	floor_max_angle = deg_to_rad(46.0)
 	if DisplayServer.get_name() != "headless":
@@ -27,7 +34,7 @@ func _ready() -> void:
 func spawn_in_world() -> void:
 	if chunk_manager != null and chunk_manager.has_method("initialize_spawn"):
 		_spawn_point = chunk_manager.initialize_spawn()
-		global_position = _spawn_point
+		position = _spawn_point
 		chunk_manager.viewer = self
 		_ready_for_physics = true
 
@@ -53,10 +60,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			camera.rotation.x = _pitch
 
 
-func _is_in_water() -> bool:
+func _is_water_at(y_offset: float) -> bool:
 	if chunk_manager == null or not chunk_manager.has_method("get_block_world"):
 		return false
-	var sample_pos := Vector3i(floori(global_position.x), floori(global_position.y + 0.5), floori(global_position.z))
+	var sample_pos := Vector3i(floori(position.x), floori(position.y + y_offset), floori(position.z))
 	return int(chunk_manager.get_block_world(sample_pos)) == _Blocks.AIR
 
 
@@ -64,16 +71,20 @@ func _physics_process(delta: float) -> void:
 	if not _ready_for_physics:
 		return
 
-	if global_position.y < -15.0:
-		global_position = _spawn_point
+	if position.y < -15.0:
+		if chunk_manager != null and chunk_manager.has_method("ensure_chunk_collision_at"):
+			chunk_manager.ensure_chunk_collision_at(_spawn_point)
+		position = _spawn_point
 		velocity = Vector3.ZERO
 		return
 
-	var in_water: bool = _is_in_water()
+	var in_water: bool = _is_water_at(0.5)
 	if in_water:
-		velocity.y = clampf(velocity.y - gravity * 0.25 * delta, -3.5, 4.2)
-		if Input.is_action_pressed("jump"):
-			velocity.y = 3.8
+		var at_surface: bool = (not _is_water_at(1.0)) or is_on_wall()
+		velocity.y = clampf(velocity.y - gravity * 0.25 * delta, -3.5, 6.5)
+		var swim_vy: float = compute_water_jump_velocity(true, at_surface, Input.is_action_pressed("jump"))
+		if swim_vy > 0.0:
+			velocity.y = swim_vy
 	else:
 		if not is_on_floor():
 			velocity.y -= gravity * delta

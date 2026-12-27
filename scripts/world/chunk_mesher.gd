@@ -145,12 +145,14 @@ static func _corner_ao(
 
 static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {}) -> Dictionary:
 	var opaque := _make_empty_surface()
+	var cutout := _make_empty_surface()
 	var translucent := _make_empty_surface()
 	var collision_faces := PackedVector3Array()
 
 	if chunk == null or chunk.max_non_air_y < 0:
 		return {
 			"opaque": opaque,
+			"cutout": cutout,
 			"translucent": translucent,
 			"collision_faces": collision_faces,
 		}
@@ -169,6 +171,12 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 	var op_colors: PackedColorArray = opaque.colors
 	var op_indices: PackedInt32Array = opaque.indices
 
+	var cu_verts: PackedVector3Array = cutout.verts
+	var cu_normals: PackedVector3Array = cutout.normals
+	var cu_uvs: PackedVector2Array = cutout.uvs
+	var cu_colors: PackedColorArray = cutout.colors
+	var cu_indices: PackedInt32Array = cutout.indices
+
 	var tr_verts: PackedVector3Array = translucent.verts
 	var tr_normals: PackedVector3Array = translucent.normals
 	var tr_uvs: PackedVector2Array = translucent.uvs
@@ -185,8 +193,9 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 					continue
 
 				var is_op: bool = _Blocks.is_opaque(bid)
+				var is_cutout: bool = bid == _Blocks.DAUN_TROPIS
 				var is_water: bool = bid == _Blocks.AIR
-				var emit_collision: bool = _Blocks.is_solid(bid) and bid != _Blocks.DAUN_TROPIS
+				var emit_collision: bool = _Blocks.is_solid(bid) and not is_cutout
 				var lower_top: bool = is_water and _sample_block(
 					blocks, lx, ly + 1, lz, slice_nx, slice_px, slice_nz, slice_pz, false
 				) == _Blocks.UDARA
@@ -230,7 +239,7 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 					var ao1: int = 3
 					var ao2: int = 3
 					var ao3: int = 3
-					if is_op:
+					if is_op or is_cutout:
 						ao0 = _corner_ao(blocks, lx, ly, lz, dir, f_verts[0], slice_nx, slice_px, slice_nz, slice_pz)
 						ao1 = _corner_ao(blocks, lx, ly, lz, dir, f_verts[1], slice_nx, slice_px, slice_nz, slice_pz)
 						ao2 = _corner_ao(blocks, lx, ly, lz, dir, f_verts[2], slice_nx, slice_px, slice_nz, slice_pz)
@@ -275,6 +284,38 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 							op_indices.append(base_idx + 0)
 							op_indices.append(base_idx + 2)
 							op_indices.append(base_idx + 3)
+					elif is_cutout:
+						var base_idx: int = cu_verts.size()
+						cu_verts.append(qv0)
+						cu_verts.append(qv1)
+						cu_verts.append(qv2)
+						cu_verts.append(qv3)
+						cu_normals.append(f_normal)
+						cu_normals.append(f_normal)
+						cu_normals.append(f_normal)
+						cu_normals.append(f_normal)
+						cu_uvs.append(Vector2(u0, v0_uv))
+						cu_uvs.append(Vector2(u1, v0_uv))
+						cu_uvs.append(Vector2(u1, v1_uv))
+						cu_uvs.append(Vector2(u0, v1_uv))
+						cu_colors.append(Color(c0, c0, c0, 1.0))
+						cu_colors.append(Color(c1, c1, c1, 1.0))
+						cu_colors.append(Color(c2, c2, c2, 1.0))
+						cu_colors.append(Color(c3, c3, c3, 1.0))
+						if flip_diag:
+							cu_indices.append(base_idx + 1)
+							cu_indices.append(base_idx + 2)
+							cu_indices.append(base_idx + 3)
+							cu_indices.append(base_idx + 1)
+							cu_indices.append(base_idx + 3)
+							cu_indices.append(base_idx + 0)
+						else:
+							cu_indices.append(base_idx + 0)
+							cu_indices.append(base_idx + 1)
+							cu_indices.append(base_idx + 2)
+							cu_indices.append(base_idx + 0)
+							cu_indices.append(base_idx + 2)
+							cu_indices.append(base_idx + 3)
 					else:
 						var base_idx: int = tr_verts.size()
 						tr_verts.append(qv0)
@@ -314,6 +355,12 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 	opaque.colors = op_colors
 	opaque.indices = op_indices
 
+	cutout.verts = cu_verts
+	cutout.normals = cu_normals
+	cutout.uvs = cu_uvs
+	cutout.colors = cu_colors
+	cutout.indices = cu_indices
+
 	translucent.verts = tr_verts
 	translucent.normals = tr_normals
 	translucent.uvs = tr_uvs
@@ -322,6 +369,7 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 
 	return {
 		"opaque": opaque,
+		"cutout": cutout,
 		"translucent": translucent,
 		"collision_faces": collision_faces,
 	}

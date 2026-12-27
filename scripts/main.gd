@@ -6,6 +6,7 @@ extends Node3D
 
 func _ready() -> void:
 	var atlas: Texture2D = _load_atlas_texture()
+
 	var op_mat := StandardMaterial3D.new()
 	op_mat.albedo_texture = atlas
 	op_mat.vertex_color_use_as_albedo = true
@@ -13,15 +14,27 @@ func _ready() -> void:
 	op_mat.roughness = 0.94
 	op_mat.metallic = 0.0
 
+	var cut_mat := StandardMaterial3D.new()
+	cut_mat.albedo_texture = atlas
+	cut_mat.vertex_color_use_as_albedo = true
+	cut_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	cut_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	cut_mat.alpha_scissor_threshold = 0.5
+	cut_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cut_mat.roughness = 0.92
+	cut_mat.metallic = 0.0
+
 	var tr_mat := StandardMaterial3D.new()
 	tr_mat.albedo_texture = atlas
 	tr_mat.vertex_color_use_as_albedo = true
 	tr_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	tr_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tr_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	tr_mat.roughness = 0.35
 	tr_mat.metallic = 0.0
 
 	chunk_manager.opaque_material = op_mat
+	chunk_manager.cutout_material = cut_mat
 	chunk_manager.translucent_material = tr_mat
 	player.spawn_in_world()
 

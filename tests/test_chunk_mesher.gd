@@ -155,6 +155,19 @@ func test_water_goes_to_translucent_no_collision() -> String:
 	return "OK"
 
 
+func test_leaves_emit_to_cutout_surface_not_translucent() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.DAUN_TROPIS)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if not mesh.has("cutout"):
+		return "mesh data must separate cutout surface for leaves"
+	if mesh.cutout.verts.size() != 24:
+		return "expected 24 cutout verts for isolated leaf block, got %d" % mesh.cutout.verts.size()
+	if mesh.translucent.verts.size() != 0:
+		return "leaves must not be placed in translucent water surface"
+	return "OK"
+
+
 func test_face_winding_matches_normal() -> String:
 	var c = ChunkDataScript.new(Vector2i.ZERO)
 	c.set_block(5, 10, 5, BlockRegistryScript.BATU)

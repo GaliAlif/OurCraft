@@ -21,6 +21,7 @@ const CARDINAL_DIRS: Array[Vector2i] = [
 @export var max_inflight_gen: int = 4
 @export var max_inflight_mesh: int = 4
 @export var opaque_material: Material
+@export var cutout_material: Material
 @export var translucent_material: Material
 @export var viewer: Node3D
 
@@ -86,8 +87,8 @@ func initialize_spawn() -> Vector3:
 				best_y = top_solid
 
 	if best_y < _Math.SEA_LEVEL:
-		# Ocean spawn fallback: build a small 3x3 wooden raft just above sea level.
-		var deck_y: int = _Math.SEA_LEVEL + 1
+		# Ocean spawn fallback: 3x3 raft flush with shoreline (deck_y = SEA_LEVEL, top face y = SEA_LEVEL + 1).
+		var deck_y: int = _Math.SEA_LEVEL
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
 				set_block_world(Vector3i(8 + dx, deck_y, 8 + dz), _Blocks.PAPAN_KAYU)
@@ -114,7 +115,6 @@ func ensure_chunk_sync(coord: Vector2i) -> void:
 	if not _chunks.has(coord):
 		var delta_map: Dictionary = _deltas.get(coord, {})
 		_chunks[coord] = _world_gen.generate_chunk(coord, delta_map)
-		_chunk_version[coord] = int(_chunk_version.get(coord, 0)) + 1
 	_mark_dirty(coord, false)
 	for d in CARDINAL_DIRS:
 		var nb: Vector2i = coord + d
@@ -122,9 +122,17 @@ func ensure_chunk_sync(coord: Vector2i) -> void:
 			_mark_dirty(nb, false)
 
 
+func ensure_chunk_collision_at(world_pos: Vector3) -> void:
+	var coord := _Math.world_to_chunk(floori(world_pos.x), floori(world_pos.z))
+	ensure_chunk_sync(coord)
+	_remesh_chunk_sync(coord, true)
+
+
 func _remesh_chunk_sync(coord: Vector2i, with_collision: bool) -> void:
 	if not _chunks.has(coord):
 		return
+	# Bump version so any older in-flight async mesh for this chunk is discarded as stale.
+	_chunk_version[coord] = int(_chunk_version.get(coord, 0)) + 1
 	var slices: Dictionary = _collect_neighbor_slices(coord)
 	var mesh_data: Dictionary = _Mesher.build_mesh_data(_chunks[coord], slices)
 	_upload_chunk_mesh(coord, mesh_data, with_collision)
@@ -144,7 +152,7 @@ func _process(_delta: float) -> void:
 
 	_cleanup_completed_task_ids()
 	_drain_completed_gen()
-	_drain_completed_mesh()
+	drain_completed_mesh_now()
 
 	if _viewer_chunk != _last_stream_chunk:
 		_last_stream_chunk = _viewer_chunk
@@ -251,14 +259,14 @@ func _drain_completed_gen() -> void:
 	for item in ready:
 		var coord: Vector2i = item.coord
 		_inflight_gen.erase(coord)
+		if _chunks.has(coord):
+			continue
 		if coord.distance_squared_to(_viewer_chunk) > keep_sq:
 			continue
 		var chunk = item.chunk
-		# Re-apply any edits made while chunk was generating.
 		if _deltas.has(coord):
 			chunk.apply_deltas(_deltas[coord])
 		_chunks[coord] = chunk
-		_chunk_version[coord] = int(_chunk_version.get(coord, 0)) + 1
 		var near_col: bool = coord.distance_squared_to(_viewer_chunk) <= collision_radius * collision_radius
 		_mark_dirty(coord, near_col)
 		for d in CARDINAL_DIRS:
@@ -290,6 +298,7 @@ func _schedule_mesh_tasks() -> void:
 	for coord in candidates:
 		if _inflight_mesh.size() >= max_inflight_mesh:
 			break
+		var is_prio: bool = _priority_dirty.has(coord)
 		_dirty_mesh.erase(coord)
 		_priority_dirty.erase(coord)
 		_inflight_mesh[coord] = true
@@ -302,32 +311,58 @@ func _schedule_mesh_tasks() -> void:
 			var mesh_data: Dictionary = _Mesher.build_mesh_data(snap, slices)
 			_mutex.lock()
 			if not _shutting_down:
-				_completed_mesh.append({"coord": coord, "mesh": mesh_data, "version": ver})
+				_completed_mesh.append({"coord": coord, "mesh": mesh_data, "version": ver, "priority": is_prio})
 			_mutex.unlock()
 		)
 		_active_task_ids.append(tid)
 
 
-func _drain_completed_mesh() -> void:
-	var budget: int = maxi(1, max_uploads_per_frame)
-	var batch: Array[Dictionary] = []
-
+func drain_completed_mesh_now() -> void:
+	var pending: Array[Dictionary] = []
 	_mutex.lock()
-	var count: int = mini(budget, _completed_mesh.size())
-	for _i in range(count):
-		batch.append(_completed_mesh.pop_front())
+	if not _completed_mesh.is_empty():
+		pending = _completed_mesh.duplicate()
+		_completed_mesh.clear()
 	_mutex.unlock()
 
+	if pending.is_empty():
+		return
+
+	var center := _viewer_chunk
+	pending.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var pa: bool = bool(a.get("priority", false))
+		var pb: bool = bool(b.get("priority", false))
+		if pa != pb:
+			return pa
+		return Vector2i(a.coord).distance_squared_to(center) < Vector2i(b.coord).distance_squared_to(center)
+	)
+
+	var budget: int = maxi(1, max_uploads_per_frame)
+	var uploaded: int = 0
 	var col_sq: int = collision_radius * collision_radius
-	for item in batch:
+	var leftover: Array[Dictionary] = []
+
+	for item in pending:
 		var coord: Vector2i = item.coord
 		_inflight_mesh.erase(coord)
 		if not _chunks.has(coord):
 			continue
+		var cur_ver: int = int(_chunk_version.get(coord, 0))
+		if int(item.version) < cur_ver:
+			# Discard stale async mesh without overwriting fresh sync/newer mesh or spending budget.
+			continue
+		if uploaded >= budget:
+			leftover.append(item)
+			continue
 		var need_col: bool = coord.distance_squared_to(_viewer_chunk) <= col_sq
 		_upload_chunk_mesh(coord, item.mesh, need_col)
-		if int(item.version) < int(_chunk_version.get(coord, 0)):
-			_mark_dirty(coord, true)
+		uploaded += 1
+
+	if not leftover.is_empty():
+		_mutex.lock()
+		for item in leftover:
+			_completed_mesh.append(item)
+		_mutex.unlock()
 
 
 func _collect_neighbor_slices(coord: Vector2i) -> Dictionary:
@@ -335,9 +370,24 @@ func _collect_neighbor_slices(coord: Vector2i) -> Dictionary:
 	for d in CARDINAL_DIRS:
 		var nb: Vector2i = coord + d
 		if _chunks.has(nb):
-			# Neighbor's opposite edge touches this chunk's d face.
 			slices[d] = _chunks[nb].extract_edge_slice(-d)
 	return slices
+
+
+func _append_surface(arr_mesh: ArrayMesh, surf: Dictionary, mat: Material) -> void:
+	if surf.is_empty() or surf.verts.size() == 0:
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = surf.verts
+	arrays[Mesh.ARRAY_NORMAL] = surf.normals
+	arrays[Mesh.ARRAY_TEX_UV] = surf.uvs
+	arrays[Mesh.ARRAY_COLOR] = surf.colors
+	arrays[Mesh.ARRAY_INDEX] = surf.indices
+	var surf_idx: int = arr_mesh.get_surface_count()
+	arr_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if mat != null:
+		arr_mesh.surface_set_material(surf_idx, mat)
 
 
 func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: bool) -> void:
@@ -352,34 +402,9 @@ func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: 
 		_chunk_nodes[coord] = mi
 
 	var arr_mesh := ArrayMesh.new()
-	var op: Dictionary = mesh_data.opaque
-	if op.verts.size() > 0:
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = op.verts
-		arrays[Mesh.ARRAY_NORMAL] = op.normals
-		arrays[Mesh.ARRAY_TEX_UV] = op.uvs
-		arrays[Mesh.ARRAY_COLOR] = op.colors
-		arrays[Mesh.ARRAY_INDEX] = op.indices
-		var surf_idx: int = arr_mesh.get_surface_count()
-		arr_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		if opaque_material != null:
-			arr_mesh.surface_set_material(surf_idx, opaque_material)
-
-	var tr: Dictionary = mesh_data.translucent
-	if tr.verts.size() > 0:
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = tr.verts
-		arrays[Mesh.ARRAY_NORMAL] = tr.normals
-		arrays[Mesh.ARRAY_TEX_UV] = tr.uvs
-		arrays[Mesh.ARRAY_COLOR] = tr.colors
-		arrays[Mesh.ARRAY_INDEX] = tr.indices
-		var surf_idx: int = arr_mesh.get_surface_count()
-		arr_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		if translucent_material != null:
-			arr_mesh.surface_set_material(surf_idx, translucent_material)
-
+	_append_surface(arr_mesh, mesh_data.get("opaque", {}), opaque_material)
+	_append_surface(arr_mesh, mesh_data.get("cutout", {}), cutout_material)
+	_append_surface(arr_mesh, mesh_data.get("translucent", {}), translucent_material)
 	mi.mesh = arr_mesh
 
 	var col_faces: PackedVector3Array = mesh_data.collision_faces
@@ -408,6 +433,7 @@ func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: 
 
 
 func _mark_dirty(coord: Vector2i, priority: bool) -> void:
+	_chunk_version[coord] = int(_chunk_version.get(coord, 0)) + 1
 	_dirty_mesh[coord] = true
 	if priority:
 		_priority_dirty[coord] = true
@@ -436,7 +462,6 @@ func set_block_world(wpos: Vector3i, block_id: int) -> bool:
 	if not _deltas.has(coord):
 		_deltas[coord] = {}
 	_deltas[coord][_Math.local_to_index(local.x, local.y, local.z)] = block_id
-	_chunk_version[coord] = int(_chunk_version.get(coord, 0)) + 1
 	_mark_dirty(coord, true)
 
 	if local.x == 0 and _chunks.has(coord + Vector2i(-1, 0)):
@@ -466,6 +491,35 @@ func has_dirty_chunk(coord: Vector2i) -> bool:
 func clear_dirty_for_test() -> void:
 	_dirty_mesh.clear()
 	_priority_dirty.clear()
+
+
+func get_chunk_version_for_test(coord: Vector2i) -> int:
+	return int(_chunk_version.get(coord, 0))
+
+
+func remesh_chunk_sync_for_test(coord: Vector2i, with_collision: bool) -> void:
+	_remesh_chunk_sync(coord, with_collision)
+
+
+func inject_completed_mesh_for_test(coord: Vector2i, mesh_data: Dictionary, version: int, priority: bool) -> void:
+	_mutex.lock()
+	_completed_mesh.append({"coord": coord, "mesh": mesh_data, "version": version, "priority": priority})
+	_mutex.unlock()
+
+
+func get_completed_mesh_queue_size_for_test() -> int:
+	_mutex.lock()
+	var sz: int = _completed_mesh.size()
+	_mutex.unlock()
+	return sz
+
+
+func get_chunk_node_for_test(coord: Vector2i) -> MeshInstance3D:
+	return _chunk_nodes.get(coord, null)
+
+
+func get_chunk_data_for_test(coord: Vector2i) -> RefCounted:
+	return _chunks.get(coord, null)
 
 
 func get_delta_snapshot() -> Dictionary:

@@ -95,3 +95,70 @@ func test_unload_far_chunks_keeps_deltas() -> String:
 		return "deltas must persist after chunk unload"
 	cm.queue_free()
 	return "OK"
+
+
+func test_stale_async_mesh_does_not_overwrite_sync_remesh() -> String:
+	var cm := _make_manager()
+	cm.initialize_spawn()
+	var coord := Vector2i(0, 0)
+	var stale_ver: int = cm.get_chunk_version_for_test(coord)
+	# Simulate an older worker finishing with empty geometry while a sync remesh runs.
+	var empty_mesh: Dictionary = {
+		"opaque": {"verts": PackedVector3Array(), "normals": PackedVector3Array(), "uvs": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()},
+		"cutout": {"verts": PackedVector3Array(), "normals": PackedVector3Array(), "uvs": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()},
+		"translucent": {"verts": PackedVector3Array(), "normals": PackedVector3Array(), "uvs": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()},
+		"collision_faces": PackedVector3Array(),
+	}
+	cm.remesh_chunk_sync_for_test(coord, true)
+	cm.inject_completed_mesh_for_test(coord, empty_mesh, stale_ver, false)
+	cm.drain_completed_mesh_now()
+
+	var mi: MeshInstance3D = cm.get_chunk_node_for_test(coord)
+	if mi == null or mi.mesh == null or mi.mesh.get_surface_count() == 0:
+		cm.queue_free()
+		return "stale async mesh overwrote fresh sync remesh"
+	cm.queue_free()
+	return "OK"
+
+
+func test_drain_skips_unloaded_without_consuming_budget() -> String:
+	var cm := _make_manager()
+	cm.max_uploads_per_frame = 1
+	cm.initialize_spawn()
+	var coord := Vector2i(0, 0)
+	var valid_ver: int = cm.get_chunk_version_for_test(coord)
+	var single_mesh: Dictionary = preload("res://scripts/world/chunk_mesher.gd").build_mesh_data(
+		cm.get_chunk_data_for_test(coord), {}
+	)
+	# Push 2 unloaded chunks ahead of valid chunk (0,0) with upload budget = 1.
+	cm.inject_completed_mesh_for_test(Vector2i(99, 99), single_mesh, 1, false)
+	cm.inject_completed_mesh_for_test(Vector2i(98, 98), single_mesh, 1, false)
+	cm.inject_completed_mesh_for_test(coord, single_mesh, valid_ver, true)
+	cm.drain_completed_mesh_now()
+
+	if cm.get_completed_mesh_queue_size_for_test() != 0:
+		cm.queue_free()
+		return "unloaded chunks consumed upload budget instead of letting valid priority chunk upload"
+	cm.queue_free()
+	return "OK"
+
+
+func test_ensure_spawn_collision_restores_unloaded_origin() -> String:
+	var cm := _make_manager()
+	var spawn: Vector3 = cm.initialize_spawn()
+	cm.update_viewer_position(Vector3(500.0, 30.0, 500.0))
+	cm.unload_far_chunks_now()
+	if cm.get_loaded_chunk_count() != 0:
+		cm.queue_free()
+		return "precondition failed: origin did not unload"
+
+	cm.ensure_chunk_collision_at(spawn)
+	if cm.get_loaded_chunk_count() < 1:
+		cm.queue_free()
+		return "ensure_chunk_collision_at did not reload origin chunk"
+	var mi: MeshInstance3D = cm.get_chunk_node_for_test(Vector2i(0, 0))
+	var has_col: bool = mi != null and mi.has_node("Body")
+	cm.queue_free()
+	if not has_col:
+		return "ensure_chunk_collision_at did not rebuild collision body"
+	return "OK"
