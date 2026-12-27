@@ -1,5 +1,6 @@
 .godot/
 .superpowers/
+target/
 *.tmp
 *.log
 __pycache__/
