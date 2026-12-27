@@ -1,0 +1,40 @@
+extends SceneTree
+
+const TEST_FILES: Array[String] = [
+	"res://tests/test_voxel_math.gd",
+]
+
+
+func _initialize() -> void:
+	var passed: int = 0
+	var failed: int = 0
+
+	for path in TEST_FILES:
+		var script: GDScript = load(path) as GDScript
+		if script == null or not script.can_instantiate():
+			printerr("FAIL load: %s" % path)
+			failed += 1
+			continue
+
+		var suite: Object = script.new()
+		if suite is Node:
+			root.add_child(suite)
+
+		for m in suite.get_method_list():
+			var method_name: String = m.name
+			if not method_name.begins_with("test_"):
+				continue
+			# Require explicit "OK" so runtime script errors (returning null/"") can never false-pass.
+			var res: Variant = suite.call(method_name)
+			if res is String and res == "OK":
+				print("PASS %s::%s" % [path.get_file(), method_name])
+				passed += 1
+			else:
+				printerr("FAIL %s::%s -> %s" % [path.get_file(), method_name, str(res)])
+				failed += 1
+
+		if suite is Node:
+			suite.queue_free()
+
+	print("SUMMARY: %d passed, %d failed" % [passed, failed])
+	quit(0 if failed == 0 else 1)

@@ -1,0 +1,89 @@
+extends RefCounted
+
+const BlockRegistryScript := preload("res://scripts/core/block_registry.gd")
+const VoxelMathScript := preload("res://scripts/core/voxel_math.gd")
+
+
+func test_negative_world_to_chunk_and_local() -> String:
+	var chunk: Vector2i = VoxelMathScript.world_to_chunk(-1, -17)
+	if chunk != Vector2i(-1, -2):
+		return "expected chunk (-1, -2), got %s" % [chunk]
+	var local: Vector3i = VoxelMathScript.world_to_local(-1, 5, -17)
+	if local != Vector3i(15, 5, 15):
+		return "expected local (15, 5, 15), got %s" % [local]
+	return "OK"
+
+
+func test_index_round_trip() -> String:
+	if VoxelMathScript.local_to_index(0, 0, 0) != 0:
+		return "origin index should be 0"
+	if VoxelMathScript.local_to_index(15, 79, 15) != 20479:
+		return "max index should be 20479"
+	var idx: int = VoxelMathScript.local_to_index(7, 42, 11)
+	var back: Vector3i = VoxelMathScript.index_to_local(idx)
+	if back != Vector3i(7, 42, 11):
+		return "expected (7, 42, 11), got %s" % [back]
+	return "OK"
+
+
+func test_raycast_dda_hits_solid_and_returns_normal() -> String:
+	var getter := func(pos: Vector3i) -> int:
+		return BlockRegistryScript.BATU if pos == Vector3i(3, 10, 0) else BlockRegistryScript.UDARA
+	var hit: Dictionary = VoxelMathScript.raycast_dda(Vector3(0.5, 10.5, 0.5), Vector3(1, 0, 0), 6.0, getter)
+	if not hit.get("hit", false):
+		return "expected hit"
+	if hit.get("block") != Vector3i(3, 10, 0):
+		return "expected block (3,10,0), got %s" % [hit.get("block")]
+	if hit.get("normal") != Vector3i(-1, 0, 0):
+		return "expected normal (-1,0,0), got %s" % [hit.get("normal")]
+	return "OK"
+
+
+func test_raycast_dda_misses_beyond_max_dist() -> String:
+	var getter := func(pos: Vector3i) -> int:
+		return BlockRegistryScript.BATU if pos == Vector3i(8, 10, 0) else BlockRegistryScript.UDARA
+	var hit: Dictionary = VoxelMathScript.raycast_dda(Vector3(0.5, 10.5, 0.5), Vector3(1, 0, 0), 6.0, getter)
+	if hit.get("hit", false):
+		return "expected miss beyond max_dist"
+	return "OK"
+
+
+func test_raycast_dda_ignores_water_by_default() -> String:
+	var getter := func(pos: Vector3i) -> int:
+		if pos == Vector3i(2, 10, 0):
+			return BlockRegistryScript.AIR
+		if pos == Vector3i(4, 10, 0):
+			return BlockRegistryScript.BATU
+		return BlockRegistryScript.UDARA
+	var hit: Dictionary = VoxelMathScript.raycast_dda(Vector3(0.5, 10.5, 0.5), Vector3(1, 0, 0), 6.0, getter)
+	if not hit.get("hit", false) or hit.get("block") != Vector3i(4, 10, 0):
+		return "expected hit through water at (4,10,0), got %s" % [hit]
+	return "OK"
+
+
+func test_block_registry_udara_vs_air() -> String:
+	if BlockRegistryScript.UDARA != 0:
+		return "UDARA must be 0"
+	if BlockRegistryScript.AIR != 6:
+		return "AIR must be 6"
+	if BlockRegistryScript.is_solid(BlockRegistryScript.UDARA):
+		return "UDARA must not be solid"
+	if BlockRegistryScript.is_solid(BlockRegistryScript.AIR):
+		return "AIR must not be solid"
+	if not BlockRegistryScript.is_translucent(BlockRegistryScript.AIR):
+		return "AIR must be translucent"
+	if BlockRegistryScript.is_breakable(BlockRegistryScript.BATU_DASAR):
+		return "BATU_DASAR must not be breakable"
+	return "OK"
+
+
+func test_tile_uv_rect_inside_padded_slot() -> String:
+	var r: Rect2 = BlockRegistryScript.tile_uv_rect(0)
+	var eps: float = 0.00001
+	var exp_pos: float = 1.0 / 144.0
+	var exp_size: float = 16.0 / 144.0
+	if absf(r.position.x - exp_pos) > eps or absf(r.position.y - exp_pos) > eps:
+		return "expected pos %f, got %s" % [exp_pos, r.position]
+	if absf(r.size.x - exp_size) > eps or absf(r.size.y - exp_size) > eps:
+		return "expected size %f, got %s" % [exp_size, r.size]
+	return "OK"
