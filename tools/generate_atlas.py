@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Generate padded 16x16 procedural pixel-art atlas for OurCraft M1.
+
+Atlas layout matches BlockRegistry:
+  8x8 slots, each slot 18x18 px (16x16 inner art + 1px extruded border) -> 144x144 RGBA PNG.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import random
+from pathlib import Path
+from PIL import Image
+
+GRID_COLS = 8
+TILE_INNER = 16
+TILE_PAD = 1
+SLOT_SIZE = TILE_INNER + 2 * TILE_PAD  # 18
+ATLAS_PX = GRID_COLS * SLOT_SIZE  # 144
+
+OPAQUE_TILES = {0, 1, 2, 3, 4, 5, 7, 8, 10}
+ALL_TILES = list(range(11))
+
+
+def clamp_byte(v: float) -> int:
+    return max(0, min(255, int(round(v))))
+
+
+def jitter(rng: random.Random, rgb: tuple[int, int, int], amt: int) -> tuple[int, int, int, int]:
+    d = rng.randint(-amt, amt)
+    return (
+        clamp_byte(rgb[0] + d + rng.randint(-3, 3)),
+        clamp_byte(rgb[1] + d + rng.randint(-3, 3)),
+        clamp_byte(rgb[2] + d + rng.randint(-3, 3)),
+        255,
+    )
+
+
+def make_tile(tile_id: int) -> Image.Image:
+    rng = random.Random(1000 + tile_id * 97)
+    img = Image.new("RGBA", (TILE_INNER, TILE_INNER), (0, 0, 0, 0))
+    px = img.load()
+
+    if tile_id == 0:  # batu_dasar
+        for y in range(16):
+            for x in range(16):
+                base = (42, 42, 46) if (x + y * 3) % 5 != 0 else (26, 26, 30)
+                px[x, y] = jitter(rng, base, 10)
+    elif tile_id == 1:  # batu
+        for y in range(16):
+            for x in range(16):
+                base = (132, 128, 122)
+                if (y % 4 == 0 and (x + y) % 5 == 0) or rng.random() < 0.14:
+                    base = (108, 104, 99)
+                elif rng.random() < 0.12:
+                    base = (150, 146, 138)
+                px[x, y] = jitter(rng, base, 8)
+    elif tile_id == 2:  # tanah
+        for y in range(16):
+            for x in range(16):
+                base = (122, 82, 52)
+                if rng.random() < 0.18:
+                    base = (96, 62, 38)
+                elif rng.random() < 0.10:
+                    base = (146, 104, 68)
+                px[x, y] = jitter(rng, base, 9)
+    elif tile_id == 3:  # rumput_atas (tropical warm green)
+        for y in range(16):
+            for x in range(16):
+                base = (86, 158, 62)
+                if rng.random() < 0.22:
+                    base = (68, 136, 48)
+                elif rng.random() < 0.16:
+                    base = (114, 178, 72)
+                px[x, y] = jitter(rng, base, 8)
+    elif tile_id == 4:  # rumput_samping
+        fringe = [rng.randint(3, 6) for _ in range(16)]
+        for y in range(16):
+            for x in range(16):
+                if y < fringe[x]:
+                    base = (84, 154, 58) if y < fringe[x] - 1 else (64, 126, 46)
+                    px[x, y] = jitter(rng, base, 8)
+                else:
+                    base = (122, 82, 52) if rng.random() > 0.16 else (98, 64, 40)
+                    px[x, y] = jitter(rng, base, 8)
+    elif tile_id == 5:  # pasir (warm coastal sand)
+        for y in range(16):
+            for x in range(16):
+                base = (222, 202, 148)
+                if (x + y * 2) % 7 == 0:
+                    base = (204, 184, 130)
+                elif rng.random() < 0.12:
+                    base = (236, 218, 168)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 6:  # air (translucent tropical turquoise)
+        for y in range(16):
+            for x in range(16):
+                wave = (x + y * 2) % 8 < 2
+                base = (56, 178, 198) if wave else (36, 146, 176)
+                c = jitter(rng, base, 6)
+                px[x, y] = (c[0], c[1], c[2], 175)
+    elif tile_id == 7:  # kayu_tropis_samping
+        for y in range(16):
+            for x in range(16):
+                ridge = x % 4 == 0
+                base = (88, 56, 34) if ridge else (112, 74, 44)
+                if rng.random() < 0.14:
+                    base = (74, 46, 28)
+                px[x, y] = jitter(rng, base, 7)
+    elif tile_id == 8:  # kayu_tropis_atas (rings)
+        for y in range(16):
+            for x in range(16):
+                dx = x - 7.5
+                dy = y - 7.5
+                d = (dx * dx + dy * dy) ** 0.5
+                if d > 6.6:
+                    base = (88, 56, 34)
+                elif int(d) % 2 == 0:
+                    base = (178, 136, 86)
+                else:
+                    base = (152, 112, 68)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 9:  # daun_tropis (cutout leaves)
+        for y in range(16):
+            for x in range(16):
+                if rng.random() < 0.18 and (x + y) % 3 == 0:
+                    px[x, y] = (0, 0, 0, 0)
+                else:
+                    base = (52, 128, 44) if rng.random() < 0.55 else (76, 152, 54)
+                    if rng.random() < 0.15:
+                        base = (38, 102, 34)
+                    px[x, y] = jitter(rng, base, 8)
+    elif tile_id == 10:  # papan_kayu
+        for y in range(16):
+            for x in range(16):
+                if y % 4 == 0 or (y // 4 % 2 == 0 and x == 8) or (y // 4 % 2 == 1 and x == 0):
+                    base = (118, 82, 46)
+                else:
+                    base = (176, 132, 78) if (y % 4 != 3) else (154, 112, 64)
+                px[x, y] = jitter(rng, base, 6)
+    return img
+
+
+def blit_padded(atlas: Image.Image, tile_id: int, tile: Image.Image) -> None:
+    col = tile_id % GRID_COLS
+    row = tile_id // GRID_COLS
+    sx = col * SLOT_SIZE
+    sy = row * SLOT_SIZE
+
+    # Inner 16x16
+    atlas.paste(tile, (sx + TILE_PAD, sy + TILE_PAD))
+    apx = atlas.load()
+    tpx = tile.load()
+
+    # Extrude 1px edges
+    for i in range(TILE_INNER):
+        apx[sx + TILE_PAD + i, sy] = tpx[i, 0]
+        apx[sx + TILE_PAD + i, sy + SLOT_SIZE - 1] = tpx[i, TILE_INNER - 1]
+        apx[sx, sy + TILE_PAD + i] = tpx[0, i]
+        apx[sx + SLOT_SIZE - 1, sy + TILE_PAD + i] = tpx[TILE_INNER - 1, i]
+
+    # Extrude 4 corners
+    apx[sx, sy] = tpx[0, 0]
+    apx[sx + SLOT_SIZE - 1, sy] = tpx[TILE_INNER - 1, 0]
+    apx[sx, sy + SLOT_SIZE - 1] = tpx[0, TILE_INNER - 1]
+    apx[sx + SLOT_SIZE - 1, sy + SLOT_SIZE - 1] = tpx[TILE_INNER - 1, TILE_INNER - 1]
+
+
+def verify_atlas(path: Path) -> None:
+    img = Image.open(path)
+    assert img.size == (ATLAS_PX, ATLAS_PX), f"Expected {(ATLAS_PX, ATLAS_PX)}, got {img.size}"
+    assert img.mode == "RGBA", f"Expected RGBA, got {img.mode}"
+    px = img.load()
+
+    for tid in ALL_TILES:
+        col = tid % GRID_COLS
+        row = tid // GRID_COLS
+        sx = col * SLOT_SIZE
+        sy = row * SLOT_SIZE
+
+        non_zero = 0
+        for y in range(TILE_INNER):
+            for x in range(TILE_INNER):
+                r, g, b, a = px[sx + 1 + x, sy + 1 + y]
+                if a > 0:
+                    non_zero += 1
+                if tid in OPAQUE_TILES:
+                    assert a == 255, f"Tile {tid} opaque pixel ({x},{y}) has alpha {a}"
+        assert non_zero > 0, f"Tile {tid} is completely transparent"
+
+        for i in range(TILE_INNER):
+            assert px[sx + 1 + i, sy] == px[sx + 1 + i, sy + 1], f"Top pad mismatch tile {tid}"
+            assert px[sx + 1 + i, sy + 17] == px[sx + 1 + i, sy + 16], f"Bottom pad mismatch tile {tid}"
+            assert px[sx, sy + 1 + i] == px[sx + 1, sy + 1 + i], f"Left pad mismatch tile {tid}"
+            assert px[sx + 17, sy + 1 + i] == px[sx + 16, sy + 1 + i], f"Right pad mismatch tile {tid}"
+        assert px[sx, sy] == px[sx + 1, sy + 1], f"TL corner mismatch tile {tid}"
+        assert px[sx + 17, sy] == px[sx + 16, sy + 1], f"TR corner mismatch tile {tid}"
+        assert px[sx, sy + 17] == px[sx + 1, sy + 16], f"BL corner mismatch tile {tid}"
+        assert px[sx + 17, sy + 17] == px[sx + 16, sy + 16], f"BR corner mismatch tile {tid}"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--self-check", action="store_true")
+    args = parser.parse_args()
+
+    repo_root = Path(__file__).resolve().parent.parent
+    out_path = repo_root / "assets" / "textures" / "atlas_padded.png"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    atlas = Image.new("RGBA", (ATLAS_PX, ATLAS_PX), (0, 0, 0, 0))
+    for tid in ALL_TILES:
+        blit_padded(atlas, tid, make_tile(tid))
+
+    tmp_path = out_path.with_suffix(".png.tmp")
+    atlas.save(tmp_path, format="PNG")
+    os.replace(tmp_path, out_path)
+
+    if args.self_check:
+        verify_atlas(out_path)
+        print(f"OK: {out_path.name} ({ATLAS_PX}x{ATLAS_PX}, {len(ALL_TILES)} tiles verified)")
+    else:
+        print(f"Generated {out_path}")
+
+
+if __name__ == "__main__":
+    main()
