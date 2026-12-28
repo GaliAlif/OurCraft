@@ -1,10 +1,12 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/world/chunk_manager.gd" id="2_cm"]
 [ext_resource type="Script" path="res://scripts/player/player_controller.gd" id="3_player"]
 [ext_resource type="Script" path="res://scripts/player/voxel_interactor.gd" id="4_inter"]
 [ext_resource type="Script" path="res://scripts/player/hud_controller.gd" id="5_hud"]
+[ext_resource type="Script" path="res://scripts/world/block_physics.gd" id="6_phys"]
+[ext_resource type="Script" path="res://scripts/player/inventory.gd" id="7_inv"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_trop"]
 sky_top_color = Color(0.24, 0.56, 0.88, 1)
@@ -57,6 +59,10 @@ render_distance = 5
 collision_radius = 2
 max_uploads_per_frame = 2
 
+[node name="BlockPhysics" type="Node" parent="." node_paths=PackedStringArray("chunk_manager")]
+script = ExtResource("6_phys")
+chunk_manager = NodePath("../ChunkManager")
+
 [node name="Player" type="CharacterBody3D" parent="." node_paths=PackedStringArray("chunk_manager")]
 script = ExtResource("3_player")
 chunk_manager = NodePath("../ChunkManager")
@@ -70,14 +76,20 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
 fov = 75.0
 far = 160.0
 
-[node name="VoxelInteractor" type="Node3D" parent="Player" node_paths=PackedStringArray("chunk_manager", "player_body", "camera")]
+[node name="Inventory" type="Node" parent="Player"]
+script = ExtResource("7_inv")
+
+[node name="VoxelInteractor" type="Node3D" parent="Player" node_paths=PackedStringArray("chunk_manager", "player_body", "camera", "inventory", "block_physics")]
 script = ExtResource("4_inter")
 chunk_manager = NodePath("../../ChunkManager")
 player_body = NodePath("..")
 camera = NodePath("../Camera3D")
+inventory = NodePath("../Inventory")
+block_physics = NodePath("../../BlockPhysics")
 
-[node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("player_body", "chunk_manager", "interactor")]
+[node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("player_body", "chunk_manager", "interactor", "inventory")]
 script = ExtResource("5_hud")
 player_body = NodePath("../Player")
 chunk_manager = NodePath("../ChunkManager")
 interactor = NodePath("../Player/VoxelInteractor")
+inventory = NodePath("../Player/Inventory")

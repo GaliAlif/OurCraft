@@ -44,3 +44,13 @@ func test_void_rescue_rebuilds_unloaded_spawn_chunk() -> String:
 	if not has_col:
 		return "void rescue did not restore spawn chunk collision before teleport"
 	return "OK"
+
+
+func test_lava_pushback_impulse() -> String:
+	var push_in: float = PlayerScript.compute_lava_pushback(true)
+	var push_out: float = PlayerScript.compute_lava_pushback(false)
+	if push_in < 5.0:
+		return "expected lava pushback >= 5.0, got %.2f" % push_in
+	if not is_equal_approx(push_out, 0.0):
+		return "expected 0.0 pushback outside lava, got %.2f" % push_out
+	return "OK"

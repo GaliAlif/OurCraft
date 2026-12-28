@@ -1,7 +1,9 @@
 extends Node3D
 
 @onready var chunk_manager: Node3D = $ChunkManager
+@onready var block_physics: Node = $BlockPhysics
 @onready var player: CharacterBody3D = $Player
+@onready var inventory: Node = $Player/Inventory
 
 
 func _ready() -> void:
@@ -47,6 +49,10 @@ func _ready() -> void:
 	chunk_manager.cutout_material = cut_mat
 	chunk_manager.translucent_material = tr_mat
 	chunk_manager.emissive_material = em_mat
+
+	if block_physics != null and inventory != null:
+		block_physics.blocks_harvested.connect(inventory.add_item)
+
 	player.spawn_in_world()
 
 
