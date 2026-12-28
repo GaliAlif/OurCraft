@@ -9,6 +9,22 @@ static func has_save(path: String = DEFAULT_SAVE_PATH) -> bool:
 	return FileAccess.file_exists(path)
 
 
+static func _is_num(v: Variant) -> bool:
+	if v is int:
+		return true
+	if v is float:
+		return not is_nan(v) and not is_inf(v)
+	return false
+
+
+static func _safe_int(v: Variant, fallback: int) -> int:
+	return int(v) if _is_num(v) else fallback
+
+
+static func _safe_float(v: Variant, fallback: float) -> float:
+	return float(v) if _is_num(v) else fallback
+
+
 static func save_world(state: Dictionary, path: String = DEFAULT_SAVE_PATH) -> Dictionary:
 	var target_path: String = path if path != "" else DEFAULT_SAVE_PATH
 	var dir_path: String = target_path.get_base_dir()
@@ -18,22 +34,34 @@ static func save_world(state: Dictionary, path: String = DEFAULT_SAVE_PATH) -> D
 		return {"ok": false, "error": "Gagal membuat folder save (%d)" % mk_err}
 
 	var tmp_path: String = target_path + ".tmp"
+	var tmp_abs: String = ProjectSettings.globalize_path(tmp_path)
+	var target_abs: String = ProjectSettings.globalize_path(target_path)
+	var bak_abs: String = target_abs + ".bak"
+
 	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f == null:
 		return {"ok": false, "error": "Gagal membuka file sementara"}
 	var payload: String = JSON.stringify(state)
 	f.store_string(payload)
 	f.flush()
+	var write_err: Error = f.get_error()
 	f.close()
+	if write_err != OK:
+		DirAccess.remove_absolute(tmp_abs)
+		return {"ok": false, "error": "Gagal menulis file sementara (%d)" % write_err}
 
-	var tmp_abs: String = ProjectSettings.globalize_path(tmp_path)
-	var target_abs: String = ProjectSettings.globalize_path(target_path)
 	var ren_err: Error = DirAccess.rename_absolute(tmp_abs, target_abs)
-	if ren_err != OK:
-		# Windows fallback if target exists and locked briefly: replace explicitly.
-		if FileAccess.file_exists(target_path):
-			DirAccess.remove_absolute(target_abs)
+	if ren_err != OK and FileAccess.file_exists(target_path):
+		# Safe Windows replace: move existing save to .bak, promote .tmp, then delete .bak (or restore on error).
+		if FileAccess.file_exists(target_path + ".bak"):
+			DirAccess.remove_absolute(bak_abs)
+		var bak_err: Error = DirAccess.rename_absolute(target_abs, bak_abs)
+		if bak_err == OK:
 			ren_err = DirAccess.rename_absolute(tmp_abs, target_abs)
+			if ren_err == OK:
+				DirAccess.remove_absolute(bak_abs)
+			else:
+				DirAccess.rename_absolute(bak_abs, target_abs)
 	if ren_err != OK:
 		return {"ok": false, "error": "Gagal mengganti file save (%d)" % ren_err}
 	return {"ok": true, "error": ""}
@@ -56,7 +84,7 @@ static func load_world(path: String = DEFAULT_SAVE_PATH) -> Dictionary:
 	if not (parsed is Dictionary):
 		return {"ok": false, "data": {}, "error": "File save rusak (format tidak valid)."}
 	var data: Dictionary = parsed
-	if int(data.get("version", -1)) != SAVE_VERSION:
+	if _safe_int(data.get("version", -1), -1) != SAVE_VERSION:
 		return {"ok": false, "data": {}, "error": "Versi save tidak didukung."}
 	return {"ok": true, "data": data, "error": ""}
 
@@ -66,7 +94,7 @@ static func _vec3_to_arr(v: Vector3) -> Array:
 
 
 static func _arr_to_vec3(v: Variant, fallback: Vector3) -> Vector3:
-	if v is Array and v.size() == 3:
+	if v is Array and v.size() == 3 and _is_num(v[0]) and _is_num(v[1]) and _is_num(v[2]):
 		return Vector3(float(v[0]), float(v[1]), float(v[2]))
 	return fallback
 
@@ -118,9 +146,10 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 
 
 static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
-	if int(state.get("version", -1)) != SAVE_VERSION:
+	if _safe_int(state.get("version", -1), -1) != SAVE_VERSION:
 		return false
 	var cm: Node = refs.get("chunk_manager", null)
+	var phys: Node = refs.get("block_physics", null)
 	var inv: Node = refs.get("inventory", null)
 	var sk: Node = refs.get("skill_system", null)
 	var surv: Node = refs.get("survival_stats", null)
@@ -129,30 +158,33 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 	var player: Node = refs.get("player_body", null)
 	var audio: Node = refs.get("audio_manager", null)
 
-	var new_seed: int = int(state.get("world_seed", 1337))
+	if phys != null and phys.has_method("clear_queues"):
+		phys.clear_queues()
+
+	var new_seed: int = _safe_int(state.get("world_seed", 1337), 1337)
 	var deltas: Dictionary = state.get("deltas", {}) if state.get("deltas", {}) is Dictionary else {}
 	var campfires: Array = state.get("campfires", []) if state.get("campfires", []) is Array else []
 	if cm != null:
 		if cm.has_method("reset_world"):
 			cm.reset_world(new_seed, deltas, campfires)
 		if cm.has_method("set_render_distance"):
-			cm.set_render_distance(int(state.get("render_distance", 5)))
+			cm.set_render_distance(_safe_int(state.get("render_distance", 5), 5))
 
 	if dn != null:
-		dn.time_of_day = fposmod(float(state.get("time_of_day", 0.28)), 1.0)
-		dn.day_count = maxi(1, int(state.get("day_count", 1)))
+		dn.time_of_day = fposmod(_safe_float(state.get("time_of_day", 0.28), 0.28), 1.0)
+		dn.day_count = maxi(1, _safe_int(state.get("day_count", 1), 1))
 		if dn.has_method("_apply_atmosphere"):
 			dn._apply_atmosphere()
 
 	if wx != null and state.get("weather", {}) is Dictionary:
 		var wd: Dictionary = state["weather"]
 		wx.set_raining(bool(wd.get("raining", false)))
-		wx.rain_intensity = clampf(float(wd.get("rain_intensity", 0.0)), 0.0, 1.0)
+		wx.rain_intensity = clampf(_safe_float(wd.get("rain_intensity", 0.0), 0.0), 0.0, 1.0)
 
 	if audio != null and state.get("audio", {}) is Dictionary:
 		var ad: Dictionary = state["audio"]
 		if audio.has_method("set_volume"):
-			audio.set_volume(float(ad.get("volume", 0.8)))
+			audio.set_volume(_safe_float(ad.get("volume", 0.8), 0.8))
 		if audio.has_method("set_muted"):
 			audio.set_muted(bool(ad.get("muted", false)))
 
@@ -175,10 +207,12 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 		player.set("_spawn_point", sp)
 		player.position = ppos
 		player.velocity = Vector3.ZERO
-		player.rotation.y = float(pdata.get("yaw", 0.0))
-		var pitch_val: float = clampf(float(pdata.get("pitch", 0.0)), deg_to_rad(-88.0), deg_to_rad(88.0))
+		player.rotation.y = _safe_float(pdata.get("yaw", 0.0), 0.0)
+		var pitch_val: float = clampf(_safe_float(pdata.get("pitch", 0.0), 0.0), deg_to_rad(-88.0), deg_to_rad(88.0))
 		player.set("_pitch", pitch_val)
 		if player.get("camera") != null:
 			player.get("camera").rotation.x = pitch_val
+		if player.has_method("reset_env_cache"):
+			player.reset_env_cache()
 		player.set("_ready_for_physics", true)
 	return true

@@ -211,3 +211,71 @@ func test_main_scene_save_load_new_world_flow() -> String:
 	if restored_block != _Blocks.MEJA_TEMPA or restored_pick != _Items.BELIUNG_PUSAKA or restored_rarity != _Items.RARITY_PUSAKA or restored_lv < 2:
 		return "load_saved_world did not restore delta/gear/skill state"
 	return "OK"
+
+
+func test_corrupt_field_types_and_invalid_ids_handled_safely() -> String:
+	var path: String = "user://worlds/test_m4_bad_types.json"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://worlds"))
+	var bad_version := FileAccess.open(path, FileAccess.WRITE)
+	bad_version.store_string('{"version": "not_a_number"}')
+	bad_version.close()
+	var res_v: Dictionary = _Save.load_world(path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if bool(res_v.ok):
+		return "String version must fail load_world safely"
+
+	# Non-numeric delta values & campfire entries must be skipped without crashing or erasing to UDARA
+	var cm = _ChunkManager.new()
+	var inv = _Inventory.new()
+	add_child(cm)
+	cm.reset_world(1337, {
+		"0,0": {"256": "oops", "257": null, "258": _Blocks.PAPAN_KAYU}
+	}, [["bad", 10, 2], [3, 30, 3]])
+	cm.ensure_chunk_sync(Vector2i.ZERO)
+	var b258: int = cm.get_block_world(Vector3i(2, 1, 0))
+	var d_snap: Dictionary = cm.get_delta_snapshot()
+
+	inv.from_dict({
+		"slots": [
+			{"block_id": 999, "count": 5, "rarity": 0, "passive_id": 0},
+			{"block_id": -3, "count": 2, "rarity": 0, "passive_id": 0},
+			{"block_id": _Blocks.BATU, "count": 4, "rarity": 0, "passive_id": 0},
+		]
+	})
+	var bad_slot0: int = int(inv.get_slot(0).block_id)
+	var bad_slot1: int = int(inv.get_slot(1).block_id)
+	var good_slot2: int = int(inv.get_slot(2).block_id)
+	cm.queue_free(); inv.free()
+
+	if b258 != _Blocks.PAPAN_KAYU:
+		return "Valid delta 258 should still apply"
+	if d_snap.has("0,0") and (d_snap["0,0"].has("256") or d_snap["0,0"].has("257")):
+		return "Non-numeric delta entries must NOT be stored as UDARA"
+	if bad_slot0 != _Blocks.UDARA or bad_slot1 != _Blocks.UDARA or good_slot2 != _Blocks.BATU:
+		return "Out-of-range block_id in Inventory.from_dict must be rejected"
+	return "OK"
+
+
+func test_world_reset_clears_block_physics_queues() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	var main_node: Node = packed.instantiate()
+	main_node.set("auto_load_on_ready", false)
+	add_child(main_node)
+	if not main_node.is_node_ready():
+		main_node._ready()
+
+	var phys: Node = main_node.get_node("BlockPhysics")
+	var cm: Node = main_node.get_node("ChunkManager")
+	cm.set_block_world(Vector3i(7, 35, 7), _Blocks.PASIR)
+	cm.set_block_world(Vector3i(7, 34, 7), _Blocks.UDARA)
+	phys.on_block_broken(Vector3i(7, 34, 7), _Blocks.BATU)
+	var queued_before: int = phys.get_pending_count()
+	main_node.start_new_world(5555)
+	var queued_after: int = phys.get_pending_count()
+	main_node.queue_free()
+
+	if queued_before <= 0:
+		return "Expected falling block queued before reset"
+	if queued_after != 0:
+		return "start_new_world must clear BlockPhysics queues, got %d" % queued_after
+	return "OK"

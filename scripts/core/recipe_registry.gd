@@ -151,6 +151,10 @@ static func get_ingredient_label(ing: Dictionary) -> String:
 	return _Blocks.get_name_id(int(ing.get("block_id", _Blocks.UDARA)))
 
 
+static func get_effective_ingredients(recipe: Dictionary, use_catalyst: bool) -> Array[Dictionary]:
+	return _effective_ingredients(recipe, use_catalyst)
+
+
 static func _effective_ingredients(recipe: Dictionary, use_catalyst: bool) -> Array[Dictionary]:
 	var merged: Array[Dictionary] = []
 	for raw in recipe.get("ingredients", []):

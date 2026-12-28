@@ -138,7 +138,7 @@ func tick(delta: float, env: Dictionary) -> void:
 		# Campfire warms cold air into the cozy band (~60-64) without overheating.
 		target_temp = clampf(maxf(target_temp + 24.0, 60.0), target_temp, maxf(target_temp, 64.0))
 	if near_lava:
-		target_temp += maxf(6.0, 26.0 - heat_protect)
+		target_temp += 26.0
 	if in_lava:
 		target_temp = maxf(76.0, 98.0 - heat_protect * 0.6)
 	if target_temp < 52.0 and cold_protect > 0.0:

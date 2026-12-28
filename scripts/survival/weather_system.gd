@@ -74,6 +74,19 @@ func toggle_rain() -> void:
 	set_raining(not is_raining())
 
 
+func reset_clear() -> void:
+	var was_raining: bool = (state == HUJAN)
+	state = CERAH
+	rain_intensity = 0.0
+	_timer = _rng.randf_range(200.0, 380.0)
+	if day_night != null:
+		day_night.rain_darkness = 0.0
+	if _rain_particles != null:
+		_rain_particles.emitting = false
+	if was_raining:
+		weather_changed.emit(false)
+
+
 static func is_sheltered_at(world_pos: Vector3, get_block: Callable) -> bool:
 	var bx: int = floori(world_pos.x)
 	var bz: int = floori(world_pos.z)

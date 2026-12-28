@@ -5,6 +5,8 @@ const _Player := preload("res://scripts/player/player_controller.gd")
 const _Inventory := preload("res://scripts/player/inventory.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
 const _Audio := preload("res://scripts/core/audio_manager.gd")
+const _Recipes := preload("res://scripts/core/recipe_registry.gd")
+const _Blocks := preload("res://scripts/core/block_registry.gd")
 
 
 func test_temp_bar_color_bands() -> String:
@@ -87,4 +89,37 @@ func test_bag_panel_clears_hotbar_at_1152x648() -> String:
 	hud.queue_free()
 	if bag_bottom_at_648 >= 556.0:
 		return "Bag panel bottom (%.1f) overlaps hotbar area (>=556) at 1152x648" % bag_bottom_at_648
+	return "OK"
+
+
+func test_pause_menu_pauses_tree_and_clips_long_labels() -> String:
+	var p = _Player.new()
+	var hud = _Hud.new()
+	hud.player_body = p
+	add_child(p)
+	add_child(hud)
+	hud._ready()
+
+	var st := Engine.get_main_loop() as SceneTree
+	hud.set_pause_open(true)
+	var paused_while_open: bool = st != null and st.paused
+	hud.set_pause_open(false)
+	var paused_after_close: bool = st != null and st.paused
+	var clips_ok: bool = hud.labels_clip_overflow_for_test()
+	hud.queue_free(); p.queue_free()
+
+	if not paused_while_open or paused_after_close:
+		return "Pause menu must pause/unpause SceneTree (open=%s, close=%s)" % [str(paused_while_open), str(paused_after_close)]
+	if not clips_ok:
+		return "Hotbar labels and bag buttons must clip long gear names"
+
+	# Verify merged catalyst ingredient count for beliung_pusaka (2 base + 1 catalyst = 3)
+	var rec: Dictionary = _Recipes.get_recipe("beliung_pusaka")
+	var eff: Array[Dictionary] = _Recipes.get_effective_ingredients(rec, true)
+	var pusaka_need: int = 0
+	for ing in eff:
+		if int(ing.get("block_id", -1)) == _Blocks.BATU_PUSAKA:
+			pusaka_need += int(ing.count)
+	if pusaka_need != 3:
+		return "Expected merged Batu Pusaka requirement 3 with catalyst, got %d" % pusaka_need
 	return "OK"

@@ -23,6 +23,15 @@ var _fell_accum: float = 0.0
 var _fall_accum: float = 0.0
 
 
+func clear_queues() -> void:
+	_felling_queue.clear()
+	_felling_set.clear()
+	_falling_queue.clear()
+	_falling_set.clear()
+	_fell_accum = 0.0
+	_fall_accum = 0.0
+
+
 func _process(delta: float) -> void:
 	if chunk_manager == null:
 		return

@@ -778,7 +778,10 @@ func reset_world(new_seed: int, delta_snapshot: Dictionary = {}, campfire_coords
 			var idx: int = idx_str.to_int()
 			if idx < 0 or idx >= _Math.CHUNK_VOLUME:
 				continue
-			var bid: int = int(entries[raw_idx])
+			var raw_val: Variant = entries[raw_idx]
+			if not (raw_val is int or raw_val is float):
+				continue
+			var bid: int = int(raw_val)
 			if bid < _Blocks.UDARA or bid > _Blocks.MAX_BLOCK_ID:
 				continue
 			clean_map[idx] = bid
@@ -787,6 +790,8 @@ func reset_world(new_seed: int, delta_snapshot: Dictionary = {}, campfire_coords
 
 	for raw_c in campfire_coords:
 		if raw_c is Array and raw_c.size() == 3:
+			if not ((raw_c[0] is int or raw_c[0] is float) and (raw_c[1] is int or raw_c[1] is float) and (raw_c[2] is int or raw_c[2] is float)):
+				continue
 			var cp := Vector3i(int(raw_c[0]), int(raw_c[1]), int(raw_c[2]))
 			if cp.y >= 0 and cp.y < _Math.CHUNK_H:
 				_campfires[cp] = true

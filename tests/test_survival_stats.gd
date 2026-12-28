@@ -221,3 +221,31 @@ func test_sheltered_rain_particles_disabled() -> String:
 	if WeatherScript.should_emit_rain(WeatherScript.HUJAN, BiomeRegistryScript.GUNUNG_BERAPI, false):
 		return "Rain particles must NOT emit in volcano biome"
 	return "OK"
+
+
+func test_heat_protect_not_double_counted_near_lava() -> String:
+	var inv = InventoryScript.new()
+	inv.add_item(ItemsScript.TOPI_VULKANIK, 1, ItemsScript.RARITY_BIASA, ItemsScript.PASSIVE_NONE)
+	inv.add_item(ItemsScript.ZIRAH_VULKANIK, 1, ItemsScript.RARITY_BIASA, ItemsScript.PASSIVE_NONE)
+	inv.equip_from_slot(0)
+	inv.equip_from_slot(1)
+	var st = SurvivalScript.new()
+	add_child(st)
+	var env := {
+		"biome_id": BiomeRegistryScript.GUNUNG_BERAPI,
+		"day_temp_offset": 0.0,
+		"weather_temp_offset": 0.0,
+		"near_campfire": false,
+		"near_lava": true,
+		"in_lava": false,
+		"is_sprinting": false,
+		"equip_mods": inv.get_equipment_modifiers(),
+	}
+	for _i in range(30):
+		st.tick(1.0, env)
+	var final_temp: float = st.temperature
+	st.queue_free(); inv.free()
+	# Volcano (72) + near_lava (26) - single heat_protect (30) = 68.0 (not 58.0 from double subtraction!)
+	if final_temp < 64.0 or final_temp > 74.0:
+		return "Expected single heat_protect near lava (~68), got %.1f" % final_temp
+	return "OK"

@@ -60,10 +60,26 @@ func _notification(what: int) -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 
+func reset_env_cache() -> void:
+	_env_scan_accum = 0.25
+	_cached_near_lava = false
+	_cached_near_campfire = false
+	_in_lava_prev = false
+	_lava_bounce_cd = 0.0
+	is_sheltered = false
+	_step_accum = 0.0
+
+
 func spawn_in_world() -> void:
 	if chunk_manager != null and chunk_manager.has_method("initialize_spawn"):
 		_spawn_point = chunk_manager.initialize_spawn()
 		position = _spawn_point
+		velocity = Vector3.ZERO
+		rotation.y = 0.0
+		_pitch = 0.0
+		if camera != null:
+			camera.rotation.x = 0.0
+		reset_env_cache()
 		chunk_manager.viewer = self
 		_ready_for_physics = true
 
@@ -76,9 +92,7 @@ func _on_player_fainted() -> void:
 		chunk_manager.ensure_chunk_collision_at(target)
 	position = target
 	velocity = Vector3.ZERO
-	_env_scan_accum = 0.0
-	_cached_near_lava = false
-	_cached_near_campfire = false
+	reset_env_cache()
 	if survival_stats != null and survival_stats.has_method("reset_after_respawn"):
 		survival_stats.reset_after_respawn()
 	var at_camp: bool = target.distance_to(_spawn_point) > 1.5

@@ -147,6 +147,7 @@ func _on_skill_leveled_up(skill_id: int, new_level: int) -> void:
 func _world_refs() -> Dictionary:
 	return {
 		"chunk_manager": chunk_manager,
+		"block_physics": block_physics,
 		"inventory": inventory,
 		"skill_system": skill_system,
 		"survival_stats": survival_stats,
@@ -184,6 +185,8 @@ func load_saved_world(path: String = "") -> bool:
 
 func start_new_world(custom_seed: int = -1) -> void:
 	var next_seed: int = custom_seed if custom_seed >= 0 else _seed_rng.randi_range(100, 999999)
+	if block_physics != null and block_physics.has_method("clear_queues"):
+		block_physics.clear_queues()
 	if chunk_manager != null and chunk_manager.has_method("reset_world"):
 		chunk_manager.reset_world(next_seed)
 	if inventory != null:
@@ -200,8 +203,11 @@ func start_new_world(custom_seed: int = -1) -> void:
 		if day_night.has_method("_apply_atmosphere"):
 			day_night._apply_atmosphere()
 	if weather_system != null:
-		weather_system.set_raining(false)
-		weather_system.rain_intensity = 0.0
+		if weather_system.has_method("reset_clear"):
+			weather_system.reset_clear()
+		else:
+			weather_system.set_raining(false)
+			weather_system.rain_intensity = 0.0
 	if player != null:
 		player.spawn_in_world()
 	if hud != null:

@@ -85,3 +85,26 @@ func test_forge_interact_emits_forge_opened() -> String:
 	if not opened.hit:
 		return "Pressing F on MEJA_TEMPA must emit forge_opened"
 	return "OK"
+
+
+func test_creative_break_awards_no_skill_xp() -> String:
+	var inv = _Inventory.new()
+	inv.set_creative_mode(true)
+	var sk = _Skills.new()
+	var cm = preload("res://scripts/world/chunk_manager.gd").new()
+	add_child(cm)
+	cm.initialize_spawn()
+	cm.set_block_world(Vector3i(4, 30, 4), _Blocks.OBSIDIAN)
+
+	var inter = InteractorScript.new()
+	inter.chunk_manager = cm
+	inter.inventory = inv
+	inter.skill_system = sk
+	inter._complete_break(Vector3i(4, 30, 4), _Blocks.OBSIDIAN)
+	var xp_after: int = sk.get_xp(_Skills.SKILL_MENAMBANG)
+	var lv_after: int = sk.get_level(_Skills.SKILL_MENAMBANG)
+	inter.free(); inv.free(); sk.free(); cm.queue_free()
+
+	if xp_after != 0 or lv_after != 1:
+		return "Creative mode break must NOT grant skill XP (lv=%d, xp=%d)" % [lv_after, xp_after]
+	return "OK"

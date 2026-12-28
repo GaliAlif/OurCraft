@@ -95,6 +95,7 @@ static func compute_temp_bar_color(temp: float) -> Color:
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if not _ui_built:
 		_build_ui()
 		_ui_built = true
@@ -106,6 +107,17 @@ func _ready() -> void:
 	_refresh_slots()
 	_refresh_survival_bars()
 	_refresh_pause_controls()
+
+
+func _exit_tree() -> void:
+	if _pause_open:
+		_set_tree_paused(false)
+
+
+static func _set_tree_paused(paused: bool) -> void:
+	var st := Engine.get_main_loop() as SceneTree
+	if st != null:
+		st.paused = paused
 
 
 func _wire_signals() -> void:
@@ -352,6 +364,9 @@ func _build_ui() -> void:
 		panel.custom_minimum_size = Vector2(96, 46)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var lbl := Label.new()
+		lbl.custom_minimum_size = Vector2(88, 38)
+		lbl.clip_text = true
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", 11)
@@ -425,6 +440,8 @@ func _build_unified_bag_panel(root: Control) -> void:
 	for s_idx in slot_order:
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(96, 38)
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(_on_bag_slot_pressed.bind(s_idx))
@@ -736,6 +753,7 @@ func set_pause_open(open: bool) -> void:
 	_pause_open = open
 	if _pause_panel != null:
 		_pause_panel.visible = open
+	_set_tree_paused(open)
 	if open:
 		_refresh_pause_controls()
 	_sync_ui_cursor_state()
@@ -1036,12 +1054,10 @@ func _refresh_craft_list() -> void:
 		name_lbl.text = "%s%s" % [tag, str(rec.name)]
 
 		var parts: PackedStringArray = []
-		for ing in rec.ingredients:
+		var eff_ings: Array[Dictionary] = _Recipes.get_effective_ingredients(rec, use_cat)
+		for ing in eff_ings:
 			var have: int = _Recipes.count_ingredient(inventory, ing)
 			parts.append("%s %d/%d" % [_Recipes.get_ingredient_label(ing), have, int(ing.count)])
-		if use_cat and bool(rec.requires_forge) and bool(rec.is_gear):
-			var have_p: int = inventory.count_item(_Blocks.BATU_PUSAKA) if inventory != null else 0
-			parts.append("Katalis Batu Pusaka %d/1" % have_p)
 		ing_lbl.text = ", ".join(parts) + (" [Kreatif]" if is_creative else "")
 		btn.disabled = not _Recipes.can_craft(str(rec.id), inventory, at_forge, use_cat)
 
@@ -1172,6 +1188,18 @@ func _process(delta: float) -> void:
 
 func get_bag_panel_offset_bottom_for_test() -> float:
 	return _bag_panel.offset_bottom if _bag_panel != null else 999.0
+
+
+func labels_clip_overflow_for_test() -> bool:
+	if _slot_labels.is_empty() or _bag_buttons.is_empty():
+		return false
+	for l in _slot_labels:
+		if not l.clip_text:
+			return false
+	for b in _bag_buttons:
+		if b != null and not b.clip_text:
+			return false
+	return true
 
 
 func trigger_save_button_for_test() -> void:

@@ -289,44 +289,48 @@ func _complete_break(pos: Vector3i, bid: int) -> void:
 	if not chunk_manager.set_block_world(pos, _Blocks.UDARA):
 		return
 
-	var mods: Dictionary = inventory.get_equipment_modifiers() if (inventory != null and inventory.has_method("get_equipment_modifiers")) else {}
-	var tool_kind: int = _Blocks.get_preferred_tool_kind(bid)
-	var stamina_cost: float = 7.0
-	var bonus_chance: float = 0.0
-
-	if tool_kind == _Blocks.TOOL_PICKAXE:
-		stamina_cost *= float(mods.get("pickaxe_stamina_mult", 1.0))
-		if skill_system != null:
-			stamina_cost *= float(skill_system.get_stamina_mult(_Skills.SKILL_MENAMBANG))
-			bonus_chance += float(skill_system.get_bonus_drop_chance(_Skills.SKILL_MENAMBANG))
-			var xp_amt: int = 6
-			if bid == _Blocks.BATU_BARA or bid == _Blocks.BIJIH_TEMBAGA or bid == _Blocks.BIJIH_BESI:
-				xp_amt = 14
-				bonus_chance += float(mods.get("bonus_ore_chance", 0.0))
-			elif bid == _Blocks.OBSIDIAN or bid == _Blocks.BATU_PUSAKA:
-				xp_amt = 25
-				bonus_chance += float(mods.get("bonus_ore_chance", 0.0))
-			skill_system.add_xp(_Skills.SKILL_MENAMBANG, xp_amt)
-	elif tool_kind == _Blocks.TOOL_AXE:
-		stamina_cost *= float(mods.get("axe_stamina_mult", 1.0))
-		if skill_system != null:
-			stamina_cost *= float(skill_system.get_stamina_mult(_Skills.SKILL_MENEBANG))
-			bonus_chance += float(skill_system.get_bonus_drop_chance(_Skills.SKILL_MENEBANG))
-			if _Blocks.is_natural_log(bid) or bid == _Blocks.BAMBU:
-				bonus_chance += float(mods.get("bonus_wood_chance", 0.0))
-				skill_system.add_xp(_Skills.SKILL_MENEBANG, 8)
-	else:
-		if skill_system != null and (bid == _Blocks.TANAH or bid == _Blocks.PASIR or bid == _Blocks.KERIKIL):
-			skill_system.add_xp(_Skills.SKILL_MENAMBANG, 2)
-
-	if survival_stats != null:
-		survival_stats.consume_stamina(stamina_cost)
-		_break_cooldown = maxf(_break_cooldown, float(survival_stats.get_break_cooldown()))
-
+	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
 	var drop_count: int = 1
-	if bonus_chance > 0.0 and _rng.randf() < minf(0.65, bonus_chance):
-		drop_count = 2
-	if inventory != null and inventory.has_method("add_item"):
+
+	if not is_creative:
+		var mods: Dictionary = inventory.get_equipment_modifiers() if (inventory != null and inventory.has_method("get_equipment_modifiers")) else {}
+		var tool_kind: int = _Blocks.get_preferred_tool_kind(bid)
+		var stamina_cost: float = 7.0
+		var bonus_chance: float = 0.0
+
+		if tool_kind == _Blocks.TOOL_PICKAXE:
+			stamina_cost *= float(mods.get("pickaxe_stamina_mult", 1.0))
+			if skill_system != null:
+				stamina_cost *= float(skill_system.get_stamina_mult(_Skills.SKILL_MENAMBANG))
+				bonus_chance += float(skill_system.get_bonus_drop_chance(_Skills.SKILL_MENAMBANG))
+				var xp_amt: int = 6
+				if bid == _Blocks.BATU_BARA or bid == _Blocks.BIJIH_TEMBAGA or bid == _Blocks.BIJIH_BESI:
+					xp_amt = 14
+					bonus_chance += float(mods.get("bonus_ore_chance", 0.0))
+				elif bid == _Blocks.OBSIDIAN or bid == _Blocks.BATU_PUSAKA:
+					xp_amt = 25
+					bonus_chance += float(mods.get("bonus_ore_chance", 0.0))
+				skill_system.add_xp(_Skills.SKILL_MENAMBANG, xp_amt)
+		elif tool_kind == _Blocks.TOOL_AXE:
+			stamina_cost *= float(mods.get("axe_stamina_mult", 1.0))
+			if skill_system != null:
+				stamina_cost *= float(skill_system.get_stamina_mult(_Skills.SKILL_MENEBANG))
+				bonus_chance += float(skill_system.get_bonus_drop_chance(_Skills.SKILL_MENEBANG))
+				if _Blocks.is_natural_log(bid) or bid == _Blocks.BAMBU:
+					bonus_chance += float(mods.get("bonus_wood_chance", 0.0))
+					skill_system.add_xp(_Skills.SKILL_MENEBANG, 8)
+		else:
+			if skill_system != null and (bid == _Blocks.TANAH or bid == _Blocks.PASIR or bid == _Blocks.KERIKIL):
+				skill_system.add_xp(_Skills.SKILL_MENAMBANG, 2)
+
+		if survival_stats != null:
+			survival_stats.consume_stamina(stamina_cost)
+			_break_cooldown = maxf(_break_cooldown, float(survival_stats.get_break_cooldown()))
+
+		if bonus_chance > 0.0 and _rng.randf() < minf(0.65, bonus_chance):
+			drop_count = 2
+
+	if (not is_creative) and inventory != null and inventory.has_method("add_item"):
 		inventory.add_item(bid, drop_count)
 	if block_physics != null and block_physics.has_method("on_block_broken"):
 		block_physics.on_block_broken(pos, bid)

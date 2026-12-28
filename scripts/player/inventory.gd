@@ -436,15 +436,24 @@ func from_dict(data: Dictionary) -> void:
 		for i in range(mini(TOTAL_SLOTS, s_arr.size())):
 			if s_arr[i] is Dictionary:
 				var sd: Dictionary = s_arr[i]
-				var bid: int = int(sd.get("block_id", _Blocks.UDARA))
-				var cnt: int = maxi(0, int(sd.get("count", 0)))
-				if bid != _Blocks.UDARA and cnt > 0:
+				var raw_bid: Variant = sd.get("block_id", _Blocks.UDARA)
+				var raw_cnt: Variant = sd.get("count", 0)
+				if not ((raw_bid is int or raw_bid is float) and (raw_cnt is int or raw_cnt is float)):
+					continue
+				var bid: int = int(raw_bid)
+				var cnt: int = maxi(0, int(raw_cnt))
+				var is_valid_id: bool = (bid > _Blocks.UDARA and bid <= _Blocks.MAX_BLOCK_ID) or _Items.is_gear(bid)
+				if is_valid_id and cnt > 0:
 					var is_g: bool = _Items.is_gear(bid)
+					var raw_r: Variant = sd.get("rarity", 0)
+					var raw_p: Variant = sd.get("passive_id", 0)
+					var r_val: int = clampi(int(raw_r), 0, 2) if (is_g and (raw_r is int or raw_r is float)) else 0
+					var p_val: int = clampi(int(raw_p), 0, 4) if (is_g and (raw_p is int or raw_p is float)) else 0
 					_slots[i] = {
 						"block_id": bid,
 						"count": 1 if is_g else mini(cnt, MAX_STACK),
-						"rarity": clampi(int(sd.get("rarity", 0)), 0, 2) if is_g else 0,
-						"passive_id": clampi(int(sd.get("passive_id", 0)), 0, 4) if is_g else 0,
+						"rarity": r_val,
+						"passive_id": p_val,
 					}
 
 	if data.has("equipment") and data["equipment"] is Dictionary:
@@ -452,13 +461,18 @@ func from_dict(data: Dictionary) -> void:
 		for k in EQUIP_KEYS:
 			if eq_in.has(k) and eq_in[k] is Dictionary:
 				var ed: Dictionary = eq_in[k]
-				var bid: int = int(ed.get("block_id", _Blocks.UDARA))
+				var raw_ebid: Variant = ed.get("block_id", _Blocks.UDARA)
+				if not (raw_ebid is int or raw_ebid is float):
+					continue
+				var bid: int = int(raw_ebid)
 				if bid != _Blocks.UDARA and _Items.get_equip_slot(bid) == k:
+					var raw_er: Variant = ed.get("rarity", 0)
+					var raw_ep: Variant = ed.get("passive_id", 0)
 					_equipment[k] = {
 						"block_id": bid,
 						"count": 1,
-						"rarity": clampi(int(ed.get("rarity", 0)), 0, 2),
-						"passive_id": clampi(int(ed.get("passive_id", 0)), 0, 4),
+						"rarity": clampi(int(raw_er), 0, 2) if (raw_er is int or raw_er is float) else 0,
+						"passive_id": clampi(int(raw_ep), 0, 4) if (raw_ep is int or raw_ep is float) else 0,
 					}
 
 	var next_creative: bool = bool(data.get("creative_mode", false))
