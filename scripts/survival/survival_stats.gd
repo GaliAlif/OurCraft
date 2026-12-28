@@ -1,0 +1,196 @@
+class_name SurvivalStats
+extends Node
+
+signal stats_changed()
+signal player_fainted()
+signal status_warning_changed(warning_text: String)
+
+const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Biomes := preload("res://scripts/world/biome_registry.gd")
+
+const COLD_EXTREME: float = 25.0
+const HOT_EXTREME: float = 78.0
+const EXHAUSTED_BREAK_COOLDOWN: float = 0.35
+
+var hp: float = 100.0
+var hunger: float = 100.0
+var thirst: float = 100.0
+var temperature: float = 52.0
+var stamina: float = 100.0
+var creative_mode: bool = false
+
+var _fainted: bool = false
+var _last_warning: String = ""
+
+
+func set_creative_mode(enabled: bool) -> void:
+	creative_mode = enabled
+	if creative_mode:
+		hp = 100.0
+		hunger = 100.0
+		thirst = 100.0
+		stamina = 100.0
+		temperature = 52.0
+		_fainted = false
+		_set_warning("")
+	stats_changed.emit()
+
+
+func reset_after_respawn() -> void:
+	hp = 100.0
+	hunger = 100.0
+	thirst = 100.0
+	temperature = 52.0
+	stamina = 100.0
+	_fainted = false
+	_set_warning("")
+	stats_changed.emit()
+
+
+func can_sprint() -> bool:
+	return creative_mode or stamina > 5.0
+
+
+func get_break_cooldown() -> float:
+	if creative_mode or stamina >= 8.0:
+		return 0.0
+	return EXHAUSTED_BREAK_COOLDOWN
+
+
+func consume_stamina(amount: float) -> void:
+	if creative_mode or amount <= 0.0:
+		return
+	stamina = maxf(0.0, stamina - amount)
+	stats_changed.emit()
+
+
+func consume_food(block_id: int) -> bool:
+	if not _Blocks.is_edible(block_id):
+		return false
+	var h_add: float = _Blocks.get_food_hunger(block_id)
+	var t_add: float = _Blocks.get_food_thirst(block_id)
+	hunger = minf(100.0, hunger + h_add)
+	thirst = minf(100.0, thirst + t_add)
+	stats_changed.emit()
+	return true
+
+
+func drink_water() -> void:
+	thirst = minf(100.0, thirst + 35.0)
+	stats_changed.emit()
+
+
+func get_temp_status_id() -> String:
+	if temperature < COLD_EXTREME:
+		return "Beku!"
+	if temperature < 35.0:
+		return "Dingin"
+	if temperature <= 70.0:
+		return "Nyaman"
+	if temperature <= HOT_EXTREME:
+		return "Hangat"
+	return "Panas!"
+
+
+static func _biome_base_temp(biome_id: int) -> float:
+	match biome_id:
+		_Biomes.RAWA_BAMBU: return 46.0
+		_Biomes.HUTAN_TROPIS: return 54.0
+		_Biomes.SAVANA_SAWAH: return 60.0
+		_Biomes.GUNUNG_BERAPI: return 72.0
+		_: return 52.0
+
+
+func tick(delta: float, env: Dictionary) -> void:
+	if delta <= 0.0:
+		return
+	if creative_mode:
+		hp = 100.0
+		hunger = 100.0
+		thirst = 100.0
+		stamina = 100.0
+		temperature = 52.0
+		_fainted = false
+		_set_warning("")
+		stats_changed.emit()
+		return
+	if _fainted:
+		return
+
+	var biome_id: int = int(env.get("biome_id", _Biomes.HUTAN_TROPIS))
+	var day_off: float = float(env.get("day_temp_offset", 0.0))
+	var weather_off: float = float(env.get("weather_temp_offset", 0.0))
+	var near_campfire: bool = bool(env.get("near_campfire", false))
+	var near_lava: bool = bool(env.get("near_lava", false))
+	var in_lava: bool = bool(env.get("in_lava", false))
+	var is_sprinting: bool = bool(env.get("is_sprinting", false))
+
+	# 1. Temperature target & smooth convergence.
+	var target_temp: float = _biome_base_temp(biome_id) + day_off + weather_off
+	if near_campfire and not near_lava and not in_lava:
+		# Campfire warms cold air into the cozy band (~60-64) without overheating.
+		target_temp = clampf(maxf(target_temp + 24.0, 60.0), target_temp, maxf(target_temp, 64.0))
+	if near_lava:
+		target_temp += 26.0
+	if in_lava:
+		target_temp = 98.0
+	target_temp = clampf(target_temp, 5.0, 100.0)
+	temperature = move_toward(temperature, target_temp, delta * 4.5)
+
+	# 2. Stamina drain & regen.
+	if is_sprinting:
+		stamina = maxf(0.0, stamina - 16.0 * delta)
+	else:
+		var regen_rate: float = 10.0 if (hunger < 20.0 or thirst < 20.0) else 20.0
+		stamina = minf(100.0, stamina + regen_rate * delta)
+
+	# 3. Hunger & thirst drain (tuned for 20-minute day).
+	var sprint_mult: float = 1.6 if is_sprinting else 1.0
+	var heat_mult: float = 1.5 if temperature > 70.0 else 1.0
+	hunger = maxf(0.0, hunger - 0.14 * sprint_mult * delta)
+	thirst = maxf(0.0, thirst - 0.20 * sprint_mult * heat_mult * delta)
+
+	# 4. HP damage or natural regeneration.
+	var dmg_rate: float = 0.0
+	if in_lava:
+		dmg_rate += 18.0
+	if hunger <= 0.0:
+		dmg_rate += 2.5
+	if thirst <= 0.0:
+		dmg_rate += 3.5
+	if temperature < COLD_EXTREME or temperature > HOT_EXTREME:
+		dmg_rate += 2.0
+
+	if dmg_rate > 0.0:
+		hp = maxf(0.0, hp - dmg_rate * delta)
+	elif hunger >= 60.0 and thirst >= 60.0 and temperature >= 30.0 and temperature <= 75.0:
+		hp = minf(100.0, hp + 2.0 * delta)
+
+	# 5. Status warning priority.
+	var warn: String = ""
+	if in_lava:
+		warn = "AWAS! Terkena Lava Panas!"
+	elif temperature < COLD_EXTREME:
+		warn = "Kedinginan! Nyalakan Api Unggun atau berteduh!"
+	elif temperature > HOT_EXTREME:
+		warn = "Kepanasan! Jauhi Lava & Gunung Berapi!"
+	elif thirst <= 15.0:
+		warn = "Haus! Tekan F di air atau makan Buah Kelapa!"
+	elif hunger <= 15.0:
+		warn = "Lapar! Makan Padi, Kelapa, atau Nasi Panggang!"
+	_set_warning(warn)
+
+	if hp <= 0.0 and not _fainted:
+		_fainted = true
+		stats_changed.emit()
+		player_fainted.emit()
+		return
+
+	stats_changed.emit()
+
+
+func _set_warning(text: String) -> void:
+	if text == _last_warning:
+		return
+	_last_warning = text
+	status_warning_changed.emit(text)

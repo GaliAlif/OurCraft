@@ -12,6 +12,7 @@ const TEST_FILES: Array[String] = [
 	"res://tests/test_voxel_interactor.gd",
 	"res://tests/test_player_controller.gd",
 	"res://tests/test_day_night_and_weather.gd",
+	"res://tests/test_survival_stats.gd",
 ]
 
 
