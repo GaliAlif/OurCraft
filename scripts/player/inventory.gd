@@ -174,17 +174,44 @@ func can_craft_campfire() -> bool:
 	return count_natural_logs() >= 3 and count_stones() >= 2
 
 
+func _will_consume_free_a_slot(pred: Callable, amount: int) -> bool:
+	var rem: int = amount
+	for s in _slots:
+		if rem <= 0:
+			break
+		var bid: int = int(s.block_id)
+		var cnt: int = int(s.count)
+		if bid != _Blocks.UDARA and cnt > 0 and bool(pred.call(bid)):
+			var take: int = mini(cnt, rem)
+			rem -= take
+			if cnt - take <= 0:
+				return true
+	return false
+
+
 func craft_campfire() -> bool:
 	if not can_craft_campfire():
 		return false
-	if not _has_space_for(_Blocks.API_UNGGUN, 1) and not (count_natural_logs() == 3 or count_stones() == 2):
+	if creative_mode:
+		if not _has_space_for(_Blocks.API_UNGGUN, 1):
+			inventory_full.emit(_Blocks.API_UNGGUN, 1)
+			return false
+		return add_item(_Blocks.API_UNGGUN, 1) == 0
+
+	var log_pred := func(bid: int) -> bool: return _Blocks.is_natural_log(bid)
+	var stone_pred := func(bid: int) -> bool: return bid == _Blocks.BATU or bid == _Blocks.BATU_VULKANIK
+	var has_space: bool = (
+		_has_space_for(_Blocks.API_UNGGUN, 1)
+		or _will_consume_free_a_slot(log_pred, 3)
+		or _will_consume_free_a_slot(stone_pred, 2)
+	)
+	if not has_space:
 		inventory_full.emit(_Blocks.API_UNGGUN, 1)
 		return false
-	if not creative_mode:
-		_consume_matching(func(bid: int) -> bool: return _Blocks.is_natural_log(bid), 3)
-		_consume_matching(func(bid: int) -> bool: return bid == _Blocks.BATU or bid == _Blocks.BATU_VULKANIK, 2)
-	add_item(_Blocks.API_UNGGUN, 1)
-	return true
+
+	_consume_matching(log_pred, 3)
+	_consume_matching(stone_pred, 2)
+	return add_item(_Blocks.API_UNGGUN, 1) == 0
 
 
 func cook_rice_in_slot(slot_idx: int) -> bool:

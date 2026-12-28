@@ -176,12 +176,12 @@ func _build_ui() -> void:
 	_creative_badge.add_child(cb_lbl)
 	root.add_child(_creative_badge)
 
-	# Mouse release hint (top-center)
+	# Mouse release hint (top-center below top bar so it never collides with clock or F4 badge)
 	_hint_label = Label.new()
-	_hint_label.text = "Klik layar untuk main • F: Makan/Minum/Panggang • E/Tab: Tas • F3: Debug • F4: Kreatif • F5/F6: Waktu/Hujan"
+	_hint_label.text = "Klik layar: Main • F: Makan/Minum/Masak • E/Tab: Tas • F3: Debug • F4: Kreatif • F5/F6: Waktu/Hujan"
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_hint_label.offset_top = 12
+	_hint_label.offset_top = 48
 	_hint_label.add_theme_font_size_override("font_size", 12)
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_hint_label)
@@ -189,8 +189,8 @@ func _build_ui() -> void:
 	# Unified survival warning banner (top-center below hint)
 	_warning_banner = PanelContainer.new()
 	_warning_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_warning_banner.offset_left = -210; _warning_banner.offset_top = 42
-	_warning_banner.offset_right = 210; _warning_banner.offset_bottom = 76
+	_warning_banner.offset_left = -210; _warning_banner.offset_top = 74
+	_warning_banner.offset_right = 210; _warning_banner.offset_bottom = 108
 	_warning_banner.visible = false
 	_warning_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var wb_style := StyleBoxFlat.new()
@@ -204,11 +204,11 @@ func _build_ui() -> void:
 	_warning_banner.add_child(_warning_label)
 	root.add_child(_warning_banner)
 
-	# Survival 5-stat bars (bottom-left)
+	# Survival 5-stat bars (bottom-left strictly above hotbar so slot 1 never overlaps)
 	_stats_panel = PanelContainer.new()
 	_stats_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_stats_panel.offset_left = 14; _stats_panel.offset_top = -142
-	_stats_panel.offset_right = 236; _stats_panel.offset_bottom = -16
+	_stats_panel.offset_left = 14; _stats_panel.offset_top = -224
+	_stats_panel.offset_right = 240; _stats_panel.offset_bottom = -96
 	_stats_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sp_style := StyleBoxFlat.new()
 	sp_style.bg_color = Color(0.08, 0.10, 0.09, 0.78)
@@ -607,6 +607,6 @@ func _process(delta: float) -> void:
 	var temp_val: float = float(survival_stats.temperature) if survival_stats != null else 52.0
 	var temp_st: String = survival_stats.get_temp_status_id() if survival_stats != null else "Nyaman"
 	_debug_label.text = (
-		"OurCraft M3 | FPS: %d | Bioma: %s\nPosisi: %.1f, %.1f, %.1f | Chunk: (%d, %d)\nSuhu: %.0f (%s) | Berteduh: %s\nChunk termuat: %d | Antrian mesh: %d"
+		"OurCraft M3 | FPS: %d\nBioma: %s\nPosisi: %.1f, %.1f, %.1f | Chunk: (%d, %d)\nSuhu: %.0f (%s) | Berteduh: %s\nChunk: %d | Antrian mesh: %d"
 		% [fps, biome_name, pos.x, pos.y, pos.z, chunk.x, chunk.y, temp_val, temp_st, sheltered_str, loaded, dirty]
 	)

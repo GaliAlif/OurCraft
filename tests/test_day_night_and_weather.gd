@@ -87,3 +87,22 @@ func test_toggle_rain_switches_state_and_name() -> String:
 	if n0 != "Cerah" or n1 != "Hujan Tropis" or not r1 or r2:
 		return "toggle_rain failed: %s -> %s (r1=%s, r2=%s)" % [n0, n1, str(r1), str(r2)]
 	return "OK"
+
+
+func test_day_night_continuous_at_midnight_and_rain_not_brighter_at_night() -> String:
+	var rot_before: Vector3 = DayNightScript.compute_light_rotation(0.999)
+	var rot_after: Vector3 = DayNightScript.compute_light_rotation(0.001)
+	if rot_before.distance_to(rot_after) > 3.0:
+		return "midnight light rotation snapped: %s -> %s" % [rot_before, rot_after]
+
+	var rot_dawn_a: Vector3 = DayNightScript.compute_light_rotation(0.249)
+	var rot_dawn_b: Vector3 = DayNightScript.compute_light_rotation(0.251)
+	if absf(rot_dawn_a.x - rot_dawn_b.x) > 3.0:
+		return "dawn light pitch snapped: %.2f -> %.2f" % [rot_dawn_a.x, rot_dawn_b.x]
+
+	var night_storm_top: Color = DayNightScript.compute_sky_top_color(0.0, 1.0)
+	if night_storm_top.r > 0.12 or night_storm_top.g > 0.12 or night_storm_top.b > 0.18:
+		return "midnight rain sky too bright (inversion): %s" % [night_storm_top]
+	if not is_equal_approx(night_storm_top.a, 1.0):
+		return "sky color alpha must be 1.0, got %.2f" % night_storm_top.a
+	return "OK"

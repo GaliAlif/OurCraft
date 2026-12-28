@@ -58,44 +58,59 @@ func is_night() -> bool:
 func get_temperature_offset() -> float:
 	# Cosine curve peaking at 13:00 (~0.54) and coldest at 01:00 (~0.04).
 	var angle: float = (time_of_day - 0.54) * TAU
-	var c: float = cos(angle) # +1 midday, -1 deep night
+	var c: float = cos(angle)
 	if c >= 0.0:
 		return c * 4.0
 	return c * 14.0
 
 
+static func compute_light_rotation(t: float) -> Vector3:
+	# Periodic trig curves prevent midnight 180-deg wrap snaps and dawn/dusk pitch jumps.
+	var sun_elev: float = sin((t - 0.25) * TAU)
+	var pitch_deg: float = lerpf(-22.0, -74.0, clampf((sun_elev + 1.0) * 0.5, 0.0, 1.0))
+	var yaw_deg: float = -30.0 + sin(t * TAU) * 55.0
+	return Vector3(pitch_deg, yaw_deg, 0.0)
+
+
+static func compute_sky_top_color(t: float, rain_k: float) -> Color:
+	var sun_elev: float = sin((t - 0.25) * TAU)
+	var day_factor: float = clampf((sun_elev + 0.15) / 0.55, 0.0, 1.0)
+	var rk: float = clampf(rain_k, 0.0, 1.0)
+	var sky_top_day := Color(0.24, 0.56, 0.88, 1.0)
+	var sky_top_night := Color(0.03, 0.05, 0.12, 1.0)
+	var storm_top: Color = Color(0.04, 0.06, 0.11, 1.0).lerp(Color(0.24, 0.29, 0.35, 1.0), day_factor)
+	var out: Color = sky_top_night.lerp(sky_top_day, day_factor).lerp(storm_top, rk * 0.72)
+	out.a = 1.0
+	return out
+
+
 func _apply_atmosphere() -> void:
-	var sun_elev: float = sin((time_of_day - 0.25) * TAU) # -1 midnight, 0 sunrise/sunset, +1 noon
+	var sun_elev: float = sin((time_of_day - 0.25) * TAU)
 	var day_factor: float = clampf((sun_elev + 0.15) / 0.55, 0.0, 1.0)
 	var twilight: float = clampf(1.0 - absf(sun_elev) * 4.2, 0.0, 1.0)
 	var rain_k: float = clampf(rain_darkness, 0.0, 1.0)
 
 	if sun_light != null:
-		var pitch_deg: float = lerpf(-15.0, -72.0, clampf(sun_elev, 0.0, 1.0))
-		if sun_elev < 0.0:
-			pitch_deg = -25.0 # Soft moonlight angle at night
-		var yaw_deg: float = -30.0 + (time_of_day - 0.25) * 180.0
-		sun_light.rotation_degrees = Vector3(pitch_deg, yaw_deg, 0.0)
+		sun_light.rotation_degrees = compute_light_rotation(time_of_day)
 
-		var day_col := Color(1.0, 0.945, 0.84)
-		var dusk_col := Color(1.0, 0.62, 0.34)
-		var night_col := Color(0.45, 0.56, 0.82)
+		var day_col := Color(1.0, 0.945, 0.84, 1.0)
+		var dusk_col := Color(1.0, 0.62, 0.34, 1.0)
+		var night_col := Color(0.45, 0.56, 0.82, 1.0)
 		var base_col: Color = night_col.lerp(day_col, day_factor).lerp(dusk_col, twilight * 0.65)
-		sun_light.light_color = base_col.lerp(Color(0.68, 0.74, 0.82), rain_k * 0.55)
-		var base_energy: float = lerpf(0.18, 1.18, day_factor)
-		sun_light.light_energy = base_energy * lerpf(1.0, 0.42, rain_k)
+		sun_light.light_color = base_col.lerp(Color(0.62, 0.68, 0.78, 1.0), rain_k * 0.50)
+		var base_energy: float = lerpf(0.22, 1.18, day_factor)
+		sun_light.light_energy = base_energy * lerpf(1.0, 0.52, rain_k)
 
 	if world_env != null and world_env.environment != null:
 		var env: Environment = world_env.environment
-		var sky_top_day := Color(0.24, 0.56, 0.88)
-		var sky_top_night := Color(0.03, 0.05, 0.12)
-		var sky_hor_day := Color(0.76, 0.86, 0.92)
-		var sky_hor_dusk := Color(0.92, 0.54, 0.32)
-		var sky_hor_night := Color(0.08, 0.11, 0.22)
-		var storm_sky := Color(0.26, 0.31, 0.37)
+		var sky_hor_day := Color(0.76, 0.86, 0.92, 1.0)
+		var sky_hor_dusk := Color(0.92, 0.54, 0.32, 1.0)
+		var sky_hor_night := Color(0.08, 0.11, 0.22, 1.0)
+		var storm_hor: Color = Color(0.07, 0.10, 0.16, 1.0).lerp(Color(0.32, 0.38, 0.44, 1.0), day_factor)
 
-		var top_col: Color = sky_top_night.lerp(sky_top_day, day_factor).lerp(storm_sky, rain_k * 0.72)
-		var hor_col: Color = sky_hor_night.lerp(sky_hor_day, day_factor).lerp(sky_hor_dusk, twilight * 0.7).lerp(storm_sky * 1.2, rain_k * 0.72)
+		var top_col: Color = compute_sky_top_color(time_of_day, rain_k)
+		var hor_col: Color = sky_hor_night.lerp(sky_hor_day, day_factor).lerp(sky_hor_dusk, twilight * 0.7).lerp(storm_hor, rain_k * 0.72)
+		hor_col.a = 1.0
 
 		if env.sky != null and env.sky.sky_material is ProceduralSkyMaterial:
 			var sm: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial
@@ -104,4 +119,5 @@ func _apply_atmosphere() -> void:
 			sm.ground_horizon_color = hor_col
 
 		env.fog_light_color = hor_col
-		env.ambient_light_energy = lerpf(0.24, 0.56, day_factor) * lerpf(1.0, 0.68, rain_k)
+		# Keep night-rain ambient readable on Intel UHD gl_compatibility without washing out campfires.
+		env.ambient_light_energy = lerpf(0.30, 0.56, day_factor) * lerpf(1.0, 0.80, rain_k)
