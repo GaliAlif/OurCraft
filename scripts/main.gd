@@ -15,6 +15,7 @@ const _Skills := preload("res://scripts/player/skill_system.gd")
 @onready var inventory: Node = $Player/Inventory
 @onready var skill_system: Node = $Player/SkillSystem
 @onready var interactor: Node3D = $Player/VoxelInteractor
+@onready var held_viewmodel: Node3D = $Player/Camera3D/HeldItemViewmodel
 @onready var survival_stats: Node = $Player/SurvivalStats
 @onready var hud: CanvasLayer = $Hud
 
@@ -91,6 +92,19 @@ func _ready() -> void:
 				interactor.food_eaten.connect(audio_manager.play_eat)
 			if interactor.has_signal("water_drunk"):
 				interactor.water_drunk.connect(audio_manager.play_drink)
+		if held_viewmodel != null:
+			if interactor.has_signal("swing_triggered"):
+				interactor.swing_triggered.connect(held_viewmodel.trigger_swing)
+			if interactor.has_signal("mining_hit"):
+				interactor.mining_hit.connect(func(_bid: int) -> void: held_viewmodel.trigger_swing())
+			if interactor.has_signal("block_mined"):
+				interactor.block_mined.connect(func(_bid: int, _pos: Vector3i) -> void: held_viewmodel.trigger_swing())
+			if interactor.has_signal("block_placed"):
+				interactor.block_placed.connect(func(_bid: int, _pos: Vector3i) -> void: held_viewmodel.trigger_swing())
+			if interactor.has_signal("food_eaten"):
+				interactor.food_eaten.connect(held_viewmodel.trigger_consume)
+			if interactor.has_signal("water_drunk"):
+				interactor.water_drunk.connect(held_viewmodel.trigger_consume)
 	if player != null:
 		if hud != null and player.has_signal("respawned"):
 			player.respawned.connect(hud.show_toast_message)

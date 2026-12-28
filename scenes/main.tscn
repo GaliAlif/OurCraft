@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/world/chunk_manager.gd" id="2_cm"]
@@ -12,6 +12,7 @@
 [ext_resource type="Script" path="res://scripts/survival/survival_stats.gd" id="10_surv"]
 [ext_resource type="Script" path="res://scripts/player/skill_system.gd" id="11_skills"]
 [ext_resource type="Script" path="res://scripts/core/audio_manager.gd" id="12_audio"]
+[ext_resource type="Script" path="res://scripts/player/held_item_viewmodel.gd" id="13_viewmodel"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_trop"]
 sky_top_color = Color(0.24, 0.56, 0.88, 1)
@@ -97,7 +98,14 @@ shape = SubResource("CapsuleShape3D_player")
 [node name="Camera3D" type="Camera3D" parent="Player"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
 fov = 75.0
+near = 0.05
 far = 160.0
+
+[node name="HeldItemViewmodel" type="Node3D" parent="Player/Camera3D" node_paths=PackedStringArray("player_body", "inventory", "interactor")]
+script = ExtResource("13_viewmodel")
+player_body = NodePath("../..")
+inventory = NodePath("../../Inventory")
+interactor = NodePath("../../VoxelInteractor")
 
 [node name="Inventory" type="Node" parent="Player"]
 script = ExtResource("7_inv")

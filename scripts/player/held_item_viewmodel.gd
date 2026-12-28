@@ -79,6 +79,10 @@ static func resolve_display_item(
 
 
 func _ready() -> void:
+	_ensure_initialized()
+
+
+func _ensure_initialized() -> void:
 	if _initialized:
 		return
 	_initialized = true
@@ -226,8 +230,7 @@ func _base_pose_for_mode(mode: String) -> Array:
 
 
 func _process(delta: float) -> void:
-	if not _initialized:
-		return
+	_ensure_initialized()
 	_idle_time += delta
 
 	# 1. Resolve current Smart Nusantara Hand item.

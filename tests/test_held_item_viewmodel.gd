@@ -105,3 +105,36 @@ func test_viewmodel_caches_meshes_and_animates_cleanly() -> String:
 	if not shadow_off or not finite_pos:
 		return "Shadow casting must be OFF and transform must stay finite"
 	return "OK"
+
+
+func test_main_scene_mounts_and_wires_held_item_viewmodel() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	if packed == null:
+		return "Failed to load main.tscn"
+	var main_node: Node = packed.instantiate()
+	main_node.set("auto_load_on_ready", false)
+	add_child(main_node)
+	if not main_node.is_node_ready():
+		main_node._ready()
+
+	var vm: Node = main_node.get_node_or_null("Player/Camera3D/HeldItemViewmodel")
+	var inv: Node = main_node.get_node("Player/Inventory")
+	var inter: Node = main_node.get_node("Player/VoxelInteractor")
+	if vm == null:
+		main_node.queue_free()
+		return "Missing Player/Camera3D/HeldItemViewmodel in main.tscn"
+
+	inv.add_item(_Blocks.MEJA_TEMPA, 1)
+	vm._process(0.05)
+	var shown: int = int(vm.get_displayed_item_id())
+	var has_target_api: bool = inter.has_method("get_targeted_block_id") and inter.has_method("is_mining")
+	inter.block_placed.emit(_Blocks.MEJA_TEMPA, Vector3i(4, 30, 4))
+	inter.food_eaten.emit()
+	vm._process(0.05)
+	main_node.queue_free()
+
+	if shown != _Blocks.MEJA_TEMPA:
+		return "Expected viewmodel to display MEJA_TEMPA in slot 0, got %d" % shown
+	if not has_target_api:
+		return "VoxelInteractor missing get_targeted_block_id() / is_mining()"
+	return "OK"

@@ -6,6 +6,7 @@ signal interaction_feedback(msg: String)
 signal block_mined(block_id: int, world_pos: Vector3i)
 signal mining_hit(block_id: int)
 signal block_placed(block_id: int, world_pos: Vector3i)
+signal swing_triggered()
 signal forge_opened()
 signal food_eaten()
 signal water_drunk()
@@ -119,6 +120,16 @@ func get_mining_progress() -> float:
 	if not _mining_active or _mining_duration <= 0.0:
 		return 0.0
 	return clampf(_mining_elapsed / _mining_duration, 0.0, 1.0)
+
+
+func is_mining() -> bool:
+	return _mining_active
+
+
+func get_targeted_block_id() -> int:
+	if _current_hit.get("hit", false):
+		return int(_current_hit.get("block_id", _Blocks.UDARA))
+	return _Blocks.UDARA
 
 
 func is_near_forge(radius: int = 4) -> bool:
@@ -260,6 +271,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _try_break_start() -> void:
+	swing_triggered.emit()
 	if _break_cooldown > 0.0 or not _current_hit.get("hit", false) or chunk_manager == null:
 		return
 	var bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
