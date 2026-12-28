@@ -33,9 +33,20 @@ func _ready() -> void:
 	tr_mat.roughness = 0.35
 	tr_mat.metallic = 0.0
 
+	var em_mat := StandardMaterial3D.new()
+	em_mat.albedo_texture = atlas
+	em_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	em_mat.emission_enabled = true
+	em_mat.emission = Color(1.0, 0.36, 0.08, 1.0)
+	em_mat.emission_texture = atlas
+	em_mat.emission_energy_multiplier = 1.6
+	em_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	em_mat.roughness = 0.6
+
 	chunk_manager.opaque_material = op_mat
 	chunk_manager.cutout_material = cut_mat
 	chunk_manager.translucent_material = tr_mat
+	chunk_manager.emissive_material = em_mat
 	player.spawn_in_world()
 
 

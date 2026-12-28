@@ -73,7 +73,7 @@ static func raycast_dda(
 	while dist <= max_dist:
 		var pos := Vector3i(bx, by, bz)
 		var bid: int = int(get_block.call(pos))
-		if bid != _Blocks.UDARA and (hit_liquid or _Blocks.is_solid(bid)):
+		if bid != _Blocks.UDARA and (hit_liquid or _Blocks.is_targetable(bid)):
 			return {
 				"hit": true,
 				"block": pos,

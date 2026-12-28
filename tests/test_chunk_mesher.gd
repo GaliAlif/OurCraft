@@ -220,3 +220,42 @@ func test_multithread_worker_pool_meshing() -> String:
 		if m.opaque.verts.size() == 0:
 			return "worker mesh %d produced 0 opaque verts on solid terrain" % i
 	return "OK"
+
+
+func test_cross_plant_targetable_without_collision() -> String:
+	var VoxelMathScript := preload("res://scripts/core/voxel_math.gd")
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.BAMBU)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if mesh.cutout.verts.size() != 8 or mesh.cutout.indices.size() != 12:
+		return "expected 8 verts / 12 indices X-cross for BAMBU, got %d / %d" % [mesh.cutout.verts.size(), mesh.cutout.indices.size()]
+	if mesh.opaque.verts.size() != 0 or mesh.translucent.verts.size() != 0:
+		return "BAMBU must only emit to cutout surface"
+	if mesh.collision_faces.size() != 0:
+		return "BAMBU must emit 0 collision faces"
+	var getter := func(pos: Vector3i) -> int:
+		return BlockRegistryScript.BAMBU if pos == Vector3i(5, 10, 5) else BlockRegistryScript.UDARA
+	var hit: Dictionary = VoxelMathScript.raycast_dda(Vector3(2.5, 10.5, 5.5), Vector3(1, 0, 0), 6.0, getter)
+	if not hit.get("hit", false) or hit.get("block") != Vector3i(5, 10, 5):
+		return "raycast_dda must hit cross-plant BAMBU at (5,10,5), got %s" % [hit]
+	return "OK"
+
+
+func test_lava_emits_to_emissive_surface_no_collision() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.LAVA)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if not mesh.has("emissive"):
+		return "mesh data must include emissive surface for LAVA"
+	if mesh.emissive.verts.size() != 24:
+		return "expected 24 emissive verts for isolated LAVA, got %d" % mesh.emissive.verts.size()
+	if mesh.opaque.verts.size() != 0 or mesh.translucent.verts.size() != 0 or mesh.cutout.verts.size() != 0:
+		return "LAVA must only emit to emissive surface"
+	if mesh.collision_faces.size() != 0:
+		return "LAVA must emit 0 collision faces"
+	var max_y: float = -1.0
+	for v in mesh.emissive.verts:
+		max_y = maxf(max_y, v.y)
+	if not is_equal_approx(max_y, 10.875):
+		return "expected lowered lava top at 10.875, got %f" % max_y
+	return "OK"

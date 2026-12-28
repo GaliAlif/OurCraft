@@ -23,6 +23,7 @@ const CARDINAL_DIRS: Array[Vector2i] = [
 @export var opaque_material: Material
 @export var cutout_material: Material
 @export var translucent_material: Material
+@export var emissive_material: Material
 @export var viewer: Node3D
 
 var _world_gen: RefCounted
@@ -405,6 +406,7 @@ func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: 
 	_append_surface(arr_mesh, mesh_data.get("opaque", {}), opaque_material)
 	_append_surface(arr_mesh, mesh_data.get("cutout", {}), cutout_material)
 	_append_surface(arr_mesh, mesh_data.get("translucent", {}), translucent_material)
+	_append_surface(arr_mesh, mesh_data.get("emissive", {}), emissive_material)
 	mi.mesh = arr_mesh
 
 	var col_faces: PackedVector3Array = mesh_data.get("collision_faces", PackedVector3Array())
@@ -447,6 +449,11 @@ func get_block_world(wpos: Vector3i) -> int:
 		return _Blocks.UDARA
 	var local := _Math.world_to_local(wpos.x, wpos.y, wpos.z)
 	return _chunks[coord].get_block(local.x, local.y, local.z)
+
+
+func get_biome_at_world(world_pos: Vector3) -> int:
+	_ensure_world_gen()
+	return _world_gen.get_biome_at(floori(world_pos.x), floori(world_pos.z))
 
 
 func set_block_world(wpos: Vector3i, block_id: int) -> bool:
