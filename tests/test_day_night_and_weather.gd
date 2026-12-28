@@ -42,3 +42,48 @@ func test_day_night_phases_and_temperature_offset() -> String:
 	if night_phase != "Malam" or not night_flag or night_temp > -10.0:
 		return "bad night state: %s night=%s temp=%.2f" % [night_phase, str(night_flag), night_temp]
 	return "OK"
+
+
+func test_rain_shelter_blocks_rain_chill() -> String:
+	var WeatherScript := preload("res://scripts/survival/weather_system.gd")
+	var BlockRegistryScript := preload("res://scripts/core/block_registry.gd")
+	var BiomeRegistryScript := preload("res://scripts/world/biome_registry.gd")
+
+	var open_getter := func(_p: Vector3i) -> int:
+		return BlockRegistryScript.UDARA
+	var roof_getter := func(p: Vector3i) -> int:
+		return BlockRegistryScript.PAPAN_KAYU if p == Vector3i(5, 29, 5) else BlockRegistryScript.UDARA
+
+	if WeatherScript.is_sheltered_at(Vector3(5.5, 25.0, 5.5), open_getter):
+		return "open sky must not be sheltered"
+	if not WeatherScript.is_sheltered_at(Vector3(5.5, 25.0, 5.5), roof_getter):
+		return "solid roof 4 blocks above must shelter player"
+
+	var ws: Node3D = WeatherScript.new()
+	add_child(ws)
+	ws.set_raining(true)
+	var wet_off: float = ws.get_temperature_offset(BiomeRegistryScript.HUTAN_TROPIS, false)
+	var dry_off: float = ws.get_temperature_offset(BiomeRegistryScript.HUTAN_TROPIS, true)
+	ws.queue_free()
+
+	if not is_equal_approx(wet_off, -12.0):
+		return "expected -12.0 rain chill outdoors, got %.2f" % wet_off
+	if not is_equal_approx(dry_off, 0.0):
+		return "expected 0.0 rain chill under roof, got %.2f" % dry_off
+	return "OK"
+
+
+func test_toggle_rain_switches_state_and_name() -> String:
+	var WeatherScript := preload("res://scripts/survival/weather_system.gd")
+	var ws: Node3D = WeatherScript.new()
+	add_child(ws)
+	var n0: String = ws.get_weather_name_id()
+	ws.toggle_rain()
+	var n1: String = ws.get_weather_name_id()
+	var r1: bool = ws.is_raining()
+	ws.toggle_rain()
+	var r2: bool = ws.is_raining()
+	ws.queue_free()
+	if n0 != "Cerah" or n1 != "Hujan Tropis" or not r1 or r2:
+		return "toggle_rain failed: %s -> %s (r1=%s, r2=%s)" % [n0, n1, str(r1), str(r2)]
+	return "OK"
