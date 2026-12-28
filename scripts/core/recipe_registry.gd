@@ -1,0 +1,288 @@
+class_name RecipeRegistry
+extends RefCounted
+
+const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
+const _Skills := preload("res://scripts/player/skill_system.gd")
+
+
+static func _make_recipe(
+	id: String,
+	rname: String,
+	output_id: int,
+	output_count: int,
+	requires_forge: bool,
+	skill_id: int,
+	ingredients: Array,
+	min_rarity: int = 0
+) -> Dictionary:
+	return {
+		"id": id,
+		"name": rname,
+		"output_id": output_id,
+		"output_count": output_count,
+		"requires_forge": requires_forge,
+		"skill_id": skill_id,
+		"is_gear": _Items.is_gear(output_id),
+		"min_rarity": min_rarity,
+		"ingredients": ingredients,
+	}
+
+
+static func get_all_recipes() -> Array[Dictionary]:
+	return [
+		# --- Hand-craft (6 recipes) ---
+		_make_recipe("papan_kayu", "Papan Kayu x4", _Blocks.PAPAN_KAYU, 4, false, _Skills.SKILL_MENEBANG, [
+			{"group": "log", "count": 1},
+		]),
+		_make_recipe("api_unggun", "Api Unggun", _Blocks.API_UNGGUN, 1, false, _Skills.SKILL_MENEBANG, [
+			{"group": "log", "count": 3},
+			{"group": "stone", "count": 2},
+		]),
+		_make_recipe("meja_tempa", "Meja Tempa", _Blocks.MEJA_TEMPA, 1, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 4},
+			{"group": "stone", "count": 4},
+		]),
+		_make_recipe("beliung_bambu", "Beliung Bambu", _Items.BELIUNG_BAMBU, 1, false, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Blocks.BAMBU, "count": 2},
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+		]),
+		_make_recipe("kapak_bambu", "Kapak Bambu", _Items.KAPAK_BAMBU, 1, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.BAMBU, "count": 2},
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+		]),
+		_make_recipe("caping", "Caping", _Items.CAPING, 1, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.BAMBU, "count": 3},
+			{"block_id": _Blocks.PADI_LIAR, "count": 2},
+		]),
+
+		# --- Meja Tempa forge recipes (11 recipes) ---
+		_make_recipe("beliung_batu", "Beliung Batu", _Items.BELIUNG_BATU, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"group": "stone", "count": 3},
+		]),
+		_make_recipe("kapak_batu", "Kapak Batu", _Items.KAPAK_BATU, 1, true, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"group": "stone", "count": 3},
+		]),
+		_make_recipe("beliung_tembaga", "Beliung Tembaga", _Items.BELIUNG_TEMBAGA, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"block_id": _Blocks.BIJIH_TEMBAGA, "count": 3},
+			{"block_id": _Blocks.BATU_BARA, "count": 1},
+		]),
+		_make_recipe("kapak_tembaga", "Kapak Tembaga", _Items.KAPAK_TEMBAGA, 1, true, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"block_id": _Blocks.BIJIH_TEMBAGA, "count": 3},
+			{"block_id": _Blocks.BATU_BARA, "count": 1},
+		]),
+		_make_recipe("beliung_besi", "Beliung Besi", _Items.BELIUNG_BESI, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"block_id": _Blocks.BIJIH_BESI, "count": 3},
+			{"block_id": _Blocks.BATU_BARA, "count": 2},
+		]),
+		_make_recipe("kapak_besi", "Kapak Besi", _Items.KAPAK_BESI, 1, true, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"block_id": _Blocks.BIJIH_BESI, "count": 3},
+			{"block_id": _Blocks.BATU_BARA, "count": 2},
+		]),
+		_make_recipe("beliung_pusaka", "Beliung Pusaka", _Items.BELIUNG_PUSAKA, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"group": "log", "count": 2},
+			{"block_id": _Blocks.BIJIH_BESI, "count": 2},
+			{"block_id": _Blocks.BATU_PUSAKA, "count": 2},
+		], _Items.RARITY_LANGKA),
+		_make_recipe("kapak_pusaka", "Kapak Pusaka", _Items.KAPAK_PUSAKA, 1, true, _Skills.SKILL_MENEBANG, [
+			{"group": "log", "count": 2},
+			{"block_id": _Blocks.BIJIH_BESI, "count": 2},
+			{"block_id": _Blocks.BATU_PUSAKA, "count": 2},
+		], _Items.RARITY_LANGKA),
+		_make_recipe("baju_tenun", "Baju Tenun", _Items.BAJU_TENUN, 1, true, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.PADI_LIAR, "count": 4},
+			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+		]),
+		_make_recipe("topi_vulkanik", "Topi Vulkanik", _Items.TOPI_VULKANIK, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Blocks.BIJIH_BESI, "count": 3},
+			{"block_id": _Blocks.BATU_VULKANIK, "count": 2},
+		]),
+		_make_recipe("zirah_vulkanik", "Zirah Vulkanik", _Items.ZIRAH_VULKANIK, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Blocks.BIJIH_BESI, "count": 4},
+			{"block_id": _Blocks.OBSIDIAN, "count": 2},
+			{"block_id": _Blocks.BATU_BARA, "count": 2},
+		]),
+	]
+
+
+static func get_recipe(recipe_id: String) -> Dictionary:
+	for r in get_all_recipes():
+		if str(r.id) == recipe_id:
+			return r
+	return {}
+
+
+static func _ingredient_pred(ing: Dictionary) -> Callable:
+	if ing.has("group"):
+		var g: String = str(ing.group)
+		if g == "log":
+			return func(bid: int) -> bool: return _Blocks.is_natural_log(bid)
+		if g == "stone":
+			return func(bid: int) -> bool: return bid == _Blocks.BATU or bid == _Blocks.BATU_VULKANIK
+	var target_bid: int = int(ing.get("block_id", _Blocks.UDARA))
+	return func(bid: int) -> bool: return bid == target_bid
+
+
+static func count_ingredient(inventory: Node, ing: Dictionary) -> int:
+	if inventory == null:
+		return 0
+	if ing.has("group"):
+		var g: String = str(ing.group)
+		if g == "log":
+			return inventory.count_natural_logs()
+		if g == "stone":
+			return inventory.count_stones()
+	return inventory.count_item(int(ing.get("block_id", _Blocks.UDARA)))
+
+
+static func get_ingredient_label(ing: Dictionary) -> String:
+	if ing.has("group"):
+		var g: String = str(ing.group)
+		if g == "log":
+			return "Kayu"
+		if g == "stone":
+			return "Batu"
+	return _Blocks.get_name_id(int(ing.get("block_id", _Blocks.UDARA)))
+
+
+static func _effective_ingredients(recipe: Dictionary, use_catalyst: bool) -> Array[Dictionary]:
+	var merged: Array[Dictionary] = []
+	for raw in recipe.get("ingredients", []):
+		merged.append(raw.duplicate())
+	if use_catalyst and bool(recipe.get("requires_forge", false)) and bool(recipe.get("is_gear", false)):
+		var found: bool = false
+		for m in merged:
+			if not m.has("group") and int(m.get("block_id", -1)) == _Blocks.BATU_PUSAKA:
+				m.count = int(m.count) + 1
+				found = true
+				break
+		if not found:
+			merged.append({"block_id": _Blocks.BATU_PUSAKA, "count": 1})
+	return merged
+
+
+static func can_craft(recipe_id: String, inventory: Node, at_forge: bool, use_catalyst: bool = false) -> bool:
+	if inventory == null:
+		return false
+	var recipe: Dictionary = get_recipe(recipe_id)
+	if recipe.is_empty():
+		return false
+	if bool(recipe.requires_forge) and not at_forge:
+		return false
+	if bool(inventory.creative_mode):
+		return true
+	var reqs: Array[Dictionary] = _effective_ingredients(recipe, use_catalyst)
+	for ing in reqs:
+		if count_ingredient(inventory, ing) < int(ing.count):
+			return false
+	return true
+
+
+static func roll_rarity(recipe: Dictionary, skill_level: int, use_catalyst: bool, rng: RandomNumberGenerator) -> int:
+	if not bool(recipe.get("is_gear", false)):
+		return _Items.RARITY_BIASA
+	var lv: int = clampi(skill_level, 1, _Skills.MAX_LEVEL)
+	var min_r: int = int(recipe.get("min_rarity", _Items.RARITY_BIASA))
+	var use_cat: bool = use_catalyst and bool(recipe.get("requires_forge", false))
+
+	var pusaka_p: float = 0.06 + 0.015 * float(lv - 1) + (0.28 if use_cat else 0.0)
+	if min_r >= _Items.RARITY_LANGKA:
+		pusaka_p += 0.25
+	var langka_p: float = 0.24 + 0.025 * float(lv - 1) + (0.35 if use_cat else 0.0)
+
+	var roll: float = rng.randf()
+	var res: int = _Items.RARITY_BIASA
+	if roll < pusaka_p:
+		res = _Items.RARITY_PUSAKA
+	elif roll < pusaka_p + langka_p:
+		res = _Items.RARITY_LANGKA
+	return maxi(res, min_r)
+
+
+static func roll_passive(output_id: int, rarity: int, rng: RandomNumberGenerator) -> int:
+	if rarity <= _Items.RARITY_BIASA or not _Items.is_gear(output_id):
+		return _Items.PASSIVE_NONE
+	var eq_slot: String = _Items.get_equip_slot(output_id)
+	if eq_slot == "pickaxe":
+		return _Items.PASSIVE_BELIUNG_BARA if (rarity == _Items.RARITY_PUSAKA or rng.randf() < 0.6) else _Items.PASSIVE_RINGAN_TANGAN
+	if eq_slot == "axe":
+		return _Items.PASSIVE_KAPAK_RIMBA if (rarity == _Items.RARITY_PUSAKA or rng.randf() < 0.6) else _Items.PASSIVE_RINGAN_TANGAN
+	if eq_slot == "head" or eq_slot == "body":
+		return _Items.PASSIVE_SENTOSA
+	return _Items.PASSIVE_NONE
+
+
+static func craft(
+	recipe_id: String,
+	inventory: Node,
+	skill_system: Node,
+	at_forge: bool,
+	use_catalyst: bool = false,
+	rng: RandomNumberGenerator = null
+) -> Dictionary:
+	var recipe: Dictionary = get_recipe(recipe_id)
+	if recipe.is_empty():
+		return {"ok": false, "item_id": 0, "count": 0, "rarity": 0, "passive_id": 0, "message": "Resep tidak dikenal."}
+	if inventory == null:
+		return {"ok": false, "item_id": 0, "count": 0, "rarity": 0, "passive_id": 0, "message": "Tas tidak tersedia."}
+	if bool(recipe.requires_forge) and not at_forge:
+		return {"ok": false, "item_id": 0, "count": 0, "rarity": 0, "passive_id": 0, "message": "Butuh Meja Tempa!"}
+
+	var out_id: int = int(recipe.output_id)
+	var out_cnt: int = int(recipe.output_count)
+	var is_creative: bool = bool(inventory.creative_mode)
+	var reqs: Array[Dictionary] = _effective_ingredients(recipe, use_catalyst)
+
+	if not is_creative:
+		for ing in reqs:
+			if count_ingredient(inventory, ing) < int(ing.count):
+				return {"ok": false, "item_id": 0, "count": 0, "rarity": 0, "passive_id": 0, "message": "Bahan belum cukup."}
+
+	# Atomic space check BEFORE consuming any ingredient.
+	var has_space: bool = inventory.has_space_for_item(out_id, out_cnt)
+	if not has_space and not is_creative:
+		for ing in reqs:
+			if inventory.will_consume_free_a_slot(_ingredient_pred(ing), int(ing.count)):
+				has_space = true
+				break
+	if not has_space:
+		inventory.inventory_full.emit(out_id, out_cnt)
+		return {"ok": false, "item_id": 0, "count": 0, "rarity": 0, "passive_id": 0, "message": "Tas penuh!"}
+
+	if not is_creative:
+		for ing in reqs:
+			inventory.consume_matching(_ingredient_pred(ing), int(ing.count))
+
+	var local_rng: RandomNumberGenerator = rng
+	if local_rng == null:
+		local_rng = RandomNumberGenerator.new()
+		local_rng.randomize()
+
+	var skill_lv: int = 1
+	if skill_system != null and skill_system.has_method("get_level"):
+		skill_lv = int(skill_system.get_level(int(recipe.skill_id)))
+
+	var rarity: int = roll_rarity(recipe, skill_lv, use_catalyst, local_rng)
+	var passive_id: int = roll_passive(out_id, rarity, local_rng)
+	inventory.add_item(out_id, out_cnt, rarity, passive_id)
+
+	var msg: String = "Dibuat: %s" % _Items.get_display_name(out_id, rarity)
+	if out_cnt > 1:
+		msg = "Dibuat: %s x%d" % [_Items.get_item_name(out_id), out_cnt]
+	elif passive_id != _Items.PASSIVE_NONE:
+		msg += " [%s]" % _Items.get_passive_name(passive_id)
+
+	return {
+		"ok": true,
+		"item_id": out_id,
+		"count": out_cnt,
+		"rarity": rarity,
+		"passive_id": passive_id,
+		"message": msg,
+	}
