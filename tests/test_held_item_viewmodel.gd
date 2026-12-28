@@ -1,0 +1,107 @@
+extends Node
+
+const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
+const _Inventory := preload("res://scripts/player/inventory.gd")
+const _Viewmodel := preload("res://scripts/player/held_item_viewmodel.gd")
+
+
+func test_smart_hand_resolves_hotbar_mining_tool_and_bare_arm() -> String:
+	var empty_slot := {"block_id": _Blocks.UDARA, "count": 0, "rarity": 0, "passive_id": 0}
+	var empty_eq := {
+		"pickaxe": empty_slot,
+		"axe": empty_slot,
+		"head": empty_slot,
+		"body": empty_slot,
+	}
+
+	# 1. Empty hotbar + no equipment -> bare arm
+	var r1: Dictionary = _Viewmodel.resolve_display_item(empty_slot, empty_eq, _Blocks.UDARA, false)
+	if int(r1.item_id) != _Blocks.UDARA or str(r1.mode) != "arm":
+		return "Expected bare arm when empty, got %s" % str(r1)
+
+	# 2. Empty hotbar + equipped pickaxe -> shows pickaxe
+	var eq_both := {
+		"pickaxe": {"block_id": _Items.BELIUNG_BESI, "count": 1, "rarity": _Items.RARITY_PUSAKA, "passive_id": _Items.PASSIVE_BELIUNG_BARA},
+		"axe": {"block_id": _Items.KAPAK_BATU, "count": 1, "rarity": _Items.RARITY_LANGKA, "passive_id": _Items.PASSIVE_KAPAK_RIMBA},
+		"head": empty_slot,
+		"body": empty_slot,
+	}
+	var r2: Dictionary = _Viewmodel.resolve_display_item(empty_slot, eq_both, _Blocks.UDARA, false)
+	if int(r2.item_id) != _Items.BELIUNG_BESI or int(r2.rarity) != _Items.RARITY_PUSAKA or str(r2.mode) != "tool":
+		return "Expected equipped BELIUNG_BESI when hotbar empty, got %s" % str(r2)
+
+	# 3. Empty hotbar + targeting log -> switches to equipped axe
+	var r3: Dictionary = _Viewmodel.resolve_display_item(empty_slot, eq_both, _Blocks.KAYU_TROPIS, false)
+	if int(r3.item_id) != _Items.KAPAK_BATU or int(r3.rarity) != _Items.RARITY_LANGKA:
+		return "Expected auto-switch to KAPAK_BATU when looking at log, got %s" % str(r3)
+
+	# 4. Holding block in hotbar (not mining) -> shows block
+	var plank_slot := {"block_id": _Blocks.PAPAN_KAYU, "count": 8, "rarity": 0, "passive_id": 0}
+	var r4: Dictionary = _Viewmodel.resolve_display_item(plank_slot, eq_both, _Blocks.BATU, false)
+	if int(r4.item_id) != _Blocks.PAPAN_KAYU or str(r4.mode) != "block":
+		return "Expected hotbar PAPAN_KAYU while not mining, got %s" % str(r4)
+
+	# 5. Holding block in hotbar + mining stone -> auto-pulls equipped Beliung
+	var r5: Dictionary = _Viewmodel.resolve_display_item(plank_slot, eq_both, _Blocks.BATU, true)
+	if int(r5.item_id) != _Items.BELIUNG_BESI or str(r5.mode) != "tool":
+		return "Expected auto-pull BELIUNG_BESI while mining stone, got %s" % str(r5)
+
+	# 6. Holding sprite consumable -> mode == sprite
+	var rice_slot := {"block_id": _Blocks.NASI_PANGGANG, "count": 2, "rarity": 0, "passive_id": 0}
+	var r6: Dictionary = _Viewmodel.resolve_display_item(rice_slot, empty_eq, _Blocks.UDARA, false)
+	if int(r6.item_id) != _Blocks.NASI_PANGGANG or str(r6.mode) != "sprite":
+		return "Expected NASI_PANGGANG sprite mode, got %s" % str(r6)
+	return "OK"
+
+
+func test_viewmodel_caches_meshes_and_animates_cleanly() -> String:
+	var inv = _Inventory.new()
+	var vm = _Viewmodel.new()
+	vm.inventory = inv
+	add_child(inv)
+	add_child(vm)
+	vm._ready()
+
+	# Step bare arm
+	vm._process(0.05)
+	if vm.get_displayed_item_id() != _Blocks.UDARA:
+		vm.queue_free(); inv.queue_free()
+		return "Expected initial bare arm"
+
+	# Switch to block, sprite, and Pusaka tool
+	inv.add_item(_Blocks.RUMPUT, 4)
+	vm._process(0.05)
+	var id_block: int = vm.get_displayed_item_id()
+	vm.trigger_swing()
+	for _i in range(6):
+		vm._process(0.04)
+
+	inv.clear_all()
+	inv.add_item(_Blocks.NASI_PANGGANG, 2)
+	vm._process(0.05)
+	var id_food: int = vm.get_displayed_item_id()
+	vm.trigger_consume()
+	for _j in range(6):
+		vm._process(0.04)
+
+	inv.clear_all()
+	inv.add_item(_Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	inv.equip_from_slot(0)
+	vm._process(0.05)
+	var id_tool: int = vm.get_displayed_item_id()
+	var rar_tool: int = vm.get_displayed_rarity()
+	var cache_sz: int = vm.get_mesh_cache_size()
+	var shadow_off: bool = vm.is_shadow_casting_disabled_for_test()
+	var finite_pos: bool = vm.position.is_finite()
+
+	vm.queue_free(); inv.queue_free()
+	if id_block != _Blocks.RUMPUT or id_food != _Blocks.NASI_PANGGANG or id_tool != _Items.BELIUNG_PUSAKA:
+		return "Displayed IDs mismatch: block=%d food=%d tool=%d" % [id_block, id_food, id_tool]
+	if rar_tool != _Items.RARITY_PUSAKA:
+		return "Expected RARITY_PUSAKA on equipped tool"
+	if cache_sz != 4:
+		return "Expected 4 cached meshes (arm, block, food, tool), got %d" % cache_sz
+	if not shadow_off or not finite_pos:
+		return "Shadow casting must be OFF and transform must stay finite"
+	return "OK"

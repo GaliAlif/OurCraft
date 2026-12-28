@@ -1,0 +1,305 @@
+class_name HeldItemViewmodel
+extends Node3D
+
+const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
+const _Assets := preload("res://scripts/core/item_asset_registry.gd")
+const _Builder := preload("res://scripts/core/item_mesh_builder.gd")
+
+@export var player_body: CharacterBody3D
+@export var inventory: Node
+@export var interactor: Node3D
+
+var _mesh_node: MeshInstance3D
+var _mesh_cache: Dictionary = {} # int -> ArrayMesh (0 = bare arm)
+
+var _mat_block_opaque: StandardMaterial3D
+var _mat_block_cutout: StandardMaterial3D
+var _mat_block_translucent: StandardMaterial3D
+var _mat_block_emissive: StandardMaterial3D
+var _mat_voxel_item: StandardMaterial3D
+
+var _initialized: bool = false
+var _displayed_id: int = -1
+var _displayed_rarity: int = 0
+var _displayed_mode: String = "arm"
+
+var _idle_time: float = 0.0
+var _walk_phase: float = 0.0
+var _walk_blend: float = 0.0
+var _equip_t: float = 1.0
+var _swing_t: float = 0.0
+var _consume_t: float = 0.0
+
+
+static func resolve_display_item(
+	hotbar_slot: Dictionary,
+	equipment: Dictionary,
+	target_block_id: int,
+	is_mining: bool
+) -> Dictionary:
+	var hb_id: int = int(hotbar_slot.get("block_id", _Blocks.UDARA))
+	var hb_cnt: int = int(hotbar_slot.get("count", 0))
+	var has_hb: bool = hb_id != _Blocks.UDARA and hb_cnt > 0
+
+	var pick_eq: Dictionary = equipment.get("pickaxe", {})
+	var axe_eq: Dictionary = equipment.get("axe", {})
+	var pick_id: int = int(pick_eq.get("block_id", _Blocks.UDARA))
+	var axe_id: int = int(axe_eq.get("block_id", _Blocks.UDARA))
+
+	var pref_kind: int = _Blocks.get_preferred_tool_kind(target_block_id)
+
+	# 1. While actively mining, auto-draw the equipped matching tool (pickaxe/axe).
+	if is_mining:
+		if pref_kind == _Blocks.TOOL_PICKAXE and pick_id != _Blocks.UDARA:
+			return {"item_id": pick_id, "rarity": int(pick_eq.get("rarity", 0)), "mode": "tool"}
+		if pref_kind == _Blocks.TOOL_AXE and axe_id != _Blocks.UDARA:
+			return {"item_id": axe_id, "rarity": int(axe_eq.get("rarity", 0)), "mode": "tool"}
+
+	# 2. If hotbar slot holds an item, display it.
+	if has_hb:
+		var hb_rarity: int = int(hotbar_slot.get("rarity", 0))
+		if _Items.get_equip_slot(hb_id) == "pickaxe" or _Items.get_equip_slot(hb_id) == "axe":
+			return {"item_id": hb_id, "rarity": hb_rarity, "mode": "tool"}
+		if _Assets.is_sprite_item(hb_id):
+			return {"item_id": hb_id, "rarity": hb_rarity, "mode": "sprite"}
+		return {"item_id": hb_id, "rarity": 0, "mode": "block"}
+
+	# 3. Empty hotbar slot: Smart Nusantara Hand draws matching equipped tool, else pickaxe/axe, else bare arm.
+	if pref_kind == _Blocks.TOOL_AXE and axe_id != _Blocks.UDARA:
+		return {"item_id": axe_id, "rarity": int(axe_eq.get("rarity", 0)), "mode": "tool"}
+	if pref_kind == _Blocks.TOOL_PICKAXE and pick_id != _Blocks.UDARA:
+		return {"item_id": pick_id, "rarity": int(pick_eq.get("rarity", 0)), "mode": "tool"}
+	if pick_id != _Blocks.UDARA:
+		return {"item_id": pick_id, "rarity": int(pick_eq.get("rarity", 0)), "mode": "tool"}
+	if axe_id != _Blocks.UDARA:
+		return {"item_id": axe_id, "rarity": int(axe_eq.get("rarity", 0)), "mode": "tool"}
+
+	return {"item_id": _Blocks.UDARA, "rarity": 0, "mode": "arm"}
+
+
+func _ready() -> void:
+	if _initialized:
+		return
+	_initialized = true
+	_init_materials()
+	_mesh_node = MeshInstance3D.new()
+	_mesh_node.name = "HeldItemMesh"
+	_mesh_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_mesh_node)
+	_apply_resolved_item(_Blocks.UDARA, 0, "arm", false)
+
+
+func _init_materials() -> void:
+	var atlas: Texture2D = _Assets.get_atlas_texture()
+
+	_mat_block_opaque = StandardMaterial3D.new()
+	_mat_block_opaque.albedo_texture = atlas
+	_mat_block_opaque.vertex_color_use_as_albedo = true
+	_mat_block_opaque.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_mat_block_opaque.roughness = 0.92
+	_mat_block_opaque.metallic = 0.0
+
+	_mat_block_cutout = StandardMaterial3D.new()
+	_mat_block_cutout.albedo_texture = atlas
+	_mat_block_cutout.vertex_color_use_as_albedo = true
+	_mat_block_cutout.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_mat_block_cutout.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	_mat_block_cutout.alpha_scissor_threshold = 0.5
+	_mat_block_cutout.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_block_cutout.roughness = 0.92
+
+	_mat_block_translucent = StandardMaterial3D.new()
+	_mat_block_translucent.albedo_texture = atlas
+	_mat_block_translucent.vertex_color_use_as_albedo = true
+	_mat_block_translucent.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_mat_block_translucent.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_block_translucent.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_block_translucent.roughness = 0.35
+
+	_mat_block_emissive = StandardMaterial3D.new()
+	_mat_block_emissive.albedo_texture = atlas
+	_mat_block_emissive.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_mat_block_emissive.emission_enabled = true
+	_mat_block_emissive.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	_mat_block_emissive.emission = Color(1.0, 0.72, 0.42, 1.0)
+	_mat_block_emissive.emission_texture = atlas
+	_mat_block_emissive.emission_energy_multiplier = 1.45
+	_mat_block_emissive.roughness = 0.6
+
+	_mat_voxel_item = StandardMaterial3D.new()
+	_mat_voxel_item.vertex_color_use_as_albedo = true
+	_mat_voxel_item.roughness = 0.82
+	_mat_voxel_item.metallic = 0.05
+
+
+func _get_or_build_mesh(item_id: int) -> ArrayMesh:
+	if _mesh_cache.has(item_id):
+		return _mesh_cache[item_id]
+	var mesh: ArrayMesh
+	if item_id == _Blocks.UDARA:
+		mesh = _Builder.build_bare_arm_mesh()
+	elif _Assets.is_sprite_item(item_id):
+		var img: Image = _Assets.get_sprite_image(item_id)
+		mesh = _Builder.build_extruded_sprite_mesh(img, 0.42, 0.028)
+	else:
+		mesh = _Builder.build_block_mesh(item_id, 0.28)
+	_mesh_cache[item_id] = mesh
+	return mesh
+
+
+func _material_for_item(item_id: int, mode: String) -> StandardMaterial3D:
+	if mode != "block":
+		return _mat_voxel_item
+	if _Blocks.is_emissive(item_id):
+		return _mat_block_emissive
+	if item_id == _Blocks.AIR:
+		return _mat_block_translucent
+	if _Blocks.is_cutout(item_id):
+		return _mat_block_cutout
+	return _mat_block_opaque
+
+
+func _apply_resolved_item(item_id: int, rarity: int, mode: String, animate_equip: bool) -> void:
+	_displayed_id = item_id
+	_displayed_rarity = rarity
+	_displayed_mode = mode
+	if animate_equip:
+		_equip_t = 0.0
+	if _mesh_node == null:
+		return
+	_mesh_node.mesh = _get_or_build_mesh(item_id)
+	_mesh_node.material_override = _material_for_item(item_id, mode)
+	_update_rarity_shimmer()
+
+
+func _update_rarity_shimmer() -> void:
+	if _mat_voxel_item == null:
+		return
+	if _displayed_mode != "block" and _displayed_id != _Blocks.UDARA and _displayed_rarity >= _Items.RARITY_LANGKA:
+		_mat_voxel_item.emission_enabled = true
+		var pulse: float = 0.20 + 0.14 * (0.5 + 0.5 * sin(_idle_time * 4.2))
+		if _displayed_rarity == _Items.RARITY_PUSAKA:
+			_mat_voxel_item.emission = Color(1.0, 0.78, 0.22, 1.0)
+			_mat_voxel_item.emission_energy_multiplier = pulse * 1.25
+		else:
+			_mat_voxel_item.emission = Color(0.28, 0.74, 1.0, 1.0)
+			_mat_voxel_item.emission_energy_multiplier = pulse
+	else:
+		_mat_voxel_item.emission_enabled = false
+
+
+func trigger_swing() -> void:
+	_swing_t = 1.0
+
+
+func trigger_consume() -> void:
+	_consume_t = 1.0
+
+
+func get_displayed_item_id() -> int:
+	return _displayed_id
+
+
+func get_displayed_rarity() -> int:
+	return _displayed_rarity
+
+
+func get_mesh_cache_size() -> int:
+	return _mesh_cache.size()
+
+
+func is_shadow_casting_disabled_for_test() -> bool:
+	return _mesh_node != null and _mesh_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _base_pose_for_mode(mode: String) -> Array:
+	match mode:
+		"block":
+			return [Vector3(0.32, -0.27, -0.48), Vector3(deg_to_rad(10.0), deg_to_rad(38.0), deg_to_rad(-4.0))]
+		"tool":
+			return [Vector3(0.34, -0.23, -0.46), Vector3(deg_to_rad(10.0), deg_to_rad(-72.0), deg_to_rad(10.0))]
+		"sprite":
+			return [Vector3(0.32, -0.25, -0.46), Vector3(deg_to_rad(6.0), deg_to_rad(-24.0), deg_to_rad(4.0))]
+		_:
+			return [Vector3(0.31, -0.30, -0.42), Vector3(deg_to_rad(-16.0), deg_to_rad(-18.0), deg_to_rad(-10.0))]
+
+
+func _process(delta: float) -> void:
+	if not _initialized:
+		return
+	_idle_time += delta
+
+	# 1. Resolve current Smart Nusantara Hand item.
+	var slot_idx: int = interactor.get_selected_slot() if (interactor != null and interactor.has_method("get_selected_slot")) else 0
+	var hb_slot: Dictionary = inventory.get_slot(slot_idx) if (inventory != null and inventory.has_method("get_slot")) else {}
+	var eq: Dictionary = inventory.get_all_equipment() if (inventory != null and inventory.has_method("get_all_equipment")) else {}
+	var target_bid: int = interactor.get_targeted_block_id() if (interactor != null and interactor.has_method("get_targeted_block_id")) else _Blocks.UDARA
+	var mining_now: bool = interactor.is_mining() if (interactor != null and interactor.has_method("is_mining")) else false
+
+	var resolved: Dictionary = resolve_display_item(hb_slot, eq, target_bid, mining_now)
+	var next_id: int = int(resolved.item_id)
+	var next_r: int = int(resolved.rarity)
+	var next_m: String = str(resolved.mode)
+	if next_id != _displayed_id or next_r != _displayed_rarity or next_m != _displayed_mode:
+		_apply_resolved_item(next_id, next_r, next_m, true)
+
+	_update_rarity_shimmer()
+
+	# 2. Update animation timers.
+	_equip_t = minf(1.0, _equip_t + delta * 6.5)
+	if _swing_t > 0.0:
+		_swing_t = maxf(0.0, _swing_t - delta * 4.6)
+	if _consume_t > 0.0:
+		_consume_t = maxf(0.0, _consume_t - delta * 3.4)
+
+	var horiz_speed: float = 0.0
+	if player_body != null:
+		var vel: Vector3 = player_body.velocity
+		horiz_speed = Vector2(vel.x, vel.z).length()
+		if not player_body.is_on_floor():
+			horiz_speed *= 0.25
+	var target_blend: float = clampf(horiz_speed / 6.5, 0.0, 1.2)
+	_walk_blend = move_toward(_walk_blend, target_blend, delta * 7.0)
+	_walk_phase += delta * (7.5 + horiz_speed * 0.75)
+
+	# 3. Compose pose: base + idle bob + walk sway + equip pop-up + swing arc + consume bob.
+	var pose: Array = _base_pose_for_mode(_displayed_mode)
+	var pos: Vector3 = pose[0]
+	var rot: Vector3 = pose[1]
+
+	# Idle breathing
+	pos.y += sin(_idle_time * 2.2) * 0.006
+	pos.x += cos(_idle_time * 1.1) * 0.003
+
+	# Walk/sprint figure-8 sway
+	pos.x += cos(_walk_phase) * 0.018 * _walk_blend
+	pos.y += absf(sin(_walk_phase)) * 0.016 * _walk_blend
+	rot.z += cos(_walk_phase) * 0.04 * _walk_blend
+
+	# Equip pop-up ease-out
+	var eq_drop: float = (1.0 - _equip_t) * (1.0 - _equip_t)
+	pos.y -= eq_drop * 0.22
+	rot.x -= eq_drop * 0.45
+
+	# Swing arc (mine / place)
+	if _swing_t > 0.0:
+		var s: float = sin(_swing_t * PI)
+		pos.x -= s * 0.12
+		pos.y -= s * 0.05
+		pos.z -= s * 0.08
+		rot.x -= s * 0.92
+		rot.y += s * 0.34
+		rot.z += s * 0.25
+
+	# Consume (eat / drink)
+	if _consume_t > 0.0:
+		var c: float = sin(_consume_t * PI)
+		var chew: float = sin(_consume_t * PI * 4.0) * 0.025
+		pos.x -= c * 0.18
+		pos.y += c * 0.07 + chew
+		pos.z += c * 0.06
+		rot.x += c * 0.35
+
+	position = pos
+	rotation = rot
