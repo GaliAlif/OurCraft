@@ -95,6 +95,10 @@ func get_temperature_offset(biome_id: int, sheltered: bool) -> float:
 	return -12.0
 
 
+static func should_emit_rain(weather_state: int, biome_id: int, sheltered: bool) -> bool:
+	return weather_state == HUJAN and biome_id != _Biomes.GUNUNG_BERAPI and not sheltered
+
+
 func _process(delta: float) -> void:
 	_timer -= delta
 	if _timer <= 0.0:
@@ -108,7 +112,8 @@ func _process(delta: float) -> void:
 	if _rain_particles != null and player_body != null and is_instance_valid(player_body):
 		var ppos: Vector3 = player_body.global_position
 		_rain_particles.global_position = Vector3(ppos.x, ppos.y + 11.0, ppos.z)
-		var in_volcano: bool = false
+		var biome_id: int = _Biomes.HUTAN_TROPIS
 		if chunk_manager != null and chunk_manager.has_method("get_biome_at_world"):
-			in_volcano = int(chunk_manager.get_biome_at_world(ppos)) == _Biomes.GUNUNG_BERAPI
-		_rain_particles.emitting = (state == HUJAN) and (not in_volcano)
+			biome_id = int(chunk_manager.get_biome_at_world(ppos))
+		var sheltered: bool = bool(player_body.get("is_sheltered"))
+		_rain_particles.emitting = should_emit_rain(state, biome_id, sheltered)

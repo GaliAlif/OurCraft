@@ -124,16 +124,27 @@ func tick(delta: float, env: Dictionary) -> void:
 	var near_lava: bool = bool(env.get("near_lava", false))
 	var in_lava: bool = bool(env.get("in_lava", false))
 	var is_sprinting: bool = bool(env.get("is_sprinting", false))
+	var equip_mods: Dictionary = env.get("equip_mods", {})
+	var cold_protect: float = float(equip_mods.get("cold_protect", 0.0))
+	var heat_protect: float = float(equip_mods.get("heat_protect", 0.0))
+	var rain_protect: float = clampf(float(equip_mods.get("rain_protect", 0.0)), 0.0, 0.95)
+	var lava_dmg_mult: float = clampf(float(equip_mods.get("lava_dmg_mult", 1.0)), 0.35, 1.0)
+	var ht_mult: float = clampf(float(equip_mods.get("hunger_thirst_mult", 1.0)), 0.75, 1.0)
 
-	# 1. Temperature target & smooth convergence.
-	var target_temp: float = _biome_base_temp(biome_id) + day_off + weather_off
+	# 1. Temperature target & smooth convergence (with equipment thermal protection).
+	var eff_weather: float = weather_off * (1.0 - rain_protect) if weather_off < 0.0 else weather_off
+	var target_temp: float = _biome_base_temp(biome_id) + day_off + eff_weather
 	if near_campfire and not near_lava and not in_lava:
 		# Campfire warms cold air into the cozy band (~60-64) without overheating.
 		target_temp = clampf(maxf(target_temp + 24.0, 60.0), target_temp, maxf(target_temp, 64.0))
 	if near_lava:
-		target_temp += 26.0
+		target_temp += maxf(6.0, 26.0 - heat_protect)
 	if in_lava:
-		target_temp = 98.0
+		target_temp = maxf(76.0, 98.0 - heat_protect * 0.6)
+	if target_temp < 52.0 and cold_protect > 0.0:
+		target_temp = minf(52.0, target_temp + cold_protect)
+	elif target_temp > 58.0 and not in_lava and heat_protect > 0.0:
+		target_temp = maxf(58.0, target_temp - heat_protect)
 	target_temp = clampf(target_temp, 5.0, 100.0)
 	temperature = move_toward(temperature, target_temp, delta * 4.5)
 
@@ -147,13 +158,13 @@ func tick(delta: float, env: Dictionary) -> void:
 	# 3. Hunger & thirst drain (tuned for 20-minute day).
 	var sprint_mult: float = 1.6 if is_sprinting else 1.0
 	var heat_mult: float = 1.5 if temperature > 70.0 else 1.0
-	hunger = maxf(0.0, hunger - 0.14 * sprint_mult * delta)
-	thirst = maxf(0.0, thirst - 0.20 * sprint_mult * heat_mult * delta)
+	hunger = maxf(0.0, hunger - 0.14 * sprint_mult * ht_mult * delta)
+	thirst = maxf(0.0, thirst - 0.20 * sprint_mult * heat_mult * ht_mult * delta)
 
 	# 4. HP damage or natural regeneration.
 	var dmg_rate: float = 0.0
 	if in_lava:
-		dmg_rate += 18.0
+		dmg_rate += 18.0 * lava_dmg_mult
 	if hunger <= 0.0:
 		dmg_rate += 2.5
 	if thirst <= 0.0:
@@ -194,3 +205,24 @@ func _set_warning(text: String) -> void:
 		return
 	_last_warning = text
 	status_warning_changed.emit(text)
+
+
+func to_dict() -> Dictionary:
+	return {
+		"hp": hp,
+		"hunger": hunger,
+		"thirst": thirst,
+		"temperature": temperature,
+		"stamina": stamina,
+	}
+
+
+func from_dict(data: Dictionary) -> void:
+	hp = clampf(float(data.get("hp", 100.0)), 1.0, 100.0)
+	hunger = clampf(float(data.get("hunger", 100.0)), 0.0, 100.0)
+	thirst = clampf(float(data.get("thirst", 100.0)), 0.0, 100.0)
+	temperature = clampf(float(data.get("temperature", 52.0)), 5.0, 100.0)
+	stamina = clampf(float(data.get("stamina", 100.0)), 0.0, 100.0)
+	_fainted = false
+	_set_warning("")
+	stats_changed.emit()

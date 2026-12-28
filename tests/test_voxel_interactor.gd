@@ -1,6 +1,10 @@
-extends RefCounted
+extends Node
 
 const InteractorScript := preload("res://scripts/player/voxel_interactor.gd")
+const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
+const _Inventory := preload("res://scripts/player/inventory.gd")
+const _Skills := preload("res://scripts/player/skill_system.gd")
 
 
 func test_place_rejects_player_overlap() -> String:
@@ -16,4 +20,68 @@ func test_place_rejects_player_overlap() -> String:
 	# Edge-straddling case: player standing near x=5.8 overlaps (6,25,5) because 5.8 + 0.35 > 6.0
 	if not InteractorScript.overlaps_player(Vector3i(6, 25, 5), Vector3(5.8, 25.0, 5.5)):
 		return "straddling player capsule must overlap (6,25,5)"
+	return "OK"
+
+
+func test_obsidian_requires_iron_pickaxe_and_tools_speed_up() -> String:
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var inter = InteractorScript.new()
+	inter.inventory = inv
+	inter.skill_system = sk
+
+	var bare_obs: float = inter.compute_break_duration(_Blocks.OBSIDIAN)
+	var bare_stone: float = inter.compute_break_duration(_Blocks.BATU)
+	if bare_obs >= 0.0:
+		inter.free(); inv.free(); sk.free()
+		return "Bare hands must NOT be able to break OBSIDIAN (expected < 0, got %.2f)" % bare_obs
+
+	inv.add_item(_Items.BELIUNG_BESI, 1, _Items.RARITY_BIASA, _Items.PASSIVE_NONE)
+	inv.equip_from_slot(0)
+	var iron_obs: float = inter.compute_break_duration(_Blocks.OBSIDIAN)
+	var iron_stone: float = inter.compute_break_duration(_Blocks.BATU)
+	if iron_obs <= 0.0:
+		inter.free(); inv.free(); sk.free()
+		return "Beliung Besi must be able to break OBSIDIAN"
+	if not (iron_stone < bare_stone * 0.5):
+		inter.free(); inv.free(); sk.free()
+		return "Beliung Besi should mine BATU much faster than bare hands (%.2f vs %.2f)" % [iron_stone, bare_stone]
+
+	inv.set_creative_mode(true)
+	var creative_obs: float = inter.compute_break_duration(_Blocks.OBSIDIAN)
+	inter.free(); inv.free(); sk.free()
+	if not is_equal_approx(creative_obs, 0.0):
+		return "Creative mode must break OBSIDIAN instantly (0.0s)"
+	return "OK"
+
+
+func test_gear_item_cannot_be_placed_as_block() -> String:
+	var inv = _Inventory.new()
+	inv.add_item(_Items.BELIUNG_BESI, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	var inter = InteractorScript.new()
+	inter.inventory = inv
+	var placed := {"called": false}
+	inter.block_placed.connect(func(_bid: int, _pos: Vector3i) -> void: placed.called = true)
+	inter._current_hit = {"hit": true, "block": Vector3i(4, 24, 4), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var still_there: int = inv.count_item(_Items.BELIUNG_BESI)
+	inter.free(); inv.free()
+	if placed.called or still_there != 1:
+		return "Gear item must never be placed or consumed by RMB"
+	return "OK"
+
+
+func test_forge_interact_emits_forge_opened() -> String:
+	var inter = InteractorScript.new()
+	var cam := Camera3D.new()
+	var dummy_cm := Node3D.new()
+	inter.camera = cam
+	inter.chunk_manager = dummy_cm
+	var opened := {"hit": false}
+	inter.forge_opened.connect(func() -> void: opened.hit = true)
+	inter._current_hit = {"hit": true, "block": Vector3i(3, 25, 3), "block_id": _Blocks.MEJA_TEMPA}
+	inter._try_interact()
+	inter.free(); cam.free(); dummy_cm.free()
+	if not opened.hit:
+		return "Pressing F on MEJA_TEMPA must emit forge_opened"
 	return "OK"

@@ -3,6 +3,9 @@ extends Node
 const BlockRegistryScript := preload("res://scripts/core/block_registry.gd")
 const BiomeRegistryScript := preload("res://scripts/world/biome_registry.gd")
 const SurvivalScript := preload("res://scripts/survival/survival_stats.gd")
+const WeatherScript := preload("res://scripts/survival/weather_system.gd")
+const ItemsScript := preload("res://scripts/core/item_catalog.gd")
+const InventoryScript := preload("res://scripts/player/inventory.gd")
 
 
 func test_campfire_warms_without_overheating() -> String:
@@ -146,4 +149,75 @@ func test_food_drink_and_faint_respawn() -> String:
 		return "expected exactly 1 player_fainted signal, got %d" % faints_before_reset
 	if not is_equal_approx(restored_hp, 100.0):
 		return "reset_after_respawn did not restore HP"
+	return "OK"
+
+
+func test_equipment_protects_cold_heat_and_lava() -> String:
+	var inv = InventoryScript.new()
+	inv.add_item(ItemsScript.ZIRAH_VULKANIK, 1, ItemsScript.RARITY_BIASA, ItemsScript.PASSIVE_NONE)
+	inv.add_item(ItemsScript.CAPING, 1, ItemsScript.RARITY_BIASA, ItemsScript.PASSIVE_NONE)
+	inv.equip_from_slot(0)
+	inv.equip_from_slot(1)
+	var mods: Dictionary = inv.get_equipment_modifiers()
+
+	var st_bare = SurvivalScript.new()
+	var st_gear = SurvivalScript.new()
+	add_child(st_bare)
+	add_child(st_gear)
+
+	var lava_bare := {
+		"biome_id": BiomeRegistryScript.GUNUNG_BERAPI,
+		"day_temp_offset": 0.0,
+		"weather_temp_offset": 0.0,
+		"near_campfire": false,
+		"near_lava": true,
+		"in_lava": true,
+		"is_sprinting": false,
+	}
+	var lava_gear := lava_bare.duplicate()
+	lava_gear["equip_mods"] = mods
+	st_bare.tick(2.0, lava_bare)
+	st_gear.tick(2.0, lava_gear)
+	var hp_bare: float = st_bare.hp
+	var hp_gear: float = st_gear.hp
+
+	# Test cold night protection with Baju Tenun
+	var inv_cold = InventoryScript.new()
+	inv_cold.add_item(ItemsScript.BAJU_TENUN, 1, ItemsScript.RARITY_BIASA, ItemsScript.PASSIVE_NONE)
+	inv_cold.equip_from_slot(0)
+	var cold_bare := {
+		"biome_id": BiomeRegistryScript.RAWA_BAMBU,
+		"day_temp_offset": -14.0,
+		"weather_temp_offset": -12.0,
+		"near_campfire": false,
+		"near_lava": false,
+		"in_lava": false,
+		"is_sprinting": false,
+	}
+	var cold_gear := cold_bare.duplicate()
+	cold_gear["equip_mods"] = inv_cold.get_equipment_modifiers()
+	st_bare.temperature = 45.0
+	st_gear.temperature = 45.0
+	for _i in range(25):
+		st_bare.tick(1.0, cold_bare)
+		st_gear.tick(1.0, cold_gear)
+	var t_bare: float = st_bare.temperature
+	var t_gear: float = st_gear.temperature
+
+	st_bare.queue_free(); st_gear.queue_free(); inv.free(); inv_cold.free()
+
+	if hp_gear <= hp_bare + 5.0:
+		return "Zirah Vulkanik must reduce lava HP damage (bare=%.1f, gear=%.1f)" % [hp_bare, hp_gear]
+	if t_gear <= t_bare + 8.0:
+		return "Baju Tenun must keep player warmer in cold rain (bare=%.1f, gear=%.1f)" % [t_bare, t_gear]
+	return "OK"
+
+
+func test_sheltered_rain_particles_disabled() -> String:
+	if WeatherScript.should_emit_rain(WeatherScript.HUJAN, BiomeRegistryScript.HUTAN_TROPIS, true):
+		return "Rain particles must NOT emit while player is sheltered"
+	if not WeatherScript.should_emit_rain(WeatherScript.HUJAN, BiomeRegistryScript.HUTAN_TROPIS, false):
+		return "Rain particles must emit outdoors in tropical rain"
+	if WeatherScript.should_emit_rain(WeatherScript.HUJAN, BiomeRegistryScript.GUNUNG_BERAPI, false):
+		return "Rain particles must NOT emit in volcano biome"
 	return "OK"

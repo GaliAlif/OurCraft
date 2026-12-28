@@ -3,6 +3,7 @@ extends CharacterBody3D
 
 signal lava_contact_changed(in_lava: bool)
 signal respawned(msg: String)
+signal footstep_triggered(surface_block_id: int)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Biomes := preload("res://scripts/world/biome_registry.gd")
@@ -15,17 +16,20 @@ const _Weather := preload("res://scripts/survival/weather_system.gd")
 @export var mouse_sensitivity: float = 0.0022
 @export var chunk_manager: Node3D
 @export var survival_stats: Node
+@export var inventory: Node
 @export var day_night: Node
 @export var weather_system: Node
 
 var ui_open: bool = false
 var is_sheltered: bool = false
+var pause_handled_externally: bool = false
 var _pitch: float = 0.0
 var _spawn_point: Vector3 = Vector3(8.5, 32.0, 8.5)
 var _ready_for_physics: bool = false
 var _in_lava_prev: bool = false
 var _lava_bounce_cd: float = 0.0
 var _env_scan_accum: float = 0.0
+var _step_accum: float = 0.0
 var _cached_near_campfire: bool = false
 var _cached_near_lava: bool = false
 var camera: Camera3D
@@ -72,6 +76,9 @@ func _on_player_fainted() -> void:
 		chunk_manager.ensure_chunk_collision_at(target)
 	position = target
 	velocity = Vector3.ZERO
+	_env_scan_accum = 0.0
+	_cached_near_lava = false
+	_cached_near_campfire = false
 	if survival_stats != null and survival_stats.has_method("reset_after_respawn"):
 		survival_stats.reset_after_respawn()
 	var at_camp: bool = target.distance_to(_spawn_point) > 1.5
@@ -83,6 +90,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if event.is_action_pressed("pause"):
+		if pause_handled_externally:
+			return
 		if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		else:
@@ -166,6 +175,18 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	if (is_on_floor() or in_water) and move_dir.length_squared() > 0.01:
+		_step_accum += delta
+		var step_interval: float = 0.29 if is_sprinting else 0.42
+		if _step_accum >= step_interval:
+			_step_accum = 0.0
+			var surf_bid: int = _Blocks.AIR if in_water else _Blocks.RUMPUT
+			if not in_water and chunk_manager != null and chunk_manager.has_method("get_block_world"):
+				surf_bid = int(chunk_manager.get_block_world(Vector3i(floori(position.x), floori(position.y - 0.2), floori(position.z))))
+			footstep_triggered.emit(surf_bid)
+	else:
+		_step_accum = 0.25
+
 	if survival_stats != null:
 		_env_scan_accum += delta
 		if _env_scan_accum >= 0.25:
@@ -178,6 +199,7 @@ func _physics_process(delta: float) -> void:
 		var biome_id: int = chunk_manager.get_biome_at_world(position) if chunk_manager != null else _Biomes.HUTAN_TROPIS
 		var day_off: float = day_night.get_temperature_offset() if day_night != null else 0.0
 		var weather_off: float = weather_system.get_temperature_offset(biome_id, is_sheltered) if weather_system != null else 0.0
+		var equip_mods: Dictionary = inventory.get_equipment_modifiers() if (inventory != null and inventory.has_method("get_equipment_modifiers")) else {}
 		survival_stats.tick(delta, {
 			"biome_id": biome_id,
 			"day_temp_offset": day_off,
@@ -186,4 +208,5 @@ func _physics_process(delta: float) -> void:
 			"near_lava": _cached_near_lava,
 			"in_lava": in_lava,
 			"is_sprinting": is_sprinting,
+			"equip_mods": equip_mods,
 		})
