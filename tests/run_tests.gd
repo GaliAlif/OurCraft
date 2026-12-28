@@ -14,6 +14,7 @@ const TEST_FILES: Array[String] = [
 	"res://tests/test_day_night_and_weather.gd",
 	"res://tests/test_survival_stats.gd",
 	"res://tests/test_item_catalog.gd",
+	"res://tests/test_skills_and_equipment.gd",
 ]
 
 

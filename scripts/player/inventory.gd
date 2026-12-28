@@ -2,57 +2,93 @@ class_name Inventory
 extends Node
 
 signal inventory_changed()
+signal equipment_changed()
 signal item_added(block_id: int, count: int)
 signal inventory_full(block_id: int, dropped_count: int)
 signal creative_toggled(enabled: bool)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
 
 const HOTBAR_SIZE: int = 8
 const TOTAL_SLOTS: int = 32
 const MAX_STACK: int = 64
+const EQUIP_KEYS: Array[String] = ["pickaxe", "axe", "head", "body"]
 
 var creative_mode: bool = false
 var _slots: Array[Dictionary] = []
+var _equipment: Dictionary = {}
+
+
+static func _empty_slot() -> Dictionary:
+	return {"block_id": _Blocks.UDARA, "count": 0, "rarity": 0, "passive_id": 0}
 
 
 func _init() -> void:
 	_slots.resize(TOTAL_SLOTS)
 	for i in range(TOTAL_SLOTS):
-		_slots[i] = {"block_id": _Blocks.UDARA, "count": 0}
+		_slots[i] = _empty_slot()
+	for k in EQUIP_KEYS:
+		_equipment[k] = _empty_slot()
+
+
+func clear_all() -> void:
+	for i in range(TOTAL_SLOTS):
+		_slots[i] = _empty_slot()
+	for k in EQUIP_KEYS:
+		_equipment[k] = _empty_slot()
+	equipment_changed.emit()
+	inventory_changed.emit()
 
 
 func get_slot(index: int) -> Dictionary:
 	if index < 0 or index >= TOTAL_SLOTS:
-		return {"block_id": _Blocks.UDARA, "count": 0}
+		return _empty_slot()
 	return _slots[index].duplicate()
 
 
-func add_item(block_id: int, count: int = 1) -> int:
+func get_equipment(equip_key: String) -> Dictionary:
+	if not _equipment.has(equip_key):
+		return _empty_slot()
+	return _equipment[equip_key].duplicate()
+
+
+func get_all_equipment() -> Dictionary:
+	var out: Dictionary = {}
+	for k in EQUIP_KEYS:
+		out[k] = _equipment[k].duplicate()
+	return out
+
+
+func add_item(block_id: int, count: int = 1, rarity: int = 0, passive_id: int = 0) -> int:
 	if block_id == _Blocks.UDARA or count <= 0:
 		return 0
+	var is_gear_item: bool = _Items.is_gear(block_id)
+	var max_per_slot: int = 1 if is_gear_item else MAX_STACK
+	var r_val: int = rarity if is_gear_item else 0
+	var p_val: int = passive_id if is_gear_item else 0
 	var remaining: int = count
 	var added_total: int = 0
 
-	# 1. Stack onto existing partial stacks first.
-	for i in range(TOTAL_SLOTS):
-		if remaining <= 0:
-			break
-		if _slots[i].block_id == block_id and _slots[i].count < MAX_STACK:
-			var space: int = MAX_STACK - int(_slots[i].count)
-			var put: int = mini(space, remaining)
-			_slots[i].count += put
-			remaining -= put
-			added_total += put
+	# 1. Stack non-gear items onto existing partial stacks first.
+	if not is_gear_item:
+		for i in range(TOTAL_SLOTS):
+			if remaining <= 0:
+				break
+			if int(_slots[i].block_id) == block_id and int(_slots[i].count) < max_per_slot:
+				var space: int = max_per_slot - int(_slots[i].count)
+				var put: int = mini(space, remaining)
+				_slots[i].count = int(_slots[i].count) + put
+				remaining -= put
+				added_total += put
 
 	# 2. Fill empty slots (hotbar 0..7 first, then bag 8..31).
 	for i in range(TOTAL_SLOTS):
 		if remaining <= 0:
 			break
-		if _slots[i].block_id == _Blocks.UDARA or _slots[i].count <= 0:
-			var put: int = mini(MAX_STACK, remaining)
-			_slots[i].block_id = block_id
-			_slots[i].count = put
+		if int(_slots[i].block_id) == _Blocks.UDARA or int(_slots[i].count) <= 0:
+			var put: int = mini(max_per_slot, remaining)
+			_slots[i] = {"block_id": block_id, "count": put, "rarity": r_val, "passive_id": p_val}
 			remaining -= put
 			added_total += put
 
@@ -68,7 +104,7 @@ func consume_slot(index: int, count: int = 1) -> bool:
 	if index < 0 or index >= TOTAL_SLOTS or count <= 0:
 		return false
 	var s: Dictionary = _slots[index]
-	if s.block_id == _Blocks.UDARA or int(s.count) <= 0:
+	if int(s.block_id) == _Blocks.UDARA or int(s.count) <= 0:
 		return false
 	if creative_mode:
 		return true
@@ -76,8 +112,7 @@ func consume_slot(index: int, count: int = 1) -> bool:
 		return false
 	s.count = int(s.count) - count
 	if int(s.count) <= 0:
-		s.block_id = _Blocks.UDARA
-		s.count = 0
+		_slots[index] = _empty_slot()
 	inventory_changed.emit()
 	return true
 
@@ -91,13 +126,132 @@ func swap_slots(a: int, b: int) -> void:
 	inventory_changed.emit()
 
 
+func equip_from_slot(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= TOTAL_SLOTS:
+		return false
+	var s: Dictionary = _slots[slot_index]
+	var bid: int = int(s.block_id)
+	if bid == _Blocks.UDARA or int(s.count) <= 0:
+		return false
+	var eq_key: String = _Items.get_equip_slot(bid)
+	if eq_key == "" or not _equipment.has(eq_key):
+		return false
+
+	var prev_eq: Dictionary = _equipment[eq_key]
+	_equipment[eq_key] = s.duplicate()
+	_equipment[eq_key].count = 1
+	if int(prev_eq.block_id) != _Blocks.UDARA and int(prev_eq.count) > 0:
+		_slots[slot_index] = prev_eq.duplicate()
+		_slots[slot_index].count = 1
+	else:
+		_slots[slot_index] = _empty_slot()
+	equipment_changed.emit()
+	inventory_changed.emit()
+	return true
+
+
+func unequip_slot(equip_key: String) -> bool:
+	if not _equipment.has(equip_key):
+		return false
+	var eq: Dictionary = _equipment[equip_key]
+	var bid: int = int(eq.block_id)
+	if bid == _Blocks.UDARA or int(eq.count) <= 0:
+		return false
+	# Find an empty slot before mutating equipment so a full bag never deletes gear.
+	var empty_idx: int = -1
+	for i in range(TOTAL_SLOTS):
+		if int(_slots[i].block_id) == _Blocks.UDARA or int(_slots[i].count) <= 0:
+			empty_idx = i
+			break
+	if empty_idx < 0:
+		inventory_full.emit(bid, 1)
+		return false
+	_slots[empty_idx] = eq.duplicate()
+	_slots[empty_idx].count = 1
+	_equipment[equip_key] = _empty_slot()
+	equipment_changed.emit()
+	inventory_changed.emit()
+	return true
+
+
+func get_equipment_modifiers() -> Dictionary:
+	var pick_eq: Dictionary = _equipment["pickaxe"]
+	var axe_eq: Dictionary = _equipment["axe"]
+	var head_eq: Dictionary = _equipment["head"]
+	var body_eq: Dictionary = _equipment["body"]
+
+	var pick_id: int = int(pick_eq.block_id)
+	var pick_r: int = int(pick_eq.rarity)
+	var pick_p: int = int(pick_eq.passive_id)
+
+	var axe_id: int = int(axe_eq.block_id)
+	var axe_r: int = int(axe_eq.rarity)
+	var axe_p: int = int(axe_eq.passive_id)
+
+	var pick_tier: int = _Items.get_tier(pick_id)
+	var pick_speed: float = _Items.get_base_speed_mult(pick_id) * (_Items.get_rarity_mult(pick_r) if pick_tier > 0 else 1.0)
+	var axe_tier: int = _Items.get_tier(axe_id)
+	var axe_speed: float = _Items.get_base_speed_mult(axe_id) * (_Items.get_rarity_mult(axe_r) if axe_tier > 0 else 1.0)
+
+	var pick_stamina_mult: float = 1.0
+	var axe_stamina_mult: float = 1.0
+	var bonus_ore_chance: float = 0.0
+	var bonus_wood_chance: float = 0.0
+	var cold_protect: float = 0.0
+	var heat_protect: float = 0.0
+	var rain_protect: float = 0.0
+	var lava_dmg_mult: float = 1.0
+	var hunger_thirst_mult: float = 1.0
+
+	if pick_p == _Items.PASSIVE_BELIUNG_BARA:
+		heat_protect += 6.0
+		bonus_ore_chance += 0.20
+	elif pick_p == _Items.PASSIVE_RINGAN_TANGAN:
+		pick_speed *= 1.15
+
+	if axe_p == _Items.PASSIVE_KAPAK_RIMBA:
+		axe_stamina_mult *= 0.80
+		bonus_wood_chance += 0.18
+	elif axe_p == _Items.PASSIVE_RINGAN_TANGAN:
+		axe_speed *= 1.15
+
+	for arm_eq in [head_eq, body_eq]:
+		var aid: int = int(arm_eq.block_id)
+		if aid == _Blocks.UDARA:
+			continue
+		var rmult: float = _Items.get_rarity_mult(int(arm_eq.rarity))
+		var st: Dictionary = _Items.get_armor_stats(aid)
+		cold_protect += float(st.cold_protect) * rmult
+		heat_protect += float(st.heat_protect) * rmult
+		rain_protect = maxf(rain_protect, clampf(float(st.rain_protect) * rmult, 0.0, 0.95))
+		lava_dmg_mult *= float(st.lava_dmg_mult)
+		if int(arm_eq.passive_id) == _Items.PASSIVE_SENTOSA:
+			hunger_thirst_mult *= 0.90
+
+	return {
+		"pickaxe_tier": pick_tier,
+		"pickaxe_speed": pick_speed,
+		"axe_tier": axe_tier,
+		"axe_speed": axe_speed,
+		"pickaxe_stamina_mult": pick_stamina_mult,
+		"axe_stamina_mult": axe_stamina_mult,
+		"cold_protect": cold_protect,
+		"heat_protect": heat_protect,
+		"rain_protect": clampf(rain_protect, 0.0, 0.95),
+		"lava_dmg_mult": clampf(lava_dmg_mult, 0.35, 1.0),
+		"hunger_thirst_mult": clampf(hunger_thirst_mult, 0.75, 1.0),
+		"bonus_ore_chance": bonus_ore_chance,
+		"bonus_wood_chance": bonus_wood_chance,
+	}
+
+
 func set_slot_creative(index: int, block_id: int) -> void:
 	if not creative_mode or index < 0 or index >= TOTAL_SLOTS:
 		return
 	if block_id == _Blocks.UDARA:
-		_slots[index] = {"block_id": _Blocks.UDARA, "count": 0}
+		_slots[index] = _empty_slot()
 	else:
-		_slots[index] = {"block_id": block_id, "count": 1}
+		_slots[index] = {"block_id": block_id, "count": 1, "rarity": 0, "passive_id": 0}
 	inventory_changed.emit()
 
 
@@ -138,40 +292,50 @@ func count_stones() -> int:
 	return total
 
 
+func has_space_for_item(item_id: int, count: int) -> bool:
+	return _has_space_for(item_id, count)
+
+
 func _has_space_for(block_id: int, count: int) -> bool:
+	var is_gear_item: bool = _Items.is_gear(block_id)
+	var max_per_slot: int = 1 if is_gear_item else MAX_STACK
 	var need: int = count
 	for s in _slots:
 		var bid: int = int(s.block_id)
 		if bid == _Blocks.UDARA or int(s.count) <= 0:
-			need -= MAX_STACK
-		elif bid == block_id and int(s.count) < MAX_STACK:
-			need -= (MAX_STACK - int(s.count))
+			need -= max_per_slot
+		elif (not is_gear_item) and bid == block_id and int(s.count) < max_per_slot:
+			need -= (max_per_slot - int(s.count))
 		if need <= 0:
 			return true
 	return false
 
 
+func consume_matching(pred: Callable, amount: int) -> bool:
+	return _consume_matching(pred, amount)
+
+
 func _consume_matching(pred: Callable, amount: int) -> bool:
 	var rem: int = amount
-	for s in _slots:
+	for i in range(TOTAL_SLOTS):
 		if rem <= 0:
 			break
+		var s: Dictionary = _slots[i]
 		var bid: int = int(s.block_id)
 		var cnt: int = int(s.count)
 		if bid != _Blocks.UDARA and cnt > 0 and bool(pred.call(bid)):
 			var take: int = mini(cnt, rem)
 			s.count = cnt - take
 			if int(s.count) <= 0:
-				s.block_id = _Blocks.UDARA
-				s.count = 0
+				_slots[i] = _empty_slot()
 			rem -= take
+	if rem == 0:
+		inventory_changed.emit()
 	return rem == 0
 
 
-func can_craft_campfire() -> bool:
-	if creative_mode:
-		return true
-	return count_natural_logs() >= 3 and count_stones() >= 2
+func will_consume_free_a_slot(pred: Callable, amount: int) -> bool:
+	return _will_consume_free_a_slot(pred, amount)
 
 
 func _will_consume_free_a_slot(pred: Callable, amount: int) -> bool:
@@ -187,6 +351,12 @@ func _will_consume_free_a_slot(pred: Callable, amount: int) -> bool:
 			if cnt - take <= 0:
 				return true
 	return false
+
+
+func can_craft_campfire() -> bool:
+	if creative_mode:
+		return true
+	return count_natural_logs() >= 3 and count_stones() >= 2
 
 
 func craft_campfire() -> bool:
@@ -228,3 +398,73 @@ func cook_rice_in_slot(slot_idx: int) -> bool:
 		return false
 	add_item(_Blocks.NASI_PANGGANG, 1)
 	return true
+
+
+func to_dict() -> Dictionary:
+	var s_arr: Array = []
+	for s in _slots:
+		s_arr.append({
+			"block_id": int(s.block_id),
+			"count": int(s.count),
+			"rarity": int(s.rarity),
+			"passive_id": int(s.passive_id),
+		})
+	var eq_out: Dictionary = {}
+	for k in EQUIP_KEYS:
+		var e: Dictionary = _equipment[k]
+		eq_out[k] = {
+			"block_id": int(e.block_id),
+			"count": int(e.count),
+			"rarity": int(e.rarity),
+			"passive_id": int(e.passive_id),
+		}
+	return {
+		"creative_mode": creative_mode,
+		"slots": s_arr,
+		"equipment": eq_out,
+	}
+
+
+func from_dict(data: Dictionary) -> void:
+	for i in range(TOTAL_SLOTS):
+		_slots[i] = _empty_slot()
+	for k in EQUIP_KEYS:
+		_equipment[k] = _empty_slot()
+
+	if data.has("slots") and data["slots"] is Array:
+		var s_arr: Array = data["slots"]
+		for i in range(mini(TOTAL_SLOTS, s_arr.size())):
+			if s_arr[i] is Dictionary:
+				var sd: Dictionary = s_arr[i]
+				var bid: int = int(sd.get("block_id", _Blocks.UDARA))
+				var cnt: int = maxi(0, int(sd.get("count", 0)))
+				if bid != _Blocks.UDARA and cnt > 0:
+					var is_g: bool = _Items.is_gear(bid)
+					_slots[i] = {
+						"block_id": bid,
+						"count": 1 if is_g else mini(cnt, MAX_STACK),
+						"rarity": clampi(int(sd.get("rarity", 0)), 0, 2) if is_g else 0,
+						"passive_id": clampi(int(sd.get("passive_id", 0)), 0, 4) if is_g else 0,
+					}
+
+	if data.has("equipment") and data["equipment"] is Dictionary:
+		var eq_in: Dictionary = data["equipment"]
+		for k in EQUIP_KEYS:
+			if eq_in.has(k) and eq_in[k] is Dictionary:
+				var ed: Dictionary = eq_in[k]
+				var bid: int = int(ed.get("block_id", _Blocks.UDARA))
+				if bid != _Blocks.UDARA and _Items.get_equip_slot(bid) == k:
+					_equipment[k] = {
+						"block_id": bid,
+						"count": 1,
+						"rarity": clampi(int(ed.get("rarity", 0)), 0, 2),
+						"passive_id": clampi(int(ed.get("passive_id", 0)), 0, 4),
+					}
+
+	var next_creative: bool = bool(data.get("creative_mode", false))
+	var creative_changed: bool = (next_creative != creative_mode)
+	creative_mode = next_creative
+	if creative_changed:
+		creative_toggled.emit(creative_mode)
+	equipment_changed.emit()
+	inventory_changed.emit()
