@@ -7,6 +7,7 @@ const _Skills := preload("res://scripts/player/skill_system.gd")
 const _Audio := preload("res://scripts/core/audio_manager.gd")
 const _Recipes := preload("res://scripts/core/recipe_registry.gd")
 const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
 
 
 func test_temp_bar_color_bands() -> String:
@@ -122,4 +123,37 @@ func test_pause_menu_pauses_tree_and_clips_long_labels() -> String:
 			pusaka_need += int(ing.count)
 	if pusaka_need != 3:
 		return "Expected merged Batu Pusaka requirement 3 with catalyst, got %d" % pusaka_need
+	return "OK"
+
+
+func test_hud_renders_pixel_art_icons_in_hotbar_bag_craft_and_equip() -> String:
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.skill_system = sk
+	add_child(inv)
+	add_child(sk)
+	add_child(hud)
+	hud._ready()
+
+	inv.add_item(_Blocks.BATU, 8)
+	inv.add_item(_Blocks.NASI_PANGGANG, 2)
+	inv.add_item(_Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	inv.equip_from_slot(2)
+
+	hud._set_bag_open(true)
+	hud.set_bag_tab(0)
+	hud.set_bag_tab(1)
+	hud.set_bag_tab(2)
+	hud.set_bag_tab(0)
+
+	var icons_ok: bool = hud.has_hotbar_and_craft_icons_for_test()
+	var bag_bottom_at_648: float = 324.0 + hud.get_bag_panel_offset_bottom_for_test()
+	hud.queue_free(); inv.free(); sk.free()
+
+	if not icons_ok:
+		return "Expected non-null pixel-art icons in Hotbar, Bag, Craft, and Equipment"
+	if bag_bottom_at_648 >= 556.0:
+		return "Adding icons pushed Bag panel into hotbar (bottom=%.1f)" % bag_bottom_at_648
 	return "OK"

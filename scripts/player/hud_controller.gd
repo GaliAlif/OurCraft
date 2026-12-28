@@ -8,6 +8,7 @@ signal quit_requested()
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
+const _Assets := preload("res://scripts/core/item_asset_registry.gd")
 const _Recipes := preload("res://scripts/core/recipe_registry.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
@@ -37,6 +38,7 @@ var _creative_badge: PanelContainer
 var _active_block_label: Label
 var _mining_bar: ProgressBar
 var _slot_panels: Array[PanelContainer] = []
+var _slot_icons: Array[TextureRect] = []
 var _slot_labels: Array[Label] = []
 var _toast_box: VBoxContainer
 
@@ -363,17 +365,34 @@ func _build_ui() -> void:
 		var panel := PanelContainer.new()
 		panel.custom_minimum_size = Vector2(96, 46)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sbox := HBoxContainer.new()
+		sbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		sbox.add_theme_constant_override("separation", 3)
+		sbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(sbox)
+
+		var icon := TextureRect.new()
+		icon.custom_minimum_size = Vector2(22, 22)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.visible = false
+		sbox.add_child(icon)
+
 		var lbl := Label.new()
-		lbl.custom_minimum_size = Vector2(88, 38)
+		lbl.custom_minimum_size = Vector2(62, 38)
 		lbl.clip_text = true
 		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", 11)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.add_child(lbl)
+		sbox.add_child(lbl)
+
 		hbox.add_child(panel)
 		_slot_panels.append(panel)
+		_slot_icons.append(icon)
 		_slot_labels.append(lbl)
 
 	_build_unified_bag_panel(root)
@@ -442,6 +461,8 @@ func _build_unified_bag_panel(root: Control) -> void:
 		btn.custom_minimum_size = Vector2(96, 38)
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn.expand_icon = true
+		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(_on_bag_slot_pressed.bind(s_idx))
@@ -466,6 +487,11 @@ func _build_unified_bag_panel(root: Control) -> void:
 	for bid in _Blocks.all_creative_items():
 		var cbtn := Button.new()
 		cbtn.custom_minimum_size = Vector2(93, 30)
+		cbtn.clip_text = true
+		cbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		cbtn.icon = _Assets.get_item_icon(bid)
+		cbtn.expand_icon = true
+		cbtn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		cbtn.focus_mode = Control.FOCUS_NONE
 		cbtn.text = _Blocks.get_name_id(bid)
 		cbtn.add_theme_font_size_override("font_size", 10)
@@ -504,21 +530,34 @@ func _build_unified_bag_panel(root: Control) -> void:
 	r_scroll.add_child(r_vbox)
 	for rec in _Recipes.get_all_recipes():
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
+		row.add_theme_constant_override("separation", 6)
+
+		var icon_rect := TextureRect.new()
+		icon_rect.custom_minimum_size = Vector2(24, 24)
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon_rect.texture = _Assets.get_item_icon(int(rec.output_id))
+		row.add_child(icon_rect)
+
 		var name_lbl := Label.new()
-		name_lbl.custom_minimum_size = Vector2(215, 28)
+		name_lbl.custom_minimum_size = Vector2(205, 28)
+		name_lbl.clip_text = true
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_font_size_override("font_size", 12)
 		row.add_child(name_lbl)
 
 		var ing_lbl := Label.new()
-		ing_lbl.custom_minimum_size = Vector2(430, 28)
+		ing_lbl.custom_minimum_size = Vector2(400, 28)
+		ing_lbl.clip_text = true
+		ing_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		ing_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		ing_lbl.add_theme_font_size_override("font_size", 11)
 		row.add_child(ing_lbl)
 
 		var cbtn := Button.new()
-		cbtn.custom_minimum_size = Vector2(110, 28)
+		cbtn.custom_minimum_size = Vector2(105, 28)
 		cbtn.focus_mode = Control.FOCUS_NONE
 		cbtn.text = "Tempa" if bool(rec.requires_forge) else "Buat"
 		cbtn.add_theme_font_size_override("font_size", 12)
@@ -526,7 +565,7 @@ func _build_unified_bag_panel(root: Control) -> void:
 		row.add_child(cbtn)
 
 		r_vbox.add_child(row)
-		_recipe_rows.append({"recipe": rec, "name_lbl": name_lbl, "ing_lbl": ing_lbl, "btn": cbtn})
+		_recipe_rows.append({"recipe": rec, "icon": icon_rect, "name_lbl": name_lbl, "ing_lbl": ing_lbl, "btn": cbtn})
 	tab_craft.add_child(r_scroll)
 	main_vbox.add_child(tab_craft)
 	_tab_contents.append(tab_craft)
@@ -558,6 +597,10 @@ func _build_unified_bag_panel(root: Control) -> void:
 		var btn := Button.new()
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.custom_minimum_size = Vector2(375, 34)
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn.expand_icon = true
+		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		btn.add_theme_font_size_override("font_size", 12)
 		btn.pressed.connect(_on_unequip_pressed.bind(key))
 		box.add_child(btn)
@@ -985,11 +1028,16 @@ func _refresh_slots() -> void:
 				bid = hb[i]
 				cnt = 1
 
+		var slot_tex: Texture2D = _Assets.get_item_icon(bid) if bid != _Blocks.UDARA else null
+		if i < _slot_icons.size():
+			_slot_icons[i].texture = slot_tex
+			_slot_icons[i].visible = (slot_tex != null)
+
 		if bid == _Blocks.UDARA:
 			_slot_labels[i].text = "%d. -" % (i + 1)
 			_slot_labels[i].remove_theme_color_override("font_color")
 		elif _Items.is_gear(bid):
-			_slot_labels[i].text = "%d. %s %s" % [i + 1, _Items.get_rarity_badge(r_val), _Items.get_item_name(bid)]
+			_slot_labels[i].text = "%d.%s\n%s" % [i + 1, _Items.get_rarity_badge(r_val), _Items.get_item_name(bid)]
 			_slot_labels[i].add_theme_color_override("font_color", _Items.get_rarity_color(r_val))
 		elif is_creative:
 			_slot_labels[i].text = "%d. %s\n(∞)" % [i + 1, _Blocks.get_name_id(bid)]
@@ -1019,14 +1067,17 @@ func _refresh_slots() -> void:
 			var prefix: String = "[%d] " % (i + 1) if i < 8 else ""
 			var sel: String = "*" if i == _swap_source else ""
 			if bid == _Blocks.UDARA:
+				_bag_buttons[i].icon = null
 				_bag_buttons[i].text = "%s%s-" % [sel, prefix]
 				_bag_buttons[i].remove_theme_color_override("font_color")
 			elif _Items.is_gear(bid):
 				var rv: int = int(s.get("rarity", 0))
+				_bag_buttons[i].icon = _Assets.get_item_icon(bid)
 				_bag_buttons[i].text = "%s%s%s %s" % [sel, prefix, _Items.get_rarity_badge(rv), _Items.get_item_name(bid)]
 				_bag_buttons[i].add_theme_color_override("font_color", _Items.get_rarity_color(rv))
 			else:
 				var qty: String = "∞" if is_creative else str(int(s.count))
+				_bag_buttons[i].icon = _Assets.get_item_icon(bid)
 				_bag_buttons[i].text = "%s%s%s (%s)" % [sel, prefix, _Blocks.get_name_id(bid), qty]
 				_bag_buttons[i].remove_theme_color_override("font_color")
 
@@ -1073,12 +1124,14 @@ func _refresh_equipment_and_skills() -> void:
 				continue
 			var bid: int = int(eq.block_id)
 			if bid == _Blocks.UDARA:
+				btn.icon = null
 				btn.text = "%s: (Kosong)" % labels_map[k]
 				btn.remove_theme_color_override("font_color")
 				dlbl.text = "Pasang dari tab Tas"
 			else:
 				var rv: int = int(eq.get("rarity", 0))
 				var pv: int = int(eq.get("passive_id", 0))
+				btn.icon = _Assets.get_item_icon(bid)
 				btn.text = "%s: %s [Klik Lepas]" % [labels_map[k], _Items.get_display_name(bid, rv)]
 				btn.add_theme_color_override("font_color", _Items.get_rarity_color(rv))
 				var p_txt: String = "%s (%s)" % [_Items.get_passive_name(pv), _Items.get_passive_desc(pv)] if pv != 0 else "Efek Pasif: -"
@@ -1199,6 +1252,23 @@ func labels_clip_overflow_for_test() -> bool:
 	for b in _bag_buttons:
 		if b != null and not b.clip_text:
 			return false
+	return true
+
+
+func has_hotbar_and_craft_icons_for_test() -> bool:
+	if _slot_icons.size() != 8 or _slot_icons[0].texture == null or _slot_icons[1].texture == null:
+		return false
+	if _bag_buttons[0].icon == null or _bag_buttons[1].icon == null:
+		return false
+	if _recipe_rows.is_empty():
+		return false
+	for row in _recipe_rows:
+		var ir: TextureRect = row.get("icon", null)
+		if ir == null or ir.texture == null:
+			return false
+	var pick_btn: Button = _equip_buttons.get("pickaxe", null)
+	if pick_btn == null or pick_btn.icon == null:
+		return false
 	return true
 
 
