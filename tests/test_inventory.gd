@@ -65,3 +65,39 @@ func test_swap_slots_exchanges_contents() -> String:
 	if s0.block_id != 0 or s8.block_id != BlockRegistryScript.BATU or s8.count != 5:
 		return "swap_slots failed: s0=%s s8=%s" % [s0, s8]
 	return "OK"
+
+
+func test_full_inventory_emits_inventory_full_signal() -> String:
+	var inv: Node = InventoryScript.new()
+	add_child(inv)
+	var full_events: Array = []
+	inv.inventory_full.connect(func(bid: int, rem: int) -> void:
+		full_events.append([bid, rem])
+	)
+	for _i in range(32):
+		inv.add_item(BlockRegistryScript.BATU, 64)
+	var leftover: int = inv.add_item(BlockRegistryScript.PASIR, 5)
+	inv.queue_free()
+	if leftover != 5:
+		return "expected leftover 5 when full, got %d" % leftover
+	if full_events.size() != 1 or full_events[0][0] != BlockRegistryScript.PASIR or full_events[0][1] != 5:
+		return "expected inventory_full(PASIR, 5), got %s" % [full_events]
+	return "OK"
+
+
+func test_bag_buttons_disable_focus_so_tab_closes_bag() -> String:
+	var HudScript := preload("res://scripts/player/hud_controller.gd")
+	var hud: CanvasLayer = HudScript.new()
+	add_child(hud)
+	hud._build_ui()
+	if hud._bag_buttons.size() != 32:
+		hud.queue_free()
+		return "expected 32 bag buttons, got %d" % hud._bag_buttons.size()
+	var bad_focus: int = 0
+	for btn in hud._bag_buttons:
+		if btn == null or btn.focus_mode != Control.FOCUS_NONE:
+			bad_focus += 1
+	hud.queue_free()
+	if bad_focus > 0:
+		return "found %d bag buttons with focus enabled (breaks Tab close)" % bad_focus
+	return "OK"

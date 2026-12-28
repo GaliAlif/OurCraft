@@ -67,6 +67,49 @@ func _ensure_world_gen() -> void:
 		_world_gen = _WorldGen.new(world_seed)
 
 
+static func _find_top_solid_y(chunk: RefCounted, lx: int, lz: int) -> int:
+	var y: int = mini(chunk.max_non_air_y, _Math.CHUNK_H - 1)
+	while y >= 0:
+		if _Blocks.is_solid(chunk.get_block(lx, y, lz)):
+			return y
+		y -= 1
+	return -1
+
+
+static func _is_headspace_safe(chunk: RefCounted, lx: int, top_y: int, lz: int) -> bool:
+	if top_y + 2 >= _Math.CHUNK_H:
+		return false
+	var b1: int = chunk.get_block(lx, top_y + 1, lz)
+	var b2: int = chunk.get_block(lx, top_y + 2, lz)
+	return (b1 == _Blocks.UDARA or _Blocks.is_cross_plant(b1)) and (b2 == _Blocks.UDARA or _Blocks.is_cross_plant(b2))
+
+
+static func find_safe_spawn_column(chunk: RefCounted) -> Vector3i:
+	var best_ground := Vector3i(-1, -1, -1)
+	var best_ground_dist: int = 999999
+	var best_any := Vector3i(-1, -1, -1)
+	var best_any_dist: int = 999999
+
+	for lz in range(2, _Math.CHUNK_D - 2):
+		for lx in range(2, _Math.CHUNK_W - 2):
+			var top_y: int = _find_top_solid_y(chunk, lx, lz)
+			if top_y <= _Math.SEA_LEVEL:
+				continue
+			if not _is_headspace_safe(chunk, lx, top_y, lz):
+				continue
+			var top_bid: int = chunk.get_block(lx, top_y, lz)
+			var dist: int = absi(lx - 8) + absi(lz - 8)
+			var is_tree_part: bool = _Blocks.is_tree_foliage(top_bid) or _Blocks.is_natural_log(top_bid)
+			if not is_tree_part and dist < best_ground_dist:
+				best_ground_dist = dist
+				best_ground = Vector3i(lx, top_y, lz)
+			if dist < best_any_dist:
+				best_any_dist = dist
+				best_any = Vector3i(lx, top_y, lz)
+
+	return best_ground if best_ground.y >= 0 else best_any
+
+
 func initialize_spawn() -> Vector3:
 	_ensure_world_gen()
 	var origin_coord := Vector2i.ZERO
@@ -75,24 +118,20 @@ func initialize_spawn() -> Vector3:
 
 	ensure_chunk_sync(origin_coord)
 	var chunk = _chunks[origin_coord]
+	var safe_col: Vector3i = find_safe_spawn_column(chunk)
 
-	var best_lx: int = 8
-	var best_lz: int = 8
-	var best_y: int = -1
-	for lz in range(2, _Math.CHUNK_D - 2):
-		for lx in range(2, _Math.CHUNK_W - 2):
-			var top_solid: int = _find_top_solid_y(chunk, lx, lz)
-			if top_solid > _Math.SEA_LEVEL and (best_y < 0 or abs(lx - 8) + abs(lz - 8) < abs(best_lx - 8) + abs(best_lz - 8)):
-				best_lx = lx
-				best_lz = lz
-				best_y = top_solid
+	var best_lx: int = safe_col.x
+	var best_y: int = safe_col.y
+	var best_lz: int = safe_col.z
 
 	if best_y < _Math.SEA_LEVEL:
-		# Ocean spawn fallback: 3x3 raft flush with shoreline (deck_y = SEA_LEVEL, top face y = SEA_LEVEL + 1).
-		var deck_y: int = _Math.SEA_LEVEL
+		# Safe fallback raft above highest liquid/surface at center (8,8).
+		var deck_y: int = maxi(_Math.SEA_LEVEL, mini(chunk.max_non_air_y, _Math.CHUNK_H - 4))
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
 				set_block_world(Vector3i(8 + dx, deck_y, 8 + dz), _Blocks.PAPAN_KAYU)
+				set_block_world(Vector3i(8 + dx, deck_y + 1, 8 + dz), _Blocks.UDARA)
+				set_block_world(Vector3i(8 + dx, deck_y + 2, 8 + dz), _Blocks.UDARA)
 		best_lx = 8
 		best_lz = 8
 		best_y = deck_y
@@ -100,15 +139,6 @@ func initialize_spawn() -> Vector3:
 	_remesh_chunk_sync(origin_coord, true)
 	_rebuild_desired_list()
 	return Vector3(float(best_lx) + 0.5, float(best_y) + 1.05, float(best_lz) + 0.5)
-
-
-func _find_top_solid_y(chunk: RefCounted, lx: int, lz: int) -> int:
-	var y: int = mini(chunk.max_non_air_y, _Math.CHUNK_H - 1)
-	while y >= 0:
-		if _Blocks.is_solid(chunk.get_block(lx, y, lz)):
-			return y
-		y -= 1
-	return -1
 
 
 func ensure_chunk_sync(coord: Vector2i) -> void:

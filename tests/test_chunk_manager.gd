@@ -198,3 +198,22 @@ func test_async_streaming_uploads_multiple_nonempty_meshes() -> String:
 	if non_empty_meshes < 9:
 		return "expected >= 9 non-empty async chunk meshes uploaded, got %d" % non_empty_meshes
 	return "OK"
+
+
+func test_spawn_avoids_lava_and_prefers_ground_over_foliage() -> String:
+	var ChunkDataScript := preload("res://scripts/world/chunk_data.gd")
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	# Center (8,8): obsidian floor submerged in LAVA
+	c.set_block(8, 48, 8, BlockRegistryScript.OBSIDIAN)
+	c.set_block(8, 49, 8, BlockRegistryScript.LAVA)
+	c.set_block(8, 50, 8, BlockRegistryScript.LAVA)
+	# (7,8): tree canopy over ground
+	c.set_block(7, 25, 8, BlockRegistryScript.RUMPUT)
+	c.set_block(7, 30, 8, BlockRegistryScript.DAUN_TROPIS)
+	# (6,8): clean open grass ground
+	c.set_block(6, 26, 8, BlockRegistryScript.RUMPUT)
+
+	var col: Vector3i = ChunkManagerScript.find_safe_spawn_column(c)
+	if col != Vector3i(6, 26, 8):
+		return "expected safe ground spawn (6,26,8) avoiding lava & canopy, got %s" % [col]
+	return "OK"

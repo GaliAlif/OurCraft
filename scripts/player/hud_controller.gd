@@ -40,6 +40,8 @@ func _ready() -> void:
 			inventory.inventory_changed.connect(_refresh_slots)
 		if inventory.has_signal("item_added"):
 			inventory.item_added.connect(_on_item_added)
+		if inventory.has_signal("inventory_full"):
+			inventory.inventory_full.connect(_on_inventory_full)
 		if inventory.has_signal("creative_toggled"):
 			inventory.creative_toggled.connect(_on_creative_toggled)
 	if player_body != null and player_body.has_signal("lava_contact_changed"):
@@ -210,6 +212,7 @@ func _build_ui() -> void:
 	for s_idx in slot_order:
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(94, 42)
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(_on_bag_slot_pressed.bind(s_idx))
 		bag_grid.add_child(btn)
@@ -233,6 +236,7 @@ func _build_ui() -> void:
 	for bid in _Blocks.all_placeable_blocks():
 		var cbtn := Button.new()
 		cbtn.custom_minimum_size = Vector2(92, 34)
+		cbtn.focus_mode = Control.FOCUS_NONE
 		cbtn.text = _Blocks.get_name_id(bid)
 		cbtn.add_theme_font_size_override("font_size", 11)
 		cbtn.pressed.connect(_on_creative_pick.bind(bid))
@@ -304,6 +308,10 @@ func _on_item_added(block_id: int, count: int) -> void:
 			t.label.text = "+%d %s" % [int(t.count), _Blocks.get_name_id(block_id)]
 			return
 	_push_toast_entry(key, block_id, count, "+%d %s" % [count, _Blocks.get_name_id(block_id)])
+
+
+func _on_inventory_full(block_id: int, dropped_count: int) -> void:
+	_push_text_toast("inv_full", "Tas penuh! +%d %s tidak tertampung" % [dropped_count, _Blocks.get_name_id(block_id)])
 
 
 func _push_text_toast(key: String, msg: String) -> void:
@@ -384,6 +392,13 @@ func _refresh_slots() -> void:
 				_bag_buttons[i].text = "%s%s%s (%s)" % [sel, prefix, _Blocks.get_name_id(int(s.block_id)), qty]
 
 
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("toggle_inventory"):
+		_set_bag_open(not _bag_open)
+		get_viewport().set_input_as_handled()
+		return
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_debug"):
 		_debug_visible = not _debug_visible
@@ -392,10 +407,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("toggle_creative") and inventory != null:
 		inventory.toggle_creative()
-		return
-	if event.is_action_pressed("toggle_inventory"):
-		_set_bag_open(not _bag_open)
-		get_viewport().set_input_as_handled()
 		return
 	if _bag_open and event.is_action_pressed("pause"):
 		_set_bag_open(false)

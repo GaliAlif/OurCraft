@@ -179,3 +179,76 @@ func test_falling_block_settles_through_water_and_stops_on_solid() -> String:
 	if bedrock != BlockRegistryScript.BATU_DASAR:
 		return "bedrock at y=0 was corrupted"
 	return "OK"
+
+
+func test_falling_block_preserves_water_and_passes_lava_and_plants() -> String:
+	var pair := _setup_world()
+	var cm: Node3D = pair[0]
+	var bp: Node = pair[1]
+
+	var harvested: Dictionary = {}
+	bp.blocks_harvested.connect(func(bid: int, cnt: int) -> void:
+		harvested[bid] = int(harvested.get(bid, 0)) + cnt
+	)
+
+	# Floor BATU at y=60, LAVA at y=61, water AIR at y=62 (adjacent water at (8,62,7)), PADI_LIAR at y=63, PASIR at y=64.
+	cm.set_block_world(Vector3i(7, 60, 7), BlockRegistryScript.BATU)
+	cm.set_block_world(Vector3i(7, 61, 7), BlockRegistryScript.LAVA)
+	cm.set_block_world(Vector3i(7, 62, 7), BlockRegistryScript.AIR)
+	cm.set_block_world(Vector3i(8, 62, 7), BlockRegistryScript.AIR)
+	cm.set_block_world(Vector3i(7, 63, 7), BlockRegistryScript.PADI_LIAR)
+	cm.set_block_world(Vector3i(7, 64, 7), BlockRegistryScript.PASIR)
+
+	bp.on_block_placed(Vector3i(7, 64, 7), BlockRegistryScript.PASIR)
+	var guard: int = 0
+	while bp.get_pending_count() > 0 and guard < 40:
+		bp.step_falling_tick()
+		guard += 1
+
+	var b61: int = cm.get_block_world(Vector3i(7, 61, 7))
+	var b62: int = cm.get_block_world(Vector3i(7, 62, 7))
+	var padi_drops: int = int(harvested.get(BlockRegistryScript.PADI_LIAR, 0))
+	bp.queue_free()
+	cm.queue_free()
+
+	if b61 != BlockRegistryScript.PASIR:
+		return "expected PASIR to pass PADI_LIAR/AIR/LAVA and land at y=61, got %d" % b61
+	if b62 != BlockRegistryScript.AIR:
+		return "falling PASIR erased adjacent water at y=62 (got %d)" % b62
+	if padi_drops != 1:
+		return "expected displaced PADI_LIAR to be harvested once, got %d" % padi_drops
+	return "OK"
+
+
+func test_breaking_ground_under_bamboo_and_padi_collapses_plants() -> String:
+	var pair := _setup_world()
+	var cm: Node3D = pair[0]
+	var bp: Node = pair[1]
+
+	cm.set_block_world(Vector3i(5, 60, 7), BlockRegistryScript.TANAH_SUBUR)
+	cm.set_block_world(Vector3i(5, 61, 7), BlockRegistryScript.PADI_LIAR)
+	cm.set_block_world(Vector3i(9, 60, 7), BlockRegistryScript.RUMPUT_RAWA)
+	for y in range(61, 64):
+		cm.set_block_world(Vector3i(9, y, 7), BlockRegistryScript.BAMBU)
+
+	cm.set_block_world(Vector3i(5, 60, 7), BlockRegistryScript.UDARA)
+	bp.on_block_broken(Vector3i(5, 60, 7), BlockRegistryScript.TANAH_SUBUR)
+	cm.set_block_world(Vector3i(9, 60, 7), BlockRegistryScript.UDARA)
+	bp.on_block_broken(Vector3i(9, 60, 7), BlockRegistryScript.RUMPUT_RAWA)
+
+	var guard: int = 0
+	while bp.get_pending_count() > 0 and guard < 30:
+		bp.step_felling_tick()
+		guard += 1
+
+	var padi_left: int = cm.get_block_world(Vector3i(5, 61, 7))
+	var bam1: int = cm.get_block_world(Vector3i(9, 61, 7))
+	var bam3: int = cm.get_block_world(Vector3i(9, 63, 7))
+	bp.queue_free()
+	cm.queue_free()
+
+	if padi_left != BlockRegistryScript.UDARA:
+		return "PADI_LIAR remained floating after soil broken"
+	if bam1 != BlockRegistryScript.UDARA or bam3 != BlockRegistryScript.UDARA:
+		return "BAMBU remained floating after ground broken"
+	return "OK"

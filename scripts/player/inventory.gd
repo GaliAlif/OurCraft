@@ -3,6 +3,7 @@ extends Node
 
 signal inventory_changed()
 signal item_added(block_id: int, count: int)
+signal inventory_full(block_id: int, dropped_count: int)
 signal creative_toggled(enabled: bool)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
@@ -58,6 +59,8 @@ func add_item(block_id: int, count: int = 1) -> int:
 	if added_total > 0:
 		item_added.emit(block_id, added_total)
 		inventory_changed.emit()
+	if remaining > 0:
+		inventory_full.emit(block_id, remaining)
 	return remaining
 
 

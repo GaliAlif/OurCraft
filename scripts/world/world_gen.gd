@@ -89,6 +89,14 @@ func get_biome_at(wx: int, wz: int) -> int:
 	return _Biomes.HUTAN_TROPIS
 
 
+static func apply_caldera_fold(w_volc: float, raw_h: float) -> float:
+	var blend: float = _smoothstep(0.45, 0.72, w_volc) * _smoothstep(50.0, 56.0, raw_h)
+	if blend <= 0.0:
+		return raw_h
+	var bowl_h: float = maxf(47.0, 52.0 - (raw_h - 52.0) * 0.45)
+	return lerpf(raw_h, bowl_h, blend)
+
+
 func _sample_height_raw(wx: int, wz: int) -> float:
 	var fx: float = float(wx)
 	var fz: float = float(wz)
@@ -108,10 +116,7 @@ func _sample_height_raw(wx: int, wz: int) -> float:
 	h = lerpf(h, 27.5 + n_main * 5.5 + n_det * 2.0, w_savana * 0.65)
 	h += w_volc * (16.0 + maxf(0.0, n_ridge) * 18.0)
 
-	# Volcanic caldera bowl at high peaks.
-	if w_volc > 0.55 and h > 52.0:
-		h = 52.0 - (h - 52.0) * 0.9
-	return h
+	return apply_caldera_fold(w_volc, h)
 
 
 func get_surface_height(wx: int, wz: int) -> int:
@@ -159,7 +164,7 @@ func generate_chunk(coord: Vector2i, deltas: Dictionary = {}) -> RefCounted:
 			var raw_h: float = _sample_height_raw(wx, wz)
 			var h: int = clampi(int(round(raw_h)), 8, 62)
 			var is_volc: bool = biome == _Biomes.GUNUNG_BERAPI
-			var is_caldera: bool = is_volc and h >= 46 and _ridge_noise.get_noise_2d(float(wx), float(wz)) > 0.55
+			var is_caldera: bool = is_volc and h >= 47 and h <= 50 and _ridge_noise.get_noise_2d(float(wx), float(wz)) > 0.52
 
 			var col_max: int = maxi(h, _Math.SEA_LEVEL)
 			if is_caldera:

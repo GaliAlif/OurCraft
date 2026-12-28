@@ -55,7 +55,14 @@ func on_block_broken(wpos: Vector3i, broken_id: int) -> void:
 	elif broken_id == _Blocks.BAMBU:
 		_queue_bamboo_collapse(wpos)
 
-	_try_enqueue_falling(wpos + Vector3i(0, 1, 0))
+	var above := wpos + Vector3i(0, 1, 0)
+	var above_bid: int = int(chunk_manager.get_block_world(above))
+	if above_bid == _Blocks.BAMBU:
+		_queue_bamboo_collapse(wpos)
+	elif above_bid == _Blocks.PADI_LIAR:
+		_enqueue_felling(above)
+	elif _Blocks.is_falling_block(above_bid):
+		_enqueue_falling(above)
 
 
 func on_block_placed(wpos: Vector3i, placed_id: int) -> void:
@@ -187,11 +194,19 @@ func step_felling_tick() -> int:
 	return felled
 
 
+func _has_adjacent_water(pos: Vector3i) -> bool:
+	for d in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+		if int(chunk_manager.get_block_world(pos + d)) == _Blocks.AIR:
+			return true
+	return false
+
+
 func step_falling_tick() -> int:
 	if chunk_manager == null or _falling_queue.is_empty():
 		return 0
 	var count: int = mini(FALL_STEPS_PER_TICK, _falling_queue.size())
 	var moved: int = 0
+	var crushed_drops: Dictionary = {}
 
 	for _i in range(count):
 		var pos: Vector3i = _falling_queue.pop_front()
@@ -203,11 +218,16 @@ func step_falling_tick() -> int:
 			continue
 		var below := Vector3i(pos.x, pos.y - 1, pos.z)
 		var below_bid: int = int(chunk_manager.get_block_world(below))
-		if below_bid == _Blocks.UDARA or below_bid == _Blocks.AIR:
-			chunk_manager.set_block_world(pos, _Blocks.UDARA)
+		if below_bid == _Blocks.UDARA or _Blocks.is_liquid(below_bid) or _Blocks.is_cross_plant(below_bid):
+			if _Blocks.is_cross_plant(below_bid):
+				crushed_drops[below_bid] = int(crushed_drops.get(below_bid, 0)) + 1
+			var vacate_bid: int = _Blocks.AIR if _has_adjacent_water(pos) else _Blocks.UDARA
+			chunk_manager.set_block_world(pos, vacate_bid)
 			chunk_manager.set_block_world(below, bid)
 			moved += 1
 			_enqueue_falling(below)
 			_try_enqueue_falling(Vector3i(pos.x, pos.y + 1, pos.z))
 
+	for dbid in crushed_drops.keys():
+		blocks_harvested.emit(int(dbid), int(crushed_drops[dbid]))
 	return moved

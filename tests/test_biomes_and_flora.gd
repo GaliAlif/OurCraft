@@ -29,12 +29,27 @@ func test_all_four_biomes_appear_within_medium_radius() -> String:
 func test_biome_height_transition_smooth() -> String:
 	var gen = WorldGenScript.new(1337)
 	var max_step: int = 0
-	for i in range(-128, 128):
-		var dx: int = absi(gen.get_surface_height(i + 1, 0) - gen.get_surface_height(i, 0))
-		var dz: int = absi(gen.get_surface_height(0, i + 1) - gen.get_surface_height(0, i))
-		max_step = maxi(max_step, maxi(dx, dz))
+	# Sample 2D grid covering all 4 biomes including volcanic slopes & calderas.
+	for wz in range(-256, 257, 8):
+		for wx in range(-256, 257, 4):
+			var h0: int = gen.get_surface_height(wx, wz)
+			var dx: int = absi(gen.get_surface_height(wx + 1, wz) - h0)
+			var dz: int = absi(gen.get_surface_height(wx, wz + 1) - h0)
+			max_step = maxi(max_step, maxi(dx, dz))
 	if max_step > 5:
-		return "abrupt biome border cliff detected: max adjacent step = %d (> 5)" % max_step
+		return "abrupt biome/caldera cliff detected: max adjacent step = %d (> 5)" % max_step
+	return "OK"
+
+
+func test_volcano_caldera_never_dry_sinkhole() -> String:
+	# Verify smooth continuity across w_volc=0.55 (no cliff jump) and floor clamp >= 47.0 on extreme peaks.
+	var h_before: float = WorldGenScript.apply_caldera_fold(0.54, 58.0)
+	var h_after: float = WorldGenScript.apply_caldera_fold(0.56, 58.0)
+	if absf(h_after - h_before) > 1.5:
+		return "caldera fold has discontinuous cliff jump at w_volc=0.55: %.2f -> %.2f" % [h_before, h_after]
+	var h_extreme: float = WorldGenScript.apply_caldera_fold(0.95, 72.0)
+	if h_extreme < 46.5:
+		return "extreme volcano peak folded into dry sinkhole: %.2f (< 46.5)" % h_extreme
 	return "OK"
 
 
