@@ -2,6 +2,7 @@ class_name VoxelInteractor
 extends Node3D
 
 signal slot_changed(slot_index: int, block_id: int)
+signal interaction_feedback(msg: String)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
@@ -15,11 +16,13 @@ const PLAYER_HEIGHT: float = 1.75
 @export var camera: Camera3D
 @export var inventory: Node
 @export var block_physics: Node
+@export var survival_stats: Node
 
 var _fallback_hotbar: Array[int] = []
 var _selected_slot: int = 0
 var _current_hit: Dictionary = {"hit": false}
 var _highlight_mesh: MeshInstance3D
+var _break_cooldown: float = 0.0
 
 
 static func overlaps_player(block_pos: Vector3i, player_feet_pos: Vector3) -> bool:
@@ -100,7 +103,10 @@ func _select_slot(idx: int) -> void:
 	slot_changed.emit(_selected_slot, get_selected_block())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _break_cooldown > 0.0:
+		_break_cooldown = maxf(0.0, _break_cooldown - delta)
+
 	if camera == null or chunk_manager == null or not chunk_manager.has_method("get_block_world"):
 		return
 	var origin: Vector3 = camera.global_position
@@ -137,9 +143,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		_try_break()
 	elif event.is_action_pressed("place_block"):
 		_try_place()
+	elif event.is_action_pressed("interact"):
+		_try_interact()
 
 
 func _try_break() -> void:
+	if _break_cooldown > 0.0:
+		return
 	if not _current_hit.get("hit", false) or chunk_manager == null:
 		return
 	var bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
@@ -147,6 +157,9 @@ func _try_break() -> void:
 		return
 	var pos: Vector3i = _current_hit.block
 	if chunk_manager.set_block_world(pos, _Blocks.UDARA):
+		if survival_stats != null:
+			survival_stats.consume_stamina(8.0)
+			_break_cooldown = float(survival_stats.get_break_cooldown())
 		if inventory != null and inventory.has_method("add_item"):
 			inventory.add_item(bid, 1)
 		if block_physics != null and block_physics.has_method("on_block_broken"):
@@ -154,6 +167,14 @@ func _try_break() -> void:
 
 
 func _try_place() -> void:
+	var bid: int = get_selected_block()
+	if bid == _Blocks.UDARA:
+		return
+	# Non-placeable food (Nasi Panggang) can be eaten directly with RMB too.
+	if not _Blocks.is_placeable(bid):
+		if _Blocks.is_edible(bid):
+			_try_eat_selected()
+		return
 	if not _current_hit.get("hit", false) or chunk_manager == null:
 		return
 	var normal: Vector3i = _current_hit.get("normal", Vector3i.ZERO)
@@ -165,9 +186,6 @@ func _try_place() -> void:
 	var existing: int = int(chunk_manager.get_block_world(place_pos))
 	if existing != _Blocks.UDARA and not _Blocks.is_liquid(existing):
 		return
-	var bid: int = get_selected_block()
-	if bid == _Blocks.UDARA:
-		return
 	if _Blocks.is_solid(bid) and player_body != null:
 		if overlaps_player(place_pos, player_body.global_position):
 			return
@@ -176,3 +194,51 @@ func _try_place() -> void:
 			inventory.consume_slot(_selected_slot, 1)
 		if block_physics != null and block_physics.has_method("on_block_placed"):
 			block_physics.on_block_placed(place_pos, bid)
+		if bid == _Blocks.API_UNGGUN:
+			interaction_feedback.emit("Api Unggun dipasang! Titik respawn diperbarui")
+
+
+func _try_eat_selected() -> bool:
+	if survival_stats == null or inventory == null:
+		return false
+	var bid: int = get_selected_block()
+	if not _Blocks.is_edible(bid):
+		return false
+	if not inventory.consume_slot(_selected_slot, 1):
+		return false
+	survival_stats.consume_food(bid)
+	interaction_feedback.emit("Makan %s (+%d Lapar%s)" % [
+		_Blocks.get_name_id(bid),
+		int(_Blocks.get_food_hunger(bid)),
+		(", +%d Haus" % int(_Blocks.get_food_thirst(bid))) if _Blocks.get_food_thirst(bid) > 0.0 else "",
+	])
+	return true
+
+
+func _try_interact() -> void:
+	if chunk_manager == null or camera == null:
+		return
+	var selected: int = get_selected_block()
+
+	# 1. Looking at Api Unggun: cook Padi Liar into Nasi Panggang.
+	if _current_hit.get("hit", false) and int(_current_hit.get("block_id", _Blocks.UDARA)) == _Blocks.API_UNGGUN:
+		if selected == _Blocks.PADI_LIAR and inventory != null:
+			if inventory.cook_rice_in_slot(_selected_slot):
+				interaction_feedback.emit("Memanggang: +1 Nasi Panggang")
+			return
+		interaction_feedback.emit("Pegang Padi Liar lalu tekan F untuk memanggang")
+		return
+
+	# 2. Looking at Air (water): drink directly.
+	var liq_hit: Dictionary = _Math.raycast_dda(
+		camera.global_position, -camera.global_transform.basis.z, reach, chunk_manager.get_block_world, true
+	)
+	if liq_hit.get("hit", false) and int(liq_hit.get("block_id", _Blocks.UDARA)) == _Blocks.AIR:
+		if survival_stats != null:
+			survival_stats.drink_water()
+			interaction_feedback.emit("Minum air segar (+35 Haus)")
+		return
+
+	# 3. Holding edible food: eat it.
+	if _Blocks.is_edible(selected):
+		_try_eat_selected()

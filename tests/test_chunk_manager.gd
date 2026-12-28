@@ -217,3 +217,40 @@ func test_spawn_avoids_lava_and_prefers_ground_over_foliage() -> String:
 	if col != Vector3i(6, 26, 8):
 		return "expected safe ground spawn (6,26,8) avoiding lava & canopy, got %s" % [col]
 	return "OK"
+
+
+func test_campfire_light_pool_caps_at_six() -> String:
+	var cm := _make_manager()
+	cm.initialize_spawn()
+	for i in range(10):
+		cm.set_block_world(Vector3i(3 + i, 40, 8), BlockRegistryScript.API_UNGGUN)
+	cm.refresh_campfire_lights(Vector3(8.5, 40.5, 8.5))
+	var active: int = cm.get_active_campfire_light_count()
+	var near: bool = cm.is_near_campfire(Vector3(8.5, 40.5, 8.5))
+	cm.queue_free()
+	if active != 6:
+		return "expected campfire light pool capped at 6, got %d" % active
+	if not near:
+		return "expected is_near_campfire == true next to placed campfires"
+	return "OK"
+
+
+func test_respawn_falls_back_if_campfire_broken() -> String:
+	var cm := _make_manager()
+	var default_spawn: Vector3 = cm.initialize_spawn()
+	# Build solid floor + clear headspace at (10, 45, 10) and place campfire
+	cm.set_block_world(Vector3i(10, 44, 10), BlockRegistryScript.BATU)
+	cm.set_block_world(Vector3i(10, 45, 10), BlockRegistryScript.API_UNGGUN)
+	cm.set_block_world(Vector3i(10, 46, 10), BlockRegistryScript.UDARA)
+	cm.set_block_world(Vector3i(10, 47, 10), BlockRegistryScript.UDARA)
+
+	var camp_respawn: Vector3 = cm.get_respawn_position(default_spawn)
+	cm.set_block_world(Vector3i(10, 45, 10), BlockRegistryScript.UDARA)
+	var after_break: Vector3 = cm.get_respawn_position(default_spawn)
+	cm.queue_free()
+
+	if camp_respawn.distance_to(Vector3(10.5, 46.05, 10.5)) > 1.8:
+		return "expected respawn near campfire (10,45,10), got %s" % [camp_respawn]
+	if after_break != default_spawn:
+		return "expected fallback to default_spawn after campfire broken, got %s" % [after_break]
+	return "OK"

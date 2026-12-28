@@ -13,6 +13,8 @@ const CARDINAL_DIRS: Array[Vector2i] = [
 	Vector2i(0, -1),
 	Vector2i(0, 1),
 ]
+const MAX_CAMPFIRE_LIGHTS: int = 6
+const CAMPFIRE_LIGHT_RANGE: float = 24.0
 
 @export var world_seed: int = 1337
 @export_range(3, 8) var render_distance: int = 5
@@ -47,6 +49,13 @@ var _shutting_down: bool = false
 var _viewer_chunk: Vector2i = Vector2i.ZERO
 var _last_stream_chunk: Vector2i = Vector2i(999999, 999999)
 var _desired_coords: Array[Vector2i] = []
+
+var _campfires: Dictionary = {} # Vector3i -> bool
+var _last_campfire_pos: Vector3i = Vector3i.ZERO
+var _has_last_campfire: bool = false
+var _campfire_light_pool: Array[OmniLight3D] = []
+var _active_campfire_lights: int = 0
+var _flicker_time: float = 0.0
 
 
 func _ready() -> void:
@@ -177,9 +186,12 @@ func update_viewer_position(world_pos: Vector3) -> void:
 		_viewer_chunk = c
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_flicker_time += delta
 	if viewer != null and is_instance_valid(viewer):
 		update_viewer_position(viewer.global_position)
+		if not _campfires.is_empty() or _active_campfire_lights > 0:
+			refresh_campfire_lights(viewer.global_position)
 
 	_cleanup_completed_task_ids()
 	_drain_completed_gen()
@@ -486,6 +498,94 @@ func get_biome_at_world(world_pos: Vector3) -> int:
 	return _world_gen.get_biome_at(floori(world_pos.x), floori(world_pos.z))
 
 
+func _ensure_campfire_light_pool() -> void:
+	if not _campfire_light_pool.is_empty():
+		return
+	for i in range(MAX_CAMPFIRE_LIGHTS):
+		var light := OmniLight3D.new()
+		light.name = "CampfireLight_%d" % i
+		light.light_color = Color(1.0, 0.62, 0.24)
+		light.light_energy = 2.0
+		light.omni_range = 11.0
+		light.omni_attenuation = 1.4
+		light.shadow_enabled = false
+		light.visible = false
+		add_child(light)
+		_campfire_light_pool.append(light)
+
+
+func refresh_campfire_lights(viewer_pos: Vector3) -> void:
+	_ensure_campfire_light_pool()
+	var max_dist_sq: float = CAMPFIRE_LIGHT_RANGE * CAMPFIRE_LIGHT_RANGE
+	var nearby: Array[Dictionary] = []
+	for cpos in _campfires.keys():
+		var p := Vector3(float(cpos.x) + 0.5, float(cpos.y) + 1.15, float(cpos.z) + 0.5)
+		var dsq: float = p.distance_squared_to(viewer_pos)
+		if dsq <= max_dist_sq:
+			nearby.append({"pos": p, "dsq": dsq})
+
+	nearby.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.dsq) < float(b.dsq))
+	var count: int = mini(MAX_CAMPFIRE_LIGHTS, nearby.size())
+	_active_campfire_lights = count
+	for i in range(MAX_CAMPFIRE_LIGHTS):
+		var light: OmniLight3D = _campfire_light_pool[i]
+		if i < count:
+			light.position = nearby[i].pos
+			light.light_energy = 1.9 + sin(_flicker_time * 7.5 + float(i) * 1.7) * 0.22
+			light.visible = true
+		else:
+			light.visible = false
+
+
+func get_active_campfire_light_count() -> int:
+	return _active_campfire_lights
+
+
+func is_near_campfire(world_pos: Vector3, radius: float = 7.0) -> bool:
+	var r_sq: float = radius * radius
+	for cpos in _campfires.keys():
+		var p := Vector3(float(cpos.x) + 0.5, float(cpos.y) + 0.5, float(cpos.z) + 0.5)
+		if p.distance_squared_to(world_pos) <= r_sq:
+			return true
+	return false
+
+
+func is_near_lava(world_pos: Vector3, radius: int = 4) -> bool:
+	var cx: int = floori(world_pos.x)
+	var cy: int = floori(world_pos.y)
+	var cz: int = floori(world_pos.z)
+	for dy in range(-2, 3):
+		var wy: int = cy + dy
+		if wy <= 0 or wy >= _Math.CHUNK_H:
+			continue
+		for dz in range(-radius, radius + 1):
+			for dx in range(-radius, radius + 1):
+				if get_block_world(Vector3i(cx + dx, wy, cz + dz)) == _Blocks.LAVA:
+					return true
+	return false
+
+
+func get_respawn_position(default_spawn: Vector3) -> Vector3:
+	if not _has_last_campfire or not _campfires.has(_last_campfire_pos):
+		return default_spawn
+	var cpos: Vector3i = _last_campfire_pos
+	var coord := _Math.world_to_chunk(cpos.x, cpos.z)
+	ensure_chunk_sync(coord)
+	if get_block_world(cpos) != _Blocks.API_UNGGUN:
+		_campfires.erase(cpos)
+		_has_last_campfire = false
+		return default_spawn
+	# Prefer adjacent safe spot beside campfire; otherwise stand right above it.
+	for off in [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]:
+		var stand: Vector3i = cpos + Vector3i(off)
+		var floor_bid: int = get_block_world(stand + Vector3i(0, -1, 0))
+		var b1: int = get_block_world(stand)
+		var b2: int = get_block_world(stand + Vector3i(0, 1, 0))
+		if _Blocks.is_solid(floor_bid) and (b1 == _Blocks.UDARA or _Blocks.is_cross_plant(b1)) and (b2 == _Blocks.UDARA or _Blocks.is_cross_plant(b2)):
+			return Vector3(float(stand.x) + 0.5, float(stand.y) + 0.05, float(stand.z) + 0.5)
+	return Vector3(float(cpos.x) + 0.5, float(cpos.y) + 1.05, float(cpos.z) + 0.5)
+
+
 func set_block_world(wpos: Vector3i, block_id: int) -> bool:
 	if wpos.y < 0 or wpos.y >= _Math.CHUNK_H:
 		return false
@@ -494,9 +594,19 @@ func set_block_world(wpos: Vector3i, block_id: int) -> bool:
 		return false
 	var local := _Math.world_to_local(wpos.x, wpos.y, wpos.z)
 	var chunk = _chunks[coord]
-	if chunk.get_block(local.x, local.y, local.z) == block_id:
+	var prev_id: int = chunk.get_block(local.x, local.y, local.z)
+	if prev_id == block_id:
 		return false
 	chunk.set_block(local.x, local.y, local.z, block_id)
+
+	if block_id == _Blocks.API_UNGGUN:
+		_campfires[wpos] = true
+		_last_campfire_pos = wpos
+		_has_last_campfire = true
+	elif prev_id == _Blocks.API_UNGGUN:
+		_campfires.erase(wpos)
+		if _has_last_campfire and _last_campfire_pos == wpos:
+			_has_last_campfire = false
 
 	if not _deltas.has(coord):
 		_deltas[coord] = {}

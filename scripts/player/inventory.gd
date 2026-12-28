@@ -111,3 +111,93 @@ func set_creative_mode(enabled: bool) -> void:
 
 func toggle_creative() -> void:
 	set_creative_mode(not creative_mode)
+
+
+func count_item(block_id: int) -> int:
+	var total: int = 0
+	for s in _slots:
+		if int(s.block_id) == block_id:
+			total += int(s.count)
+	return total
+
+
+func count_natural_logs() -> int:
+	var total: int = 0
+	for s in _slots:
+		if _Blocks.is_natural_log(int(s.block_id)):
+			total += int(s.count)
+	return total
+
+
+func count_stones() -> int:
+	var total: int = 0
+	for s in _slots:
+		var bid: int = int(s.block_id)
+		if bid == _Blocks.BATU or bid == _Blocks.BATU_VULKANIK:
+			total += int(s.count)
+	return total
+
+
+func _has_space_for(block_id: int, count: int) -> bool:
+	var need: int = count
+	for s in _slots:
+		var bid: int = int(s.block_id)
+		if bid == _Blocks.UDARA or int(s.count) <= 0:
+			need -= MAX_STACK
+		elif bid == block_id and int(s.count) < MAX_STACK:
+			need -= (MAX_STACK - int(s.count))
+		if need <= 0:
+			return true
+	return false
+
+
+func _consume_matching(pred: Callable, amount: int) -> bool:
+	var rem: int = amount
+	for s in _slots:
+		if rem <= 0:
+			break
+		var bid: int = int(s.block_id)
+		var cnt: int = int(s.count)
+		if bid != _Blocks.UDARA and cnt > 0 and bool(pred.call(bid)):
+			var take: int = mini(cnt, rem)
+			s.count = cnt - take
+			if int(s.count) <= 0:
+				s.block_id = _Blocks.UDARA
+				s.count = 0
+			rem -= take
+	return rem == 0
+
+
+func can_craft_campfire() -> bool:
+	if creative_mode:
+		return true
+	return count_natural_logs() >= 3 and count_stones() >= 2
+
+
+func craft_campfire() -> bool:
+	if not can_craft_campfire():
+		return false
+	if not _has_space_for(_Blocks.API_UNGGUN, 1) and not (count_natural_logs() == 3 or count_stones() == 2):
+		inventory_full.emit(_Blocks.API_UNGGUN, 1)
+		return false
+	if not creative_mode:
+		_consume_matching(func(bid: int) -> bool: return _Blocks.is_natural_log(bid), 3)
+		_consume_matching(func(bid: int) -> bool: return bid == _Blocks.BATU or bid == _Blocks.BATU_VULKANIK, 2)
+	add_item(_Blocks.API_UNGGUN, 1)
+	return true
+
+
+func cook_rice_in_slot(slot_idx: int) -> bool:
+	if slot_idx < 0 or slot_idx >= TOTAL_SLOTS:
+		return false
+	var s: Dictionary = _slots[slot_idx]
+	if int(s.block_id) != _Blocks.PADI_LIAR or int(s.count) <= 0:
+		return false
+	var frees_slot: bool = (not creative_mode) and int(s.count) == 1
+	if not frees_slot and not _has_space_for(_Blocks.NASI_PANGGANG, 1):
+		inventory_full.emit(_Blocks.NASI_PANGGANG, 1)
+		return false
+	if not consume_slot(slot_idx, 1):
+		return false
+	add_item(_Blocks.NASI_PANGGANG, 1)
+	return true

@@ -101,3 +101,35 @@ func test_bag_buttons_disable_focus_so_tab_closes_bag() -> String:
 	if bad_focus > 0:
 		return "found %d bag buttons with focus enabled (breaks Tab close)" % bad_focus
 	return "OK"
+
+
+func test_craft_campfire_and_cook_rice() -> String:
+	var inv: Node = InventoryScript.new()
+	add_child(inv)
+	if inv.can_craft_campfire():
+		inv.queue_free()
+		return "empty inventory must not be able to craft campfire"
+	inv.add_item(BlockRegistryScript.KAYU_TROPIS, 2)
+	inv.add_item(BlockRegistryScript.KAYU_KELAPA, 1)
+	inv.add_item(BlockRegistryScript.BATU_VULKANIK, 2)
+	var crafted: bool = inv.craft_campfire()
+	var camp_cnt: int = inv.count_item(BlockRegistryScript.API_UNGGUN)
+	var logs_left: int = inv.count_natural_logs()
+	var stones_left: int = inv.count_stones()
+
+	inv.add_item(BlockRegistryScript.PADI_LIAR, 2)
+	var rice_slot: int = -1
+	for i in range(32):
+		if int(inv.get_slot(i).block_id) == BlockRegistryScript.PADI_LIAR:
+			rice_slot = i
+			break
+	var cooked: bool = inv.cook_rice_in_slot(rice_slot)
+	var nasi_cnt: int = inv.count_item(BlockRegistryScript.NASI_PANGGANG)
+	var padi_left: int = inv.count_item(BlockRegistryScript.PADI_LIAR)
+	inv.queue_free()
+
+	if not crafted or camp_cnt != 1 or logs_left != 0 or stones_left != 0:
+		return "craft_campfire failed: crafted=%s camp=%d logs=%d stones=%d" % [str(crafted), camp_cnt, logs_left, stones_left]
+	if not cooked or nasi_cnt != 1 or padi_left != 1:
+		return "cook_rice_in_slot failed: cooked=%s nasi=%d padi=%d" % [str(cooked), nasi_cnt, padi_left]
+	return "OK"
