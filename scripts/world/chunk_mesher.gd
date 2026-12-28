@@ -4,51 +4,6 @@ extends RefCounted
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
 
-const AO_CURVE: Array[float] = [0.42, 0.64, 0.82, 1.0]
-
-# Each face definition:
-# dir: Vector3i outward normal
-# verts: 4 corners in CW order viewed from outside (TL, TR, BR, BL) matching UV (0,0),(1,0),(1,1),(0,1)
-# shade: subtle directional tint multiplied with vertex AO
-const FACES: Array[Dictionary] = [
-	{
-		"dir": Vector3i(0, 1, 0),
-		"normal": Vector3(0, 1, 0),
-		"verts": [Vector3(0, 1, 0), Vector3(1, 1, 0), Vector3(1, 1, 1), Vector3(0, 1, 1)],
-		"shade": 1.0,
-	},
-	{
-		"dir": Vector3i(0, -1, 0),
-		"normal": Vector3(0, -1, 0),
-		"verts": [Vector3(0, 0, 1), Vector3(1, 0, 1), Vector3(1, 0, 0), Vector3(0, 0, 0)],
-		"shade": 0.72,
-	},
-	{
-		"dir": Vector3i(0, 0, 1),
-		"normal": Vector3(0, 0, 1),
-		"verts": [Vector3(0, 1, 1), Vector3(1, 1, 1), Vector3(1, 0, 1), Vector3(0, 0, 1)],
-		"shade": 0.88,
-	},
-	{
-		"dir": Vector3i(0, 0, -1),
-		"normal": Vector3(0, 0, -1),
-		"verts": [Vector3(1, 1, 0), Vector3(0, 1, 0), Vector3(0, 0, 0), Vector3(1, 0, 0)],
-		"shade": 0.88,
-	},
-	{
-		"dir": Vector3i(1, 0, 0),
-		"normal": Vector3(1, 0, 0),
-		"verts": [Vector3(1, 1, 1), Vector3(1, 1, 0), Vector3(1, 0, 0), Vector3(1, 0, 1)],
-		"shade": 0.93,
-	},
-	{
-		"dir": Vector3i(-1, 0, 0),
-		"normal": Vector3(-1, 0, 0),
-		"verts": [Vector3(0, 1, 0), Vector3(0, 1, 1), Vector3(0, 0, 1), Vector3(0, 0, 0)],
-		"shade": 0.93,
-	},
-]
-
 
 static func _make_empty_surface() -> Dictionary:
 	return {
@@ -58,6 +13,14 @@ static func _make_empty_surface() -> Dictionary:
 		"colors": PackedColorArray(),
 		"indices": PackedInt32Array(),
 	}
+
+
+static func _ao_value(ao_level: int) -> float:
+	match ao_level:
+		0: return 0.42
+		1: return 0.64
+		2: return 0.82
+		_: return 1.0
 
 
 static func _sample_block(
@@ -165,6 +128,34 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 	var slice_nz: PackedByteArray = neighbor_slices.get(Vector2i(0, -1), PackedByteArray())
 	var slice_pz: PackedByteArray = neighbor_slices.get(Vector2i(0, 1), PackedByteArray())
 
+	# Thread-local face tables (never share const Array/Dictionary across WorkerThreadPool threads).
+	var face_dirs: Array[Vector3i] = [
+		Vector3i(0, 1, 0),
+		Vector3i(0, -1, 0),
+		Vector3i(0, 0, 1),
+		Vector3i(0, 0, -1),
+		Vector3i(1, 0, 0),
+		Vector3i(-1, 0, 0),
+	]
+	var face_normals := PackedVector3Array([
+		Vector3(0, 1, 0),
+		Vector3(0, -1, 0),
+		Vector3(0, 0, 1),
+		Vector3(0, 0, -1),
+		Vector3(1, 0, 0),
+		Vector3(-1, 0, 0),
+	])
+	var face_shades := PackedFloat32Array([1.0, 0.72, 0.88, 0.88, 0.93, 0.93])
+	# 6 faces * 4 CW corners viewed from outside (TL, TR, BR, BL)
+	var face_verts := PackedVector3Array([
+		Vector3(0, 1, 0), Vector3(1, 1, 0), Vector3(1, 1, 1), Vector3(0, 1, 1), # +Y
+		Vector3(0, 0, 1), Vector3(1, 0, 1), Vector3(1, 0, 0), Vector3(0, 0, 0), # -Y
+		Vector3(0, 1, 1), Vector3(1, 1, 1), Vector3(1, 0, 1), Vector3(0, 0, 1), # +Z
+		Vector3(1, 1, 0), Vector3(0, 1, 0), Vector3(0, 0, 0), Vector3(1, 0, 0), # -Z
+		Vector3(1, 1, 1), Vector3(1, 1, 0), Vector3(1, 0, 0), Vector3(1, 0, 1), # +X
+		Vector3(0, 1, 0), Vector3(0, 1, 1), Vector3(0, 0, 1), Vector3(0, 0, 0), # -X
+	])
+
 	var op_verts: PackedVector3Array = opaque.verts
 	var op_normals: PackedVector3Array = opaque.normals
 	var op_uvs: PackedVector2Array = opaque.uvs
@@ -202,8 +193,8 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 
 				var origin := Vector3(float(lx), float(ly), float(lz))
 
-				for f in FACES:
-					var dir: Vector3i = f.dir
+				for fi in range(6):
+					var dir: Vector3i = face_dirs[fi]
 					var nb: int = _sample_block(
 						blocks, lx + dir.x, ly + dir.y, lz + dir.z, slice_nx, slice_px, slice_nz, slice_pz, true
 					)
@@ -221,34 +212,38 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 					var u1: float = u0 + uv_rect.size.x
 					var v1_uv: float = v0_uv + uv_rect.size.y
 
-					var f_verts: Array = f.verts
-					var f_normal: Vector3 = f.normal
-					var shade: float = f.shade
+					var v_off: int = fi * 4
+					var fv0: Vector3 = face_verts[v_off]
+					var fv1: Vector3 = face_verts[v_off + 1]
+					var fv2: Vector3 = face_verts[v_off + 2]
+					var fv3: Vector3 = face_verts[v_off + 3]
+					var f_normal: Vector3 = face_normals[fi]
+					var shade: float = face_shades[fi]
 
-					var qv0: Vector3 = origin + f_verts[0]
-					var qv1: Vector3 = origin + f_verts[1]
-					var qv2: Vector3 = origin + f_verts[2]
-					var qv3: Vector3 = origin + f_verts[3]
+					var qv0: Vector3 = origin + fv0
+					var qv1: Vector3 = origin + fv1
+					var qv2: Vector3 = origin + fv2
+					var qv3: Vector3 = origin + fv3
 					if lower_top:
-						if f_verts[0].y > 0.5: qv0.y -= 0.125
-						if f_verts[1].y > 0.5: qv1.y -= 0.125
-						if f_verts[2].y > 0.5: qv2.y -= 0.125
-						if f_verts[3].y > 0.5: qv3.y -= 0.125
+						if fv0.y > 0.5: qv0.y -= 0.125
+						if fv1.y > 0.5: qv1.y -= 0.125
+						if fv2.y > 0.5: qv2.y -= 0.125
+						if fv3.y > 0.5: qv3.y -= 0.125
 
 					var ao0: int = 3
 					var ao1: int = 3
 					var ao2: int = 3
 					var ao3: int = 3
 					if is_op or is_cutout:
-						ao0 = _corner_ao(blocks, lx, ly, lz, dir, f_verts[0], slice_nx, slice_px, slice_nz, slice_pz)
-						ao1 = _corner_ao(blocks, lx, ly, lz, dir, f_verts[1], slice_nx, slice_px, slice_nz, slice_pz)
-						ao2 = _corner_ao(blocks, lx, ly, lz, dir, f_verts[2], slice_nx, slice_px, slice_nz, slice_pz)
-						ao3 = _corner_ao(blocks, lx, ly, lz, dir, f_verts[3], slice_nx, slice_px, slice_nz, slice_pz)
+						ao0 = _corner_ao(blocks, lx, ly, lz, dir, fv0, slice_nx, slice_px, slice_nz, slice_pz)
+						ao1 = _corner_ao(blocks, lx, ly, lz, dir, fv1, slice_nx, slice_px, slice_nz, slice_pz)
+						ao2 = _corner_ao(blocks, lx, ly, lz, dir, fv2, slice_nx, slice_px, slice_nz, slice_pz)
+						ao3 = _corner_ao(blocks, lx, ly, lz, dir, fv3, slice_nx, slice_px, slice_nz, slice_pz)
 
-					var c0: float = AO_CURVE[ao0] * shade
-					var c1: float = AO_CURVE[ao1] * shade
-					var c2: float = AO_CURVE[ao2] * shade
-					var c3: float = AO_CURVE[ao3] * shade
+					var c0: float = _ao_value(ao0) * shade
+					var c1: float = _ao_value(ao1) * shade
+					var c2: float = _ao_value(ao2) * shade
+					var c3: float = _ao_value(ao3) * shade
 
 					var flip_diag: bool = (ao0 + ao2) <= (ao1 + ao3)
 

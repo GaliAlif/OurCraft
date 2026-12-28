@@ -186,3 +186,37 @@ func test_face_winding_matches_normal() -> String:
 		if d >= 0.0:
 			return "triangle %d has reversed winding (dot=%f, normal=%s)" % [t / 3, d, n]
 	return "OK"
+
+
+func test_multithread_worker_pool_meshing() -> String:
+	var WorldGenScript := preload("res://scripts/world/world_gen.gd")
+	var gen = WorldGenScript.new(1337)
+	var chunks: Array = []
+	for cx in range(-2, 2):
+		for cz in range(-2, 2):
+			chunks.append(gen.generate_chunk(Vector2i(cx, cz)))
+
+	var mtx := Mutex.new()
+	var results: Array[Dictionary] = []
+	var task_ids: Array[int] = []
+	for c in chunks:
+		var tid: int = WorkerThreadPool.add_task(func() -> void:
+			var m: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+			mtx.lock()
+			results.append(m)
+			mtx.unlock()
+		)
+		task_ids.append(tid)
+
+	for tid in task_ids:
+		WorkerThreadPool.wait_for_task_completion(tid)
+
+	if results.size() != chunks.size():
+		return "expected %d results, got %d" % [chunks.size(), results.size()]
+	for i in range(results.size()):
+		var m: Dictionary = results[i]
+		if not m.has("opaque") or not m.has("collision_faces"):
+			return "worker mesh %d returned invalid/aborted dict: %s" % [i, m.keys()]
+		if m.opaque.verts.size() == 0:
+			return "worker mesh %d produced 0 opaque verts on solid terrain" % i
+	return "OK"

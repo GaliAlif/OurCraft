@@ -31,6 +31,11 @@ func _ready() -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and DisplayServer.get_name() != "headless":
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+
 func spawn_in_world() -> void:
 	if chunk_manager != null and chunk_manager.has_method("initialize_spawn"):
 		_spawn_point = chunk_manager.initialize_spawn()

@@ -407,7 +407,7 @@ func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: 
 	_append_surface(arr_mesh, mesh_data.get("translucent", {}), translucent_material)
 	mi.mesh = arr_mesh
 
-	var col_faces: PackedVector3Array = mesh_data.collision_faces
+	var col_faces: PackedVector3Array = mesh_data.get("collision_faces", PackedVector3Array())
 	if with_collision and col_faces.size() > 0:
 		var body: StaticBody3D
 		var col_shape: CollisionShape3D
@@ -457,6 +457,8 @@ func set_block_world(wpos: Vector3i, block_id: int) -> bool:
 		return false
 	var local := _Math.world_to_local(wpos.x, wpos.y, wpos.z)
 	var chunk = _chunks[coord]
+	if chunk.get_block(local.x, local.y, local.z) == block_id:
+		return false
 	chunk.set_block(local.x, local.y, local.z, block_id)
 
 	if not _deltas.has(coord):
@@ -481,7 +483,7 @@ func get_loaded_chunk_count() -> int:
 
 
 func get_dirty_queue_size() -> int:
-	return _dirty_mesh.size() + _inflight_mesh.size()
+	return _dirty_mesh.size() + _inflight_mesh.size() + get_completed_mesh_queue_size_for_test()
 
 
 func has_dirty_chunk(coord: Vector2i) -> bool:

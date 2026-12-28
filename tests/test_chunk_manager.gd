@@ -162,3 +162,39 @@ func test_ensure_spawn_collision_restores_unloaded_origin() -> String:
 	if not has_col:
 		return "ensure_chunk_collision_at did not rebuild collision body"
 	return "OK"
+
+
+func test_noop_set_block_returns_false() -> String:
+	var cm := _make_manager()
+	cm.initialize_spawn()
+	var existing: int = cm.get_block_world(Vector3i(4, 0, 4))
+	cm.clear_dirty_for_test()
+	var changed: bool = cm.set_block_world(Vector3i(4, 0, 4), existing)
+	var dirty: bool = cm.has_dirty_chunk(Vector2i(0, 0))
+	cm.queue_free()
+	if changed or dirty:
+		return "no-op set_block_world must return false without dirtying chunk"
+	return "OK"
+
+
+func test_async_streaming_uploads_multiple_nonempty_meshes() -> String:
+	var cm := _make_manager()
+	cm.render_distance = 3
+	cm.max_uploads_per_frame = 4
+	cm.initialize_spawn()
+	# Pump streaming loop across frames until async workers generate & mesh neighbors.
+	var deadline_ms: int = Time.get_ticks_msec() + 4000
+	while Time.get_ticks_msec() < deadline_ms:
+		cm._process(0.016)
+		if cm.get_loaded_chunk_count() >= 9 and cm.get_dirty_queue_size() == 0:
+			break
+		OS.delay_msec(10)
+
+	var non_empty_meshes: int = 0
+	for child in cm.get_children():
+		if child is MeshInstance3D and child.mesh != null and child.mesh.get_surface_count() > 0:
+			non_empty_meshes += 1
+	cm.queue_free()
+	if non_empty_meshes < 9:
+		return "expected >= 9 non-empty async chunk meshes uploaded, got %d" % non_empty_meshes
+	return "OK"
