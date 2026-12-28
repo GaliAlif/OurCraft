@@ -18,6 +18,7 @@ const TEST_FILES: Array[String] = [
 	"res://tests/test_recipe_registry.gd",
 	"res://tests/test_save_manager.gd",
 	"res://tests/test_audio_manager.gd",
+	"res://tests/test_hud_m4.gd",
 ]
 
 

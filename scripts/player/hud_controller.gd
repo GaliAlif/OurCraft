@@ -1,7 +1,15 @@
 class_name HudController
 extends CanvasLayer
 
+signal save_requested()
+signal load_requested()
+signal new_world_requested()
+signal quit_requested()
+
 const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
+const _Recipes := preload("res://scripts/core/recipe_registry.gd")
+const _Skills := preload("res://scripts/player/skill_system.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
 const _Biomes := preload("res://scripts/world/biome_registry.gd")
 
@@ -12,6 +20,11 @@ const _Biomes := preload("res://scripts/world/biome_registry.gd")
 @export var survival_stats: Node
 @export var day_night: Node
 @export var weather_system: Node
+@export var skill_system: Node
+@export var audio_manager: Node
+
+var _ui_built: bool = false
+var _signals_wired: bool = false
 
 var _clock_panel: PanelContainer
 var _clock_label: Label
@@ -22,19 +35,39 @@ var _warning_banner: PanelContainer
 var _warning_label: Label
 var _creative_badge: PanelContainer
 var _active_block_label: Label
+var _mining_bar: ProgressBar
 var _slot_panels: Array[PanelContainer] = []
 var _slot_labels: Array[Label] = []
 var _toast_box: VBoxContainer
+
 var _bag_panel: PanelContainer
+var _tab_buttons: Array[Button] = []
+var _tab_contents: Array[Control] = []
 var _bag_buttons: Array[Button] = []
-var _campfire_craft_btn: Button
 var _creative_section: VBoxContainer
+
+var _forge_status_label: Label
+var _catalyst_check: CheckBox
+var _recipe_rows: Array[Dictionary] = []
+
+var _equip_buttons: Dictionary = {}
+var _equip_desc_labels: Dictionary = {}
+var _skill_labels: Dictionary = {}
+var _skill_bars: Dictionary = {}
+
+var _pause_panel: PanelContainer
+var _rd_slider: HSlider
+var _rd_value_label: Label
+var _vol_slider: HSlider
+var _vol_value_label: Label
+var _mute_check: CheckBox
 
 var _stats_panel: PanelContainer
 var _hp_bar: ProgressBar
 var _hunger_bar: ProgressBar
 var _thirst_bar: ProgressBar
 var _temp_bar: ProgressBar
+var _temp_fill_style: StyleBoxFlat
 var _temp_label: Label
 var _stamina_bar: ProgressBar
 
@@ -43,19 +76,50 @@ var _style_slot_active: StyleBoxFlat
 
 var _debug_visible: bool = false
 var _bag_open: bool = false
+var _pause_open: bool = false
+var _active_tab: int = 0
+var _forced_forge_mode: bool = false
 var _selected_hotbar: int = 0
 var _swap_source: int = -1
 var _toasts: Array[Dictionary] = []
 
 
+static func compute_temp_bar_color(temp: float) -> Color:
+	if temp < 35.0:
+		return Color(0.24, 0.56, 0.94, 1.0)
+	if temp <= 70.0:
+		return Color(0.36, 0.78, 0.44, 1.0)
+	if temp <= 78.0:
+		return Color(0.92, 0.56, 0.18, 1.0)
+	return Color(0.92, 0.22, 0.18, 1.0)
+
+
 func _ready() -> void:
-	_build_ui()
-	if interactor != null and interactor.has_signal("slot_changed"):
-		interactor.slot_changed.connect(_on_slot_changed)
-		_selected_hotbar = interactor.get_selected_slot()
+	if not _ui_built:
+		_build_ui()
+		_ui_built = true
+	if not _signals_wired:
+		_wire_signals()
+		_signals_wired = true
+	if player_body != null and "pause_handled_externally" in player_body:
+		player_body.pause_handled_externally = true
+	_refresh_slots()
+	_refresh_survival_bars()
+	_refresh_pause_controls()
+
+
+func _wire_signals() -> void:
+	if interactor != null:
+		if interactor.has_signal("slot_changed"):
+			interactor.slot_changed.connect(_on_slot_changed)
+			_selected_hotbar = interactor.get_selected_slot()
+		if interactor.has_signal("forge_opened"):
+			interactor.forge_opened.connect(open_forge_panel)
 	if inventory != null:
 		if inventory.has_signal("inventory_changed"):
-			inventory.inventory_changed.connect(_refresh_slots)
+			inventory.inventory_changed.connect(_refresh_all_panels)
+		if inventory.has_signal("equipment_changed"):
+			inventory.equipment_changed.connect(_refresh_all_panels)
 		if inventory.has_signal("item_added"):
 			inventory.item_added.connect(_on_item_added)
 		if inventory.has_signal("inventory_full"):
@@ -67,8 +131,8 @@ func _ready() -> void:
 			survival_stats.stats_changed.connect(_refresh_survival_bars)
 		if survival_stats.has_signal("status_warning_changed"):
 			survival_stats.status_warning_changed.connect(_on_warning_changed)
-	_refresh_slots()
-	_refresh_survival_bars()
+	if skill_system != null and skill_system.has_signal("skills_changed"):
+		skill_system.skills_changed.connect(_refresh_equipment_and_skills)
 
 
 func _make_bar(parent: GridContainer, label_text: String, fill_color: Color) -> Array:
@@ -96,7 +160,7 @@ func _make_bar(parent: GridContainer, label_text: String, fill_color: Color) -> 
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fg)
 	parent.add_child(bar)
-	return [lbl, bar]
+	return [lbl, bar, fg]
 
 
 func _build_ui() -> void:
@@ -131,6 +195,27 @@ func _build_ui() -> void:
 	cross_v.offset_left = -1; cross_v.offset_top = -7; cross_v.offset_right = 1; cross_v.offset_bottom = 7
 	cross_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cross_v)
+
+	# Crosshair hold-mining progress bar
+	_mining_bar = ProgressBar.new()
+	_mining_bar.min_value = 0.0
+	_mining_bar.max_value = 1.0
+	_mining_bar.value = 0.0
+	_mining_bar.show_percentage = false
+	_mining_bar.set_anchors_preset(Control.PRESET_CENTER)
+	_mining_bar.offset_left = -28; _mining_bar.offset_top = 14
+	_mining_bar.offset_right = 28; _mining_bar.offset_bottom = 20
+	_mining_bar.visible = false
+	_mining_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mb_bg := StyleBoxFlat.new()
+	mb_bg.bg_color = Color(0.08, 0.08, 0.08, 0.78)
+	mb_bg.set_corner_radius_all(2)
+	var mb_fg := StyleBoxFlat.new()
+	mb_fg.bg_color = Color(0.96, 0.80, 0.28, 0.95)
+	mb_fg.set_corner_radius_all(2)
+	_mining_bar.add_theme_stylebox_override("background", mb_bg)
+	_mining_bar.add_theme_stylebox_override("fill", mb_fg)
+	root.add_child(_mining_bar)
 
 	# Clock & Weather pill (top-left)
 	_clock_panel = PanelContainer.new()
@@ -176,9 +261,9 @@ func _build_ui() -> void:
 	_creative_badge.add_child(cb_lbl)
 	root.add_child(_creative_badge)
 
-	# Mouse release hint (top-center below top bar so it never collides with clock or F4 badge)
+	# Hint bar (top-center below top bar)
 	_hint_label = Label.new()
-	_hint_label.text = "Klik layar: Main • F: Makan/Minum/Masak • E/Tab: Tas • F3: Debug • F4: Kreatif • F5/F6: Waktu/Hujan"
+	_hint_label.text = "Klik: Main • E: Tas/Craft/Skill • F: Interaksi/Tempa • Esc: Pause & Simpan • F3/F4/F5/F6"
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_hint_label.offset_top = 48
@@ -204,7 +289,7 @@ func _build_ui() -> void:
 	_warning_banner.add_child(_warning_label)
 	root.add_child(_warning_banner)
 
-	# Survival 5-stat bars (bottom-left strictly above hotbar so slot 1 never overlaps)
+	# Survival 5-stat bars (bottom-left strictly above hotbar)
 	_stats_panel = PanelContainer.new()
 	_stats_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_stats_panel.offset_left = 14; _stats_panel.offset_top = -224
@@ -226,16 +311,17 @@ func _build_ui() -> void:
 	_hp_bar = _make_bar(s_grid, "HP", Color(0.86, 0.22, 0.22))[1]
 	_hunger_bar = _make_bar(s_grid, "Lapar", Color(0.84, 0.54, 0.20))[1]
 	_thirst_bar = _make_bar(s_grid, "Haus", Color(0.22, 0.68, 0.88))[1]
-	var temp_pair := _make_bar(s_grid, "Suhu", Color(0.36, 0.78, 0.44))
-	_temp_label = temp_pair[0]
-	_temp_bar = temp_pair[1]
+	var temp_triple := _make_bar(s_grid, "Suhu", Color(0.36, 0.78, 0.44))
+	_temp_label = temp_triple[0]
+	_temp_bar = temp_triple[1]
+	_temp_fill_style = temp_triple[2]
 	_stamina_bar = _make_bar(s_grid, "Stamina", Color(0.76, 0.84, 0.26))[1]
 	root.add_child(_stats_panel)
 
 	# Aggregated toast feed (bottom-right)
 	_toast_box = VBoxContainer.new()
 	_toast_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_toast_box.offset_left = -300; _toast_box.offset_top = -250
+	_toast_box.offset_left = -330; _toast_box.offset_top = -250
 	_toast_box.offset_right = -14; _toast_box.offset_bottom = -94
 	_toast_box.alignment = BoxContainer.ALIGNMENT_END
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -275,43 +361,59 @@ func _build_ui() -> void:
 		_slot_panels.append(panel)
 		_slot_labels.append(lbl)
 
-	# Modal Bag + Mini-Craft + Creative Catalog Panel (E / Tab)
+	_build_unified_bag_panel(root)
+	_build_pause_panel(root)
+
+
+func _build_unified_bag_panel(root: Control) -> void:
+	# Strictly clears hotbar at 1152x648 (center 324 + 205 = 529 < 556).
 	_bag_panel = PanelContainer.new()
 	_bag_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_bag_panel.offset_left = -410; _bag_panel.offset_top = -260
-	_bag_panel.offset_right = 410; _bag_panel.offset_bottom = 260
+	_bag_panel.offset_left = -415; _bag_panel.offset_top = -255
+	_bag_panel.offset_right = 415; _bag_panel.offset_bottom = 205
 	_bag_panel.visible = false
 	var bag_style := StyleBoxFlat.new()
-	bag_style.bg_color = Color(0.09, 0.11, 0.1, 0.94)
-	bag_style.border_color = Color(0.82, 0.72, 0.36, 0.9)
+	bag_style.bg_color = Color(0.08, 0.10, 0.09, 0.95)
+	bag_style.border_color = Color(0.84, 0.72, 0.34, 0.92)
 	bag_style.set_border_width_all(2)
 	bag_style.set_corner_radius_all(8)
-	bag_style.set_content_margin_all(12)
+	bag_style.set_content_margin_all(10)
 	_bag_panel.add_theme_stylebox_override("panel", bag_style)
 
-	var bag_vbox := VBoxContainer.new()
-	bag_vbox.add_theme_constant_override("separation", 8)
-	_bag_panel.add_child(bag_vbox)
+	var main_vbox := VBoxContainer.new()
+	main_vbox.add_theme_constant_override("separation", 6)
+	_bag_panel.add_child(main_vbox)
 
-	var title := Label.new()
-	title.text = "Tas & Hotbar (Klik 2 slot untuk tukar • E/Tab/Esc tutup)"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 15)
-	bag_vbox.add_child(title)
+	# Tab Bar
+	var tab_bar := HBoxContainer.new()
+	tab_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	tab_bar.add_theme_constant_override("separation", 8)
+	var tab_names: Array[String] = ["1. Tas", "2. Craft & Tempa", "3. Equipment & Skill"]
+	for i in range(tab_names.size()):
+		var tbtn := Button.new()
+		tbtn.text = tab_names[i]
+		tbtn.focus_mode = Control.FOCUS_NONE
+		tbtn.custom_minimum_size = Vector2(210, 30)
+		tbtn.add_theme_font_size_override("font_size", 13)
+		tbtn.pressed.connect(set_bag_tab.bind(i))
+		tab_bar.add_child(tbtn)
+		_tab_buttons.append(tbtn)
+	main_vbox.add_child(tab_bar)
 
-	# Mini-craft Api Unggun button
-	_campfire_craft_btn = Button.new()
-	_campfire_craft_btn.focus_mode = Control.FOCUS_NONE
-	_campfire_craft_btn.custom_minimum_size = Vector2(360, 34)
-	_campfire_craft_btn.add_theme_font_size_override("font_size", 13)
-	_campfire_craft_btn.pressed.connect(_on_craft_campfire_pressed)
-	bag_vbox.add_child(_campfire_craft_btn)
+	# --- TAB 0: TAS ---
+	var tab_bag := VBoxContainer.new()
+	tab_bag.add_theme_constant_override("separation", 6)
+	var bag_hint := Label.new()
+	bag_hint.text = "Klik alat/armor untuk langsung pasang • Klik 2 slot untuk tukar • E/Esc tutup"
+	bag_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bag_hint.add_theme_font_size_override("font_size", 12)
+	tab_bag.add_child(bag_hint)
 
 	var bag_grid := GridContainer.new()
 	bag_grid.columns = 8
 	bag_grid.add_theme_constant_override("h_separation", 4)
 	bag_grid.add_theme_constant_override("v_separation", 4)
-	bag_vbox.add_child(bag_grid)
+	tab_bag.add_child(bag_grid)
 
 	var slot_order: Array[int] = []
 	for s in range(8, 32):
@@ -322,7 +424,7 @@ func _build_ui() -> void:
 	_bag_buttons.resize(32)
 	for s_idx in slot_order:
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(94, 40)
+		btn.custom_minimum_size = Vector2(96, 38)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(_on_bag_slot_pressed.bind(s_idx))
@@ -333,62 +435,400 @@ func _build_ui() -> void:
 	_creative_section.visible = false
 	_creative_section.add_theme_constant_override("separation", 4)
 	var cat_title := Label.new()
-	cat_title.text = "Katalog Kreatif Nusantara (Klik item untuk masuk ke slot hotbar aktif)"
+	cat_title.text = "Katalog Kreatif Nusantara (Klik untuk taruh di slot hotbar aktif)"
 	cat_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cat_title.add_theme_font_size_override("font_size", 13)
+	cat_title.add_theme_font_size_override("font_size", 12)
 	_creative_section.add_child(cat_title)
 
 	var cat_scroll := ScrollContainer.new()
-	cat_scroll.custom_minimum_size = Vector2(780, 128)
+	cat_scroll.custom_minimum_size = Vector2(790, 120)
 	var cat_grid := GridContainer.new()
 	cat_grid.columns = 8
 	cat_grid.add_theme_constant_override("h_separation", 4)
 	cat_grid.add_theme_constant_override("v_separation", 4)
 	for bid in _Blocks.all_creative_items():
 		var cbtn := Button.new()
-		cbtn.custom_minimum_size = Vector2(92, 32)
+		cbtn.custom_minimum_size = Vector2(93, 30)
 		cbtn.focus_mode = Control.FOCUS_NONE
 		cbtn.text = _Blocks.get_name_id(bid)
-		cbtn.add_theme_font_size_override("font_size", 11)
+		cbtn.add_theme_font_size_override("font_size", 10)
 		cbtn.pressed.connect(_on_creative_pick.bind(bid))
 		cat_grid.add_child(cbtn)
 	cat_scroll.add_child(cat_grid)
 	_creative_section.add_child(cat_scroll)
-	bag_vbox.add_child(_creative_section)
+	tab_bag.add_child(_creative_section)
+	main_vbox.add_child(tab_bag)
+	_tab_contents.append(tab_bag)
+
+	# --- TAB 1: CRAFT & TEMPA ---
+	var tab_craft := VBoxContainer.new()
+	tab_craft.visible = false
+	tab_craft.add_theme_constant_override("separation", 6)
+
+	var craft_top := HBoxContainer.new()
+	craft_top.add_theme_constant_override("separation", 12)
+	_forge_status_label = Label.new()
+	_forge_status_label.text = "Mode: Kerajinan Tangan"
+	_forge_status_label.add_theme_font_size_override("font_size", 13)
+	craft_top.add_child(_forge_status_label)
+
+	_catalyst_check = CheckBox.new()
+	_catalyst_check.text = "Pakai Katalis Batu Pusaka (+Peluang Langka/Pusaka)"
+	_catalyst_check.focus_mode = Control.FOCUS_NONE
+	_catalyst_check.add_theme_font_size_override("font_size", 12)
+	_catalyst_check.toggled.connect(func(_v: bool) -> void: _refresh_craft_list())
+	craft_top.add_child(_catalyst_check)
+	tab_craft.add_child(craft_top)
+
+	var r_scroll := ScrollContainer.new()
+	r_scroll.custom_minimum_size = Vector2(790, 345)
+	var r_vbox := VBoxContainer.new()
+	r_vbox.add_theme_constant_override("separation", 4)
+	r_scroll.add_child(r_vbox)
+	for rec in _Recipes.get_all_recipes():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var name_lbl := Label.new()
+		name_lbl.custom_minimum_size = Vector2(215, 28)
+		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		name_lbl.add_theme_font_size_override("font_size", 12)
+		row.add_child(name_lbl)
+
+		var ing_lbl := Label.new()
+		ing_lbl.custom_minimum_size = Vector2(430, 28)
+		ing_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ing_lbl.add_theme_font_size_override("font_size", 11)
+		row.add_child(ing_lbl)
+
+		var cbtn := Button.new()
+		cbtn.custom_minimum_size = Vector2(110, 28)
+		cbtn.focus_mode = Control.FOCUS_NONE
+		cbtn.text = "Tempa" if bool(rec.requires_forge) else "Buat"
+		cbtn.add_theme_font_size_override("font_size", 12)
+		cbtn.pressed.connect(_on_craft_recipe_pressed.bind(str(rec.id)))
+		row.add_child(cbtn)
+
+		r_vbox.add_child(row)
+		_recipe_rows.append({"recipe": rec, "name_lbl": name_lbl, "ing_lbl": ing_lbl, "btn": cbtn})
+	tab_craft.add_child(r_scroll)
+	main_vbox.add_child(tab_craft)
+	_tab_contents.append(tab_craft)
+
+	# --- TAB 2: EQUIPMENT & SKILL ---
+	var tab_eq := VBoxContainer.new()
+	tab_eq.visible = false
+	tab_eq.add_theme_constant_override("separation", 10)
+
+	var eq_title := Label.new()
+	eq_title.text = "Slot Equipment Aktif (Klik slot terisi untuk melepas ke Tas)"
+	eq_title.add_theme_font_size_override("font_size", 13)
+	tab_eq.add_child(eq_title)
+
+	var eq_grid := GridContainer.new()
+	eq_grid.columns = 2
+	eq_grid.add_theme_constant_override("h_separation", 12)
+	eq_grid.add_theme_constant_override("v_separation", 8)
+	var eq_meta: Array = [
+		["pickaxe", "Beliung (Tambang)"],
+		["axe", "Kapak (Tebang)"],
+		["head", "Kepala"],
+		["body", "Badan"],
+	]
+	for pair in eq_meta:
+		var key: String = pair[0]
+		var box := VBoxContainer.new()
+		box.custom_minimum_size = Vector2(380, 62)
+		var btn := Button.new()
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.custom_minimum_size = Vector2(375, 34)
+		btn.add_theme_font_size_override("font_size", 12)
+		btn.pressed.connect(_on_unequip_pressed.bind(key))
+		box.add_child(btn)
+		var dlbl := Label.new()
+		dlbl.add_theme_font_size_override("font_size", 11)
+		dlbl.add_theme_color_override("font_color", Color(0.80, 0.86, 0.80, 0.92))
+		box.add_child(dlbl)
+		eq_grid.add_child(box)
+		_equip_buttons[key] = btn
+		_equip_desc_labels[key] = dlbl
+	tab_eq.add_child(eq_grid)
+
+	var sk_title := Label.new()
+	sk_title.text = "Skill Nusantara (Lv 1–10: +5% cepat, -3% stamina/Lv, +10% bonus drop tiap 3 Lv)"
+	sk_title.add_theme_font_size_override("font_size", 13)
+	tab_eq.add_child(sk_title)
+
+	for sid in [_Skills.SKILL_MENAMBANG, _Skills.SKILL_MENEBANG, _Skills.SKILL_BERTARUNG]:
+		var srow := HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 10)
+		var slbl := Label.new()
+		slbl.custom_minimum_size = Vector2(460, 22)
+		slbl.add_theme_font_size_override("font_size", 12)
+		srow.add_child(slbl)
+		var sbar := ProgressBar.new()
+		sbar.custom_minimum_size = Vector2(280, 16)
+		sbar.show_percentage = false
+		srow.add_child(sbar)
+		tab_eq.add_child(srow)
+		_skill_labels[sid] = slbl
+		_skill_bars[sid] = sbar
+
+	main_vbox.add_child(tab_eq)
+	_tab_contents.append(tab_eq)
 
 	root.add_child(_bag_panel)
+
+
+func _build_pause_panel(root: Control) -> void:
+	_pause_panel = PanelContainer.new()
+	_pause_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_pause_panel.offset_left = -195; _pause_panel.offset_top = -210
+	_pause_panel.offset_right = 195; _pause_panel.offset_bottom = 210
+	_pause_panel.visible = false
+	var pstyle := StyleBoxFlat.new()
+	pstyle.bg_color = Color(0.07, 0.09, 0.10, 0.96)
+	pstyle.border_color = Color(0.84, 0.72, 0.34, 0.92)
+	pstyle.set_border_width_all(2)
+	pstyle.set_corner_radius_all(8)
+	pstyle.set_content_margin_all(14)
+	_pause_panel.add_theme_stylebox_override("panel", pstyle)
+
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 8)
+	_pause_panel.add_child(pv)
+
+	var ptitle := Label.new()
+	ptitle.text = "Menu Pause — OurCraft v1"
+	ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ptitle.add_theme_font_size_override("font_size", 16)
+	pv.add_child(ptitle)
+
+	var btn_resume := Button.new()
+	btn_resume.text = "Lanjutkan Bermain"
+	btn_resume.focus_mode = Control.FOCUS_NONE
+	btn_resume.custom_minimum_size = Vector2(340, 34)
+	btn_resume.pressed.connect(func() -> void: set_pause_open(false))
+	pv.add_child(btn_resume)
+
+	var btn_save := Button.new()
+	btn_save.text = "Simpan Dunia (Manual)"
+	btn_save.focus_mode = Control.FOCUS_NONE
+	btn_save.custom_minimum_size = Vector2(340, 34)
+	btn_save.pressed.connect(func() -> void: save_requested.emit())
+	pv.add_child(btn_save)
+
+	var btn_load := Button.new()
+	btn_load.text = "Muat Dunia Tersimpan"
+	btn_load.focus_mode = Control.FOCUS_NONE
+	btn_load.custom_minimum_size = Vector2(340, 34)
+	btn_load.pressed.connect(func() -> void:
+		load_requested.emit()
+		set_pause_open(false)
+	)
+	pv.add_child(btn_load)
+
+	var btn_new := Button.new()
+	btn_new.text = "Dunia Baru (Seed Acak)"
+	btn_new.focus_mode = Control.FOCUS_NONE
+	btn_new.custom_minimum_size = Vector2(340, 34)
+	btn_new.pressed.connect(func() -> void:
+		new_world_requested.emit()
+		set_pause_open(false)
+	)
+	pv.add_child(btn_new)
+
+	# Render Distance 3-8 slider
+	_rd_value_label = Label.new()
+	_rd_value_label.text = "Jarak Pandang: 5 chunk"
+	_rd_value_label.add_theme_font_size_override("font_size", 12)
+	pv.add_child(_rd_value_label)
+
+	_rd_slider = HSlider.new()
+	_rd_slider.min_value = 3
+	_rd_slider.max_value = 8
+	_rd_slider.step = 1
+	_rd_slider.value = 5
+	_rd_slider.focus_mode = Control.FOCUS_NONE
+	_rd_slider.value_changed.connect(_on_rd_slider_changed)
+	pv.add_child(_rd_slider)
+
+	# Audio Volume + Mute
+	_vol_value_label = Label.new()
+	_vol_value_label.text = "Volume Audio: 80%"
+	_vol_value_label.add_theme_font_size_override("font_size", 12)
+	pv.add_child(_vol_value_label)
+
+	_vol_slider = HSlider.new()
+	_vol_slider.min_value = 0.0
+	_vol_slider.max_value = 1.0
+	_vol_slider.step = 0.05
+	_vol_slider.value = 0.8
+	_vol_slider.focus_mode = Control.FOCUS_NONE
+	_vol_slider.value_changed.connect(_on_vol_slider_changed)
+	pv.add_child(_vol_slider)
+
+	_mute_check = CheckBox.new()
+	_mute_check.text = "Bisukan Audio"
+	_mute_check.focus_mode = Control.FOCUS_NONE
+	_mute_check.toggled.connect(_on_mute_toggled)
+	pv.add_child(_mute_check)
+
+	var btn_quit := Button.new()
+	btn_quit.text = "Keluar Game"
+	btn_quit.focus_mode = Control.FOCUS_NONE
+	btn_quit.custom_minimum_size = Vector2(340, 34)
+	btn_quit.pressed.connect(func() -> void: quit_requested.emit())
+	pv.add_child(btn_quit)
+
+	root.add_child(_pause_panel)
 
 
 func show_toast_message(msg: String) -> void:
 	_push_text_toast("msg_%d" % Time.get_ticks_msec(), msg)
 
 
+func is_bag_open() -> bool:
+	return _bag_open
+
+
+func is_pause_open() -> bool:
+	return _pause_open
+
+
+func get_bag_tab() -> int:
+	return _active_tab
+
+
+func is_forge_mode() -> bool:
+	if _forced_forge_mode:
+		return true
+	if interactor != null and interactor.has_method("is_near_forge"):
+		return bool(interactor.is_near_forge())
+	return false
+
+
+func set_bag_tab(tab_idx: int) -> void:
+	_active_tab = clampi(tab_idx, 0, _tab_contents.size() - 1)
+	_swap_source = -1
+	for i in range(_tab_contents.size()):
+		_tab_contents[i].visible = (i == _active_tab)
+	for i in range(_tab_buttons.size()):
+		_tab_buttons[i].disabled = (i == _active_tab)
+	_refresh_all_panels()
+
+
+func open_forge_panel() -> void:
+	_forced_forge_mode = true
+	if _pause_open:
+		_pause_open = false
+		if _pause_panel != null:
+			_pause_panel.visible = false
+	_set_bag_open(true)
+	set_bag_tab(1)
+
+
+func set_pause_open(open: bool) -> void:
+	if open and _bag_open:
+		_bag_open = false
+		_forced_forge_mode = false
+		if _bag_panel != null:
+			_bag_panel.visible = false
+	_pause_open = open
+	if _pause_panel != null:
+		_pause_panel.visible = open
+	if open:
+		_refresh_pause_controls()
+	_sync_ui_cursor_state()
+
+
 func _set_bag_open(open: bool) -> void:
+	if open and _pause_open:
+		_pause_open = false
+		if _pause_panel != null:
+			_pause_panel.visible = false
 	_bag_open = open
+	if not open:
+		_forced_forge_mode = false
 	_swap_source = -1
 	if _bag_panel != null:
 		_bag_panel.visible = open
+	_sync_ui_cursor_state()
+	if open:
+		set_bag_tab(_active_tab)
+	else:
+		_refresh_slots()
+
+
+func _sync_ui_cursor_state() -> void:
+	var any_open: bool = _bag_open or _pause_open
 	if player_body != null:
-		player_body.ui_open = open
+		player_body.ui_open = any_open
 	if DisplayServer.get_name() != "headless":
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED)
-	_refresh_slots()
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if any_open else Input.MOUSE_MODE_CAPTURED)
 
 
-func _on_craft_campfire_pressed() -> void:
+func handle_escape_key() -> void:
+	if _bag_open:
+		_set_bag_open(false)
+	else:
+		set_pause_open(not _pause_open)
+
+
+func _refresh_pause_controls() -> void:
+	if _rd_slider != null and chunk_manager != null:
+		var rd: int = clampi(int(chunk_manager.render_distance), 3, 8)
+		_rd_slider.set_value_no_signal(rd)
+		_rd_value_label.text = "Jarak Pandang: %d chunk" % rd
+	if _vol_slider != null and audio_manager != null:
+		var v: float = float(audio_manager.master_volume)
+		_vol_slider.set_value_no_signal(v)
+		_vol_value_label.text = "Volume Audio: %d%%" % int(round(v * 100.0))
+	if _mute_check != null and audio_manager != null:
+		_mute_check.set_pressed_no_signal(bool(audio_manager.muted))
+
+
+func _on_rd_slider_changed(val: float) -> void:
+	var rd: int = clampi(int(round(val)), 3, 8)
+	if _rd_value_label != null:
+		_rd_value_label.text = "Jarak Pandang: %d chunk" % rd
+	if chunk_manager != null and chunk_manager.has_method("set_render_distance"):
+		chunk_manager.set_render_distance(rd)
+
+
+func _on_vol_slider_changed(val: float) -> void:
+	if _vol_value_label != null:
+		_vol_value_label.text = "Volume Audio: %d%%" % int(round(val * 100.0))
+	if audio_manager != null and audio_manager.has_method("set_volume"):
+		audio_manager.set_volume(val)
+
+
+func _on_mute_toggled(pressed: bool) -> void:
+	if audio_manager != null and audio_manager.has_method("set_muted"):
+		audio_manager.set_muted(pressed)
+
+
+func _on_craft_recipe_pressed(recipe_id: String) -> void:
 	if inventory == null:
 		return
-	if inventory.craft_campfire():
-		_push_text_toast("craft", "Berhasil membuat +1 Api Unggun!")
-	else:
-		_push_text_toast("craft", "Bahan kurang! Butuh 3 Kayu alami + 2 Batu")
-	_refresh_slots()
+	var at_forge: bool = is_forge_mode()
+	var use_cat: bool = at_forge and _catalyst_check != null and _catalyst_check.button_pressed
+	var res: Dictionary = _Recipes.craft(recipe_id, inventory, skill_system, at_forge, use_cat)
+	_push_text_toast("craft", str(res.message))
+	if bool(res.ok) and audio_manager != null and audio_manager.has_method("play_craft"):
+		audio_manager.play_craft(int(res.rarity) >= _Items.RARITY_LANGKA)
+	_refresh_all_panels()
 
 
 func _on_bag_slot_pressed(slot_idx: int) -> void:
 	if inventory == null:
 		return
 	if _swap_source < 0:
+		var s: Dictionary = inventory.get_slot(slot_idx)
+		if _Items.is_gear(int(s.block_id)):
+			if inventory.equip_from_slot(slot_idx):
+				_push_text_toast("equip", "Dipasang: %s" % _Items.get_display_name(int(s.block_id), int(s.rarity)))
+				_refresh_all_panels()
+				return
 		_swap_source = slot_idx
 		_refresh_slots()
 	else:
@@ -396,6 +836,17 @@ func _on_bag_slot_pressed(slot_idx: int) -> void:
 			inventory.swap_slots(_swap_source, slot_idx)
 		_swap_source = -1
 		_refresh_slots()
+
+
+func _on_unequip_pressed(equip_key: String) -> void:
+	if inventory == null:
+		return
+	var eq: Dictionary = inventory.get_equipment(equip_key)
+	if int(eq.block_id) == _Blocks.UDARA:
+		return
+	if inventory.unequip_slot(equip_key):
+		_push_text_toast("equip", "Dilepas: %s" % _Items.get_item_name(int(eq.block_id)))
+	_refresh_all_panels()
 
 
 func _on_creative_pick(block_id: int) -> void:
@@ -416,7 +867,7 @@ func _on_creative_toggled(enabled: bool) -> void:
 	if _creative_section != null:
 		_creative_section.visible = enabled
 	_push_text_toast("mode", "Mode Kreatif AKTIF (Kebal Survival • E: Katalog)" if enabled else "Mode Survival AKTIF")
-	_refresh_slots()
+	_refresh_all_panels()
 	_refresh_survival_bars()
 
 
@@ -429,17 +880,18 @@ func _on_warning_changed(warning_text: String) -> void:
 
 func _on_item_added(block_id: int, count: int) -> void:
 	var key: String = "item_%d" % block_id
+	var label_name: String = _Items.get_item_name(block_id)
 	for t in _toasts:
 		if t.key == key:
 			t.count = int(t.count) + count
 			t.ttl = 2.2
-			t.label.text = "+%d %s" % [int(t.count), _Blocks.get_name_id(block_id)]
+			t.label.text = "+%d %s" % [int(t.count), label_name]
 			return
-	_push_toast_entry(key, block_id, count, "+%d %s" % [count, _Blocks.get_name_id(block_id)])
+	_push_toast_entry(key, block_id, count, "+%d %s" % [count, label_name])
 
 
 func _on_inventory_full(block_id: int, dropped_count: int) -> void:
-	_push_text_toast("inv_full", "Tas penuh! +%d %s tidak tertampung" % [dropped_count, _Blocks.get_name_id(block_id)])
+	_push_text_toast("inv_full", "Tas penuh! +%d %s tidak tertampung" % [dropped_count, _Items.get_item_name(block_id)])
 
 
 func _push_text_toast(key: String, msg: String) -> void:
@@ -468,6 +920,14 @@ func _push_toast_entry(key: String, block_id: int, count: int, text: String) -> 
 			old.label.queue_free()
 
 
+func _refresh_all_panels() -> void:
+	_refresh_slots()
+	if _bag_open and _active_tab == 1:
+		_refresh_craft_list()
+	elif _bag_open and _active_tab == 2:
+		_refresh_equipment_and_skills()
+
+
 func _refresh_survival_bars() -> void:
 	if survival_stats == null or _stats_panel == null:
 		return
@@ -476,7 +936,10 @@ func _refresh_survival_bars() -> void:
 	_hp_bar.value = float(survival_stats.hp)
 	_hunger_bar.value = float(survival_stats.hunger)
 	_thirst_bar.value = float(survival_stats.thirst)
-	_temp_bar.value = float(survival_stats.temperature)
+	var temp_val: float = float(survival_stats.temperature)
+	_temp_bar.value = temp_val
+	if _temp_fill_style != null:
+		_temp_fill_style.bg_color = compute_temp_bar_color(temp_val)
 	_stamina_bar.value = float(survival_stats.stamina)
 	if _temp_label != null:
 		_temp_label.text = "Suhu: %s" % survival_stats.get_temp_status_id()
@@ -492,10 +955,12 @@ func _refresh_slots() -> void:
 	for i in range(_slot_panels.size()):
 		var bid: int = _Blocks.UDARA
 		var cnt: int = 0
+		var r_val: int = 0
 		if inventory != null and inventory.has_method("get_slot"):
 			var s: Dictionary = inventory.get_slot(i)
 			bid = int(s.block_id)
 			cnt = int(s.count)
+			r_val = int(s.get("rarity", 0))
 		else:
 			var hb: Array[int] = _Blocks.hotbar_blocks()
 			if i < hb.size():
@@ -504,42 +969,134 @@ func _refresh_slots() -> void:
 
 		if bid == _Blocks.UDARA:
 			_slot_labels[i].text = "%d. -" % (i + 1)
+			_slot_labels[i].remove_theme_color_override("font_color")
+		elif _Items.is_gear(bid):
+			_slot_labels[i].text = "%d. %s %s" % [i + 1, _Items.get_rarity_badge(r_val), _Items.get_item_name(bid)]
+			_slot_labels[i].add_theme_color_override("font_color", _Items.get_rarity_color(r_val))
 		elif is_creative:
 			_slot_labels[i].text = "%d. %s\n(∞)" % [i + 1, _Blocks.get_name_id(bid)]
+			_slot_labels[i].remove_theme_color_override("font_color")
 		else:
 			_slot_labels[i].text = "%d. %s\n(%d)" % [i + 1, _Blocks.get_name_id(bid), cnt]
+			_slot_labels[i].remove_theme_color_override("font_color")
 
 		_slot_panels[i].add_theme_stylebox_override("panel", _style_slot_active if i == _selected_hotbar else _style_slot_idle)
 
 	if _active_block_label != null:
 		var active_bid: int = interactor.get_selected_block() if interactor != null else _Blocks.UDARA
-		_active_block_label.text = _Blocks.get_name_id(active_bid) if active_bid != _Blocks.UDARA else "(Tangan Kosong — Gali blok atau tekan F4)"
+		if active_bid == _Blocks.UDARA:
+			_active_block_label.text = "(Tangan Kosong — Gali blok atau tekan E untuk Craft)"
+		elif _Items.is_gear(active_bid) and inventory != null:
+			var act_s: Dictionary = inventory.get_slot(_selected_hotbar)
+			_active_block_label.text = "%s (Buka E > Tas untuk pasang)" % _Items.get_display_name(active_bid, int(act_s.get("rarity", 0)))
+		else:
+			_active_block_label.text = _Blocks.get_name_id(active_bid)
 
-	if _campfire_craft_btn != null and inventory != null:
-		var logs: int = inventory.count_natural_logs()
-		var stones: int = inventory.count_stones()
-		var can_c: bool = inventory.can_craft_campfire()
-		_campfire_craft_btn.text = "Bikin Api Unggun (Kayu %d/3 • Batu %d/2)%s" % [
-			logs, stones, " [Kreatif]" if is_creative else ""
-		]
-		_campfire_craft_btn.disabled = not can_c
-
-	if _bag_open and inventory != null:
+	if _bag_open and _active_tab == 0 and inventory != null:
 		for i in range(32):
 			if _bag_buttons[i] == null:
 				continue
 			var s: Dictionary = inventory.get_slot(i)
+			var bid: int = int(s.block_id)
 			var prefix: String = "[%d] " % (i + 1) if i < 8 else ""
 			var sel: String = "*" if i == _swap_source else ""
-			if int(s.block_id) == _Blocks.UDARA:
+			if bid == _Blocks.UDARA:
 				_bag_buttons[i].text = "%s%s-" % [sel, prefix]
+				_bag_buttons[i].remove_theme_color_override("font_color")
+			elif _Items.is_gear(bid):
+				var rv: int = int(s.get("rarity", 0))
+				_bag_buttons[i].text = "%s%s%s %s" % [sel, prefix, _Items.get_rarity_badge(rv), _Items.get_item_name(bid)]
+				_bag_buttons[i].add_theme_color_override("font_color", _Items.get_rarity_color(rv))
 			else:
 				var qty: String = "∞" if is_creative else str(int(s.count))
-				_bag_buttons[i].text = "%s%s%s (%s)" % [sel, prefix, _Blocks.get_name_id(int(s.block_id)), qty]
+				_bag_buttons[i].text = "%s%s%s (%s)" % [sel, prefix, _Blocks.get_name_id(bid), qty]
+				_bag_buttons[i].remove_theme_color_override("font_color")
+
+
+func _refresh_craft_list() -> void:
+	var at_forge: bool = is_forge_mode()
+	var use_cat: bool = at_forge and _catalyst_check != null and _catalyst_check.button_pressed
+	if _forge_status_label != null:
+		_forge_status_label.text = (
+			"Mode: MEJA TEMPA AKTIF (Semua 17 Resep)" if at_forge
+			else "Mode: Kerajinan Tangan (Dekati / F di Meja Tempa untuk Tempa)"
+		)
+	if _catalyst_check != null:
+		_catalyst_check.disabled = not at_forge
+		if not at_forge:
+			_catalyst_check.set_pressed_no_signal(false)
+
+	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
+	for entry in _recipe_rows:
+		var rec: Dictionary = entry.recipe
+		var name_lbl: Label = entry.name_lbl
+		var ing_lbl: Label = entry.ing_lbl
+		var btn: Button = entry.btn
+		var tag: String = "[Tempa] " if bool(rec.requires_forge) else "[Tangan] "
+		name_lbl.text = "%s%s" % [tag, str(rec.name)]
+
+		var parts: PackedStringArray = []
+		for ing in rec.ingredients:
+			var have: int = _Recipes.count_ingredient(inventory, ing)
+			parts.append("%s %d/%d" % [_Recipes.get_ingredient_label(ing), have, int(ing.count)])
+		if use_cat and bool(rec.requires_forge) and bool(rec.is_gear):
+			var have_p: int = inventory.count_item(_Blocks.BATU_PUSAKA) if inventory != null else 0
+			parts.append("Katalis Batu Pusaka %d/1" % have_p)
+		ing_lbl.text = ", ".join(parts) + (" [Kreatif]" if is_creative else "")
+		btn.disabled = not _Recipes.can_craft(str(rec.id), inventory, at_forge, use_cat)
+
+
+func _refresh_equipment_and_skills() -> void:
+	var labels_map := {"pickaxe": "Beliung", "axe": "Kapak", "head": "Kepala", "body": "Badan"}
+	if inventory != null and inventory.has_method("get_equipment"):
+		for k in labels_map.keys():
+			var eq: Dictionary = inventory.get_equipment(k)
+			var btn: Button = _equip_buttons.get(k, null)
+			var dlbl: Label = _equip_desc_labels.get(k, null)
+			if btn == null or dlbl == null:
+				continue
+			var bid: int = int(eq.block_id)
+			if bid == _Blocks.UDARA:
+				btn.text = "%s: (Kosong)" % labels_map[k]
+				btn.remove_theme_color_override("font_color")
+				dlbl.text = "Pasang dari tab Tas"
+			else:
+				var rv: int = int(eq.get("rarity", 0))
+				var pv: int = int(eq.get("passive_id", 0))
+				btn.text = "%s: %s [Klik Lepas]" % [labels_map[k], _Items.get_display_name(bid, rv)]
+				btn.add_theme_color_override("font_color", _Items.get_rarity_color(rv))
+				var p_txt: String = "%s (%s)" % [_Items.get_passive_name(pv), _Items.get_passive_desc(pv)] if pv != 0 else "Efek Pasif: -"
+				dlbl.text = p_txt
+
+	for sid in [_Skills.SKILL_MENAMBANG, _Skills.SKILL_MENEBANG, _Skills.SKILL_BERTARUNG]:
+		var slbl: Label = _skill_labels.get(sid, null)
+		var sbar: ProgressBar = _skill_bars.get(sid, null)
+		if slbl == null or sbar == null:
+			continue
+		if _Skills.is_stub_skill(sid):
+			slbl.text = "%s: Segera di v2" % _Skills.get_skill_name(sid)
+			sbar.max_value = 100.0
+			sbar.value = 0.0
+		elif skill_system != null:
+			var lv: int = int(skill_system.get_level(sid))
+			var xp: int = int(skill_system.get_xp(sid))
+			var need: int = int(_Skills.get_xp_for_next(lv))
+			var spd_pct: int = int(round((float(skill_system.get_speed_mult(sid)) - 1.0) * 100.0))
+			var drop_pct: int = int(round(float(skill_system.get_bonus_drop_chance(sid)) * 100.0))
+			var xp_str: String = "MAKS" if lv >= _Skills.MAX_LEVEL else "%d/%d XP" % [xp, need]
+			slbl.text = "%s Lv %d (%s) • +%d%% cepat • +%d%% drop" % [
+				_Skills.get_skill_name(sid), lv, xp_str, spd_pct, drop_pct
+			]
+			sbar.max_value = float(maxi(1, need))
+			sbar.value = float(need if lv >= _Skills.MAX_LEVEL else xp)
 
 
 func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("toggle_inventory"):
+	if event.is_action_pressed("pause"):
+		handle_escape_key()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("toggle_inventory") and not _pause_open:
 		_set_bag_open(not _bag_open)
 		get_viewport().set_input_as_handled()
 		return
@@ -562,15 +1119,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		weather_system.toggle_rain()
 		_push_text_toast("dbg_rain", "Cuaca: %s" % weather_system.get_weather_name_id())
 		return
-	if _bag_open and event.is_action_pressed("pause"):
-		_set_bag_open(false)
-		get_viewport().set_input_as_handled()
-		return
 
 
 func _process(delta: float) -> void:
 	if _hint_label != null:
-		_hint_label.visible = (not _bag_open) and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED
+		_hint_label.visible = (not _bag_open) and (not _pause_open) and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED
+
+	if _mining_bar != null and interactor != null and interactor.has_method("get_mining_progress"):
+		var mp: float = float(interactor.get_mining_progress())
+		_mining_bar.visible = (mp > 0.001) and (not _bag_open) and (not _pause_open)
+		_mining_bar.value = mp
 
 	if _clock_label != null and day_night != null:
 		var w_str: String = weather_system.get_weather_name_id() if weather_system != null else "Cerah"
@@ -607,6 +1165,22 @@ func _process(delta: float) -> void:
 	var temp_val: float = float(survival_stats.temperature) if survival_stats != null else 52.0
 	var temp_st: String = survival_stats.get_temp_status_id() if survival_stats != null else "Nyaman"
 	_debug_label.text = (
-		"OurCraft M3 | FPS: %d\nBioma: %s\nPosisi: %.1f, %.1f, %.1f | Chunk: (%d, %d)\nSuhu: %.0f (%s) | Berteduh: %s\nChunk: %d | Antrian mesh: %d"
+		"OurCraft v1 | FPS: %d\nBioma: %s\nPosisi: %.1f, %.1f, %.1f | Chunk: (%d, %d)\nSuhu: %.0f (%s) | Berteduh: %s\nChunk: %d | Antrian mesh: %d"
 		% [fps, biome_name, pos.x, pos.y, pos.z, chunk.x, chunk.y, temp_val, temp_st, sheltered_str, loaded, dirty]
 	)
+
+
+func get_bag_panel_offset_bottom_for_test() -> float:
+	return _bag_panel.offset_bottom if _bag_panel != null else 999.0
+
+
+func trigger_save_button_for_test() -> void:
+	save_requested.emit()
+
+
+func trigger_load_button_for_test() -> void:
+	load_requested.emit()
+
+
+func trigger_new_world_button_for_test() -> void:
+	new_world_requested.emit()

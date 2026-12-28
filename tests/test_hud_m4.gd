@@ -1,0 +1,90 @@
+extends Node
+
+const _Hud := preload("res://scripts/player/hud_controller.gd")
+const _Player := preload("res://scripts/player/player_controller.gd")
+const _Inventory := preload("res://scripts/player/inventory.gd")
+const _Skills := preload("res://scripts/player/skill_system.gd")
+const _Audio := preload("res://scripts/core/audio_manager.gd")
+
+
+func test_temp_bar_color_bands() -> String:
+	var cold: Color = _Hud.compute_temp_bar_color(20.0)
+	var comfy: Color = _Hud.compute_temp_bar_color(52.0)
+	var hot: Color = _Hud.compute_temp_bar_color(85.0)
+	if not (cold.b > cold.r):
+		return "Cold color should be blue-dominant, got %s" % str(cold)
+	if not (comfy.g > comfy.r and comfy.g > comfy.b):
+		return "Comfortable color should be green-dominant, got %s" % str(comfy)
+	if not (hot.r > hot.g and hot.r > hot.b):
+		return "Extreme heat color should be red-dominant, got %s" % str(hot)
+	return "OK"
+
+
+func test_bag_tabs_and_forge_panel_open() -> String:
+	var p = _Player.new()
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var hud = _Hud.new()
+	hud.player_body = p
+	hud.inventory = inv
+	hud.skill_system = sk
+	add_child(p)
+	add_child(inv)
+	add_child(sk)
+	add_child(hud)
+	hud._ready()
+
+	hud.open_forge_panel()
+	var ok_forge: bool = hud.is_bag_open() and hud.get_bag_tab() == 1 and hud.is_forge_mode() and p.ui_open
+	hud.handle_escape_key()
+	var ok_closed: bool = (not hud.is_bag_open()) and (not hud.is_pause_open()) and (not p.ui_open)
+
+	hud.queue_free(); p.queue_free(); inv.queue_free(); sk.queue_free()
+	if not ok_forge:
+		return "open_forge_panel must open Bag on tab 1 in forge mode with player.ui_open"
+	if not ok_closed:
+		return "Esc while Bag is open must close Bag without opening Pause"
+	return "OK"
+
+
+func test_pause_menu_toggle_and_signals() -> String:
+	var p = _Player.new()
+	var audio = _Audio.new()
+	var hud = _Hud.new()
+	hud.player_body = p
+	hud.audio_manager = audio
+	add_child(p)
+	add_child(audio)
+	add_child(hud)
+	hud._ready()
+
+	var counts := {"save": 0, "load": 0, "new": 0}
+	hud.save_requested.connect(func() -> void: counts.save += 1)
+	hud.load_requested.connect(func() -> void: counts.load += 1)
+	hud.new_world_requested.connect(func() -> void: counts.new += 1)
+
+	hud.handle_escape_key()
+	var opened: bool = hud.is_pause_open() and p.ui_open
+	hud.trigger_save_button_for_test()
+	hud.trigger_load_button_for_test()
+	hud.trigger_new_world_button_for_test()
+	hud.handle_escape_key()
+	var closed: bool = (not hud.is_pause_open()) and (not p.ui_open)
+
+	hud.queue_free(); p.queue_free(); audio.queue_free()
+	if not opened or not closed:
+		return "Pause menu Esc toggle failed (opened=%s, closed=%s)" % [str(opened), str(closed)]
+	if counts.save != 1 or counts.load != 1 or counts.new != 1:
+		return "Expected save/load/new signals emitted once each, got %s" % str(counts)
+	return "OK"
+
+
+func test_bag_panel_clears_hotbar_at_1152x648() -> String:
+	var hud = _Hud.new()
+	add_child(hud)
+	hud._ready()
+	var bag_bottom_at_648: float = 324.0 + hud.get_bag_panel_offset_bottom_for_test()
+	hud.queue_free()
+	if bag_bottom_at_648 >= 556.0:
+		return "Bag panel bottom (%.1f) overlaps hotbar area (>=556) at 1152x648" % bag_bottom_at_648
+	return "OK"
