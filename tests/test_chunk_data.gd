@@ -63,3 +63,20 @@ func test_apply_deltas_accepts_int_and_string_keys() -> String:
 	if c.max_non_air_y != 44:
 		return "expected max_non_air_y 44 after deltas, got %d" % c.max_non_air_y
 	return "OK"
+
+
+func test_apply_deltas_rejects_malformed_keys_and_invalid_ids() -> String:
+	var c = ChunkDataScript.new(Vector2i(0, 0))
+	c.apply_deltas({
+		"not_an_int": BlockRegistryScript.BATU,
+		"999999": BlockRegistryScript.BATU,
+		"10": 250,
+		"256": BlockRegistryScript.PAPAN_KAYU,
+	})
+	if c.get_block(0, 0, 0) != BlockRegistryScript.UDARA:
+		return "malformed key 'not_an_int' must NOT write index 0!"
+	if c.get_block(10, 0, 0) != BlockRegistryScript.UDARA:
+		return "out-of-range block id 250 must be rejected"
+	if c.get_block(0, 1, 0) != BlockRegistryScript.PAPAN_KAYU:
+		return "valid key '256' must apply PAPAN_KAYU at (0,1,0)"
+	return "OK"

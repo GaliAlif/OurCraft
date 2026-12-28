@@ -681,3 +681,114 @@ func get_delta_snapshot() -> Dictionary:
 			entries[str(idx)] = int(src[idx])
 		out[c_key] = entries
 	return out
+
+
+func set_render_distance(new_dist: int) -> void:
+	var clamped: int = clampi(new_dist, 3, 8)
+	if clamped == render_distance:
+		return
+	render_distance = clamped
+	_rebuild_desired_list()
+	unload_far_chunks_now()
+	_refresh_collision_ring()
+
+
+func has_block_near(world_pos: Vector3, block_id: int, radius: int = 4) -> bool:
+	var cx: int = floori(world_pos.x)
+	var cy: int = floori(world_pos.y)
+	var cz: int = floori(world_pos.z)
+	for dy in range(-2, 4):
+		var wy: int = cy + dy
+		if wy < 0 or wy >= _Math.CHUNK_H:
+			continue
+		for dz in range(-radius, radius + 1):
+			for dx in range(-radius, radius + 1):
+				if get_block_world(Vector3i(cx + dx, wy, cz + dz)) == block_id:
+					return true
+	return false
+
+
+func get_campfire_snapshot() -> Array:
+	var out: Array = []
+	for cpos in _campfires.keys():
+		out.append([cpos.x, cpos.y, cpos.z])
+	if _has_last_campfire and _campfires.has(_last_campfire_pos):
+		# Place last active respawn campfire at the tail so reload preserves respawn priority.
+		var target := [_last_campfire_pos.x, _last_campfire_pos.y, _last_campfire_pos.z]
+		out.erase(target)
+		out.append(target)
+	return out
+
+
+func reset_world(new_seed: int, delta_snapshot: Dictionary = {}, campfire_coords: Array = []) -> void:
+	# Drain all inflight worker tasks before replacing _world_gen and chunk maps.
+	_mutex.lock()
+	_shutting_down = true
+	_mutex.unlock()
+	for tid in _active_task_ids:
+		WorkerThreadPool.wait_for_task_completion(tid)
+	_active_task_ids.clear()
+
+	_mutex.lock()
+	_completed_gen.clear()
+	_completed_mesh.clear()
+	_shutting_down = false
+	_mutex.unlock()
+
+	_inflight_gen.clear()
+	_inflight_mesh.clear()
+	_dirty_mesh.clear()
+	_priority_dirty.clear()
+	_chunk_version.clear()
+
+	for node in _chunk_nodes.values():
+		if is_instance_valid(node):
+			node.queue_free()
+	_chunk_nodes.clear()
+	for body in _chunk_bodies.values():
+		if is_instance_valid(body):
+			body.queue_free()
+	_chunk_bodies.clear()
+	_chunks.clear()
+	_deltas.clear()
+	_campfires.clear()
+	_has_last_campfire = false
+	_active_campfire_lights = 0
+	for light in _campfire_light_pool:
+		if is_instance_valid(light):
+			light.visible = false
+
+	world_seed = new_seed
+	_world_gen = _WorldGen.new(world_seed)
+	_last_stream_chunk = Vector2i(999999, 999999)
+
+	for raw_ck in delta_snapshot.keys():
+		var parts: PackedStringArray = str(raw_ck).split(",")
+		if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
+			continue
+		var coord := Vector2i(parts[0].to_int(), parts[1].to_int())
+		var entries: Variant = delta_snapshot[raw_ck]
+		if not (entries is Dictionary):
+			continue
+		var clean_map: Dictionary = {}
+		for raw_idx in entries.keys():
+			var idx_str: String = str(raw_idx)
+			if not idx_str.is_valid_int():
+				continue
+			var idx: int = idx_str.to_int()
+			if idx < 0 or idx >= _Math.CHUNK_VOLUME:
+				continue
+			var bid: int = int(entries[raw_idx])
+			if bid < _Blocks.UDARA or bid > _Blocks.MAX_BLOCK_ID:
+				continue
+			clean_map[idx] = bid
+		if not clean_map.is_empty():
+			_deltas[coord] = clean_map
+
+	for raw_c in campfire_coords:
+		if raw_c is Array and raw_c.size() == 3:
+			var cp := Vector3i(int(raw_c[0]), int(raw_c[1]), int(raw_c[2]))
+			if cp.y >= 0 and cp.y < _Math.CHUNK_H:
+				_campfires[cp] = true
+				_last_campfire_pos = cp
+				_has_last_campfire = true

@@ -57,11 +57,24 @@ func apply_deltas(deltas: Dictionary) -> void:
 	if deltas.is_empty():
 		return
 	for raw_key in deltas.keys():
-		var idx: int = int(raw_key)
+		var idx: int = -1
+		if raw_key is int:
+			idx = raw_key
+		else:
+			var key_str: String = str(raw_key)
+			if not key_str.is_valid_int():
+				continue
+			idx = key_str.to_int()
 		if idx < 0 or idx >= _Math.CHUNK_VOLUME:
 			continue
+		var raw_val: Variant = deltas[raw_key]
+		if not (raw_val is int or raw_val is float):
+			continue
+		var bid: int = int(raw_val)
+		if bid < _Blocks.UDARA or bid > _Blocks.MAX_BLOCK_ID:
+			continue
 		var local: Vector3i = _Math.index_to_local(idx)
-		set_block(local.x, local.y, local.z, int(deltas[raw_key]))
+		set_block(local.x, local.y, local.z, bid)
 
 
 func extract_edge_slice(dir: Vector2i) -> PackedByteArray:

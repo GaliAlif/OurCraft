@@ -1,0 +1,164 @@
+extends Node
+
+const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
+const _Math := preload("res://scripts/core/voxel_math.gd")
+const _Save := preload("res://scripts/core/save_manager.gd")
+const _ChunkManager := preload("res://scripts/world/chunk_manager.gd")
+const _Inventory := preload("res://scripts/player/inventory.gd")
+const _Skills := preload("res://scripts/player/skill_system.gd")
+const _Survival := preload("res://scripts/survival/survival_stats.gd")
+const _DayNight := preload("res://scripts/survival/day_night_cycle.gd")
+const _Weather := preload("res://scripts/survival/weather_system.gd")
+
+
+func test_atomic_save_and_load_roundtrip() -> String:
+	var path: String = "user://worlds/test_m4_roundtrip.json"
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var surv = _Survival.new()
+	var dn = _DayNight.new()
+	var wx = _Weather.new()
+	var cm = _ChunkManager.new()
+	add_child(cm)
+	cm.world_seed = 4242
+	cm.render_distance = 6
+	cm.initialize_spawn()
+	cm.set_block_world(Vector3i(4, 30, 4), _Blocks.MEJA_TEMPA)
+	cm.set_block_world(Vector3i(5, 30, 4), _Blocks.API_UNGGUN)
+
+	inv.add_item(_Blocks.PAPAN_KAYU, 15)
+	inv.add_item(_Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	inv.equip_from_slot(1)
+	sk.add_xp(_Skills.SKILL_MENAMBANG, 120)
+	surv.hp = 77.0
+	surv.hunger = 64.0
+	surv.thirst = 58.0
+	surv.temperature = 61.0
+	surv.stamina = 83.0
+	dn.time_of_day = 0.72
+	dn.day_count = 4
+	wx.set_raining(true)
+
+	var state: Dictionary = _Save.build_state_dict({
+		"chunk_manager": cm,
+		"inventory": inv,
+		"skill_system": sk,
+		"survival_stats": surv,
+		"day_night": dn,
+		"weather_system": wx,
+		"player_pos": Vector3(12.5, 35.0, -4.5),
+		"player_yaw": 1.25,
+		"player_pitch": -0.3,
+		"spawn_point": Vector3(8.5, 32.0, 8.5),
+		"audio_volume": 0.65,
+		"audio_muted": true,
+	})
+	var res: Dictionary = _Save.save_world(state, path)
+	if not bool(res.ok):
+		cm.queue_free(); inv.free(); sk.free(); surv.free(); dn.free(); wx.free()
+		return "save_world failed: %s" % str(res)
+	if FileAccess.file_exists(path + ".tmp"):
+		cm.queue_free(); inv.free(); sk.free(); surv.free(); dn.free(); wx.free()
+		return "Atomic save left .tmp file behind!"
+
+	var loaded: Dictionary = _Save.load_world(path)
+	if not bool(loaded.ok):
+		cm.queue_free(); inv.free(); sk.free(); surv.free(); dn.free(); wx.free()
+		return "load_world failed: %s" % str(loaded)
+
+	var cm2 = _ChunkManager.new()
+	var inv2 = _Inventory.new()
+	var sk2 = _Skills.new()
+	var surv2 = _Survival.new()
+	var dn2 = _DayNight.new()
+	var wx2 = _Weather.new()
+	add_child(cm2)
+
+	var applied: bool = _Save.apply_state_dict(loaded.data, {
+		"chunk_manager": cm2,
+		"inventory": inv2,
+		"skill_system": sk2,
+		"survival_stats": surv2,
+		"day_night": dn2,
+		"weather_system": wx2,
+	})
+	cm2.ensure_chunk_sync(Vector2i.ZERO)
+
+	var ok_check: bool = (
+		applied
+		and cm2.world_seed == 4242
+		and cm2.render_distance == 6
+		and cm2.get_block_world(Vector3i(4, 30, 4)) == _Blocks.MEJA_TEMPA
+		and cm2.get_block_world(Vector3i(5, 30, 4)) == _Blocks.API_UNGGUN
+		and cm2.is_near_campfire(Vector3(5.5, 30.5, 4.5))
+		and inv2.count_item(_Blocks.PAPAN_KAYU) == 15
+		and int(inv2.get_equipment("pickaxe").block_id) == _Items.BELIUNG_PUSAKA
+		and int(inv2.get_equipment("pickaxe").rarity) == _Items.RARITY_PUSAKA
+		and int(inv2.get_equipment("pickaxe").passive_id) == _Items.PASSIVE_BELIUNG_BARA
+		and sk2.get_level(_Skills.SKILL_MENAMBANG) == sk.get_level(_Skills.SKILL_MENAMBANG)
+		and is_equal_approx(surv2.hp, 77.0)
+		and is_equal_approx(dn2.time_of_day, 0.72)
+		and dn2.day_count == 4
+		and wx2.is_raining()
+	)
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	cm.queue_free(); cm2.queue_free()
+	inv.free(); inv2.free(); sk.free(); sk2.free()
+	surv.free(); surv2.free(); dn.free(); dn2.free(); wx.free(); wx2.free()
+
+	if not ok_check:
+		return "Roundtrip state mismatch after load"
+	return "OK"
+
+
+func test_corrupted_json_returns_error_safely() -> String:
+	var path: String = "user://worlds/test_m4_corrupt.json"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://worlds"))
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("{bad truncated json...")
+	f.close()
+
+	var loaded: Dictionary = _Save.load_world(path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if bool(loaded.ok):
+		return "Corrupted JSON must return ok == false"
+	return "OK"
+
+
+func test_chunk_manager_reset_world_drains_workers_and_applies_deltas() -> String:
+	var cm = _ChunkManager.new()
+	add_child(cm)
+	cm.world_seed = 1337
+	cm.render_distance = 3
+	cm.initialize_spawn()
+	# Trigger async worker tasks
+	for _i in range(5):
+		cm._process(0.016)
+
+	var idx: int = _Math.local_to_index(4, 30, 4)
+	cm.reset_world(9001, {"0,0": {str(idx): _Blocks.MEJA_TEMPA}}, [[5, 30, 5]])
+	cm.ensure_chunk_sync(Vector2i.ZERO)
+	# Process extra frames to confirm no stale seed-1337 meshes/chunks bleed in
+	for _j in range(5):
+		cm._process(0.016)
+
+	var got_seed: int = cm.world_seed
+	var got_block: int = cm.get_block_world(Vector3i(4, 30, 4))
+	var has_forge: bool = cm.has_block_near(Vector3(4.5, 30.5, 4.5), _Blocks.MEJA_TEMPA, 4)
+	cm.set_render_distance(99)
+	var clamped_hi: int = cm.render_distance
+	cm.set_render_distance(1)
+	var clamped_lo: int = cm.render_distance
+	cm.queue_free()
+
+	if got_seed != 9001:
+		return "Expected seed 9001, got %d" % got_seed
+	if got_block != _Blocks.MEJA_TEMPA:
+		return "Expected saved delta MEJA_TEMPA restored, got %d" % got_block
+	if not has_forge:
+		return "Expected has_block_near to find MEJA_TEMPA"
+	if clamped_hi != 8 or clamped_lo != 3:
+		return "Expected render_distance clamped to 3..8, got hi=%d lo=%d" % [clamped_hi, clamped_lo]
+	return "OK"
