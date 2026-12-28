@@ -20,7 +20,7 @@ ATLAS_PX = GRID_COLS * SLOT_SIZE  # 144
 
 CUTOUT_TILES = {9, 14, 20, 32, 34}
 TRANSLUCENT_TILES = {6}
-ALL_TILES = list(range(38))
+ALL_TILES = list(range(40))
 OPAQUE_TILES = set(ALL_TILES) - CUTOUT_TILES - TRANSLUCENT_TILES
 
 
@@ -368,6 +368,33 @@ def make_tile(tile_id: int) -> Image.Image:
                     else:
                         base = (52, 38, 30)
                 px[x, y] = jitter(rng, base, 8)
+    elif tile_id == 38:  # meja_tempa_atas (forging anvil plate + timber frame + ember inlay)
+        for y in range(16):
+            for x in range(16):
+                if x in (0, 1, 14, 15) or y in (0, 1, 14, 15):
+                    base = (128, 86, 48) if (x + y) % 2 == 0 else (106, 68, 38)
+                elif 4 <= x <= 11 and 4 <= y <= 11:
+                    if x in (7, 8) and y in (7, 8):
+                        base = (224, 144, 52)  # warm bronze forge crest
+                    else:
+                        base = (68, 72, 78) if (x + y) % 3 != 0 else (86, 92, 98)  # anvil plate
+                else:
+                    base = (92, 62, 36)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 39:  # meja_tempa_samping (iron band + wooden legs + tool shelf)
+        for y in range(16):
+            for x in range(16):
+                if y <= 2:
+                    base = (74, 78, 84) if x % 3 != 0 else (98, 102, 110)  # iron rim
+                elif y <= 5:
+                    base = (132, 90, 52) if y != 4 else (104, 68, 38)  # timber apron
+                elif x <= 2 or x >= 13:
+                    base = (114, 76, 44)  # sturdy legs
+                elif y in (9, 10):
+                    base = (96, 64, 38)  # lower crossbeam
+                else:
+                    base = (56, 44, 34) if (x + y) % 4 != 0 else (76, 62, 48)  # recessed hearth
+                px[x, y] = jitter(rng, base, 6)
     return img
 
 

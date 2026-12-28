@@ -1,0 +1,172 @@
+class_name ItemCatalog
+extends RefCounted
+
+const _Blocks := preload("res://scripts/core/block_registry.gd")
+
+# Non-block gear IDs start at 101 so they never collide with voxel PackedByteArray IDs (0..33).
+const BELIUNG_BAMBU: int = 101
+const BELIUNG_BATU: int = 102
+const BELIUNG_TEMBAGA: int = 103
+const BELIUNG_BESI: int = 104
+const BELIUNG_PUSAKA: int = 105
+
+const KAPAK_BAMBU: int = 111
+const KAPAK_BATU: int = 112
+const KAPAK_TEMBAGA: int = 113
+const KAPAK_BESI: int = 114
+const KAPAK_PUSAKA: int = 115
+
+const CAPING: int = 121
+const TOPI_VULKANIK: int = 122
+
+const BAJU_TENUN: int = 131
+const ZIRAH_VULKANIK: int = 132
+
+const RARITY_BIASA: int = 0
+const RARITY_LANGKA: int = 1
+const RARITY_PUSAKA: int = 2
+
+const PASSIVE_NONE: int = 0
+const PASSIVE_KAPAK_RIMBA: int = 1
+const PASSIVE_BELIUNG_BARA: int = 2
+const PASSIVE_RINGAN_TANGAN: int = 3
+const PASSIVE_SENTOSA: int = 4
+
+
+static func is_gear(item_id: int) -> bool:
+	return get_equip_slot(item_id) != ""
+
+
+static func get_equip_slot(item_id: int) -> String:
+	match item_id:
+		BELIUNG_BAMBU, BELIUNG_BATU, BELIUNG_TEMBAGA, BELIUNG_BESI, BELIUNG_PUSAKA:
+			return "pickaxe"
+		KAPAK_BAMBU, KAPAK_BATU, KAPAK_TEMBAGA, KAPAK_BESI, KAPAK_PUSAKA:
+			return "axe"
+		CAPING, TOPI_VULKANIK:
+			return "head"
+		BAJU_TENUN, ZIRAH_VULKANIK:
+			return "body"
+		_:
+			return ""
+
+
+static func get_tier(item_id: int) -> int:
+	match item_id:
+		BELIUNG_BAMBU, KAPAK_BAMBU, CAPING, BAJU_TENUN:
+			return 1
+		BELIUNG_BATU, KAPAK_BATU:
+			return 2
+		BELIUNG_TEMBAGA, KAPAK_TEMBAGA, TOPI_VULKANIK:
+			return 3
+		BELIUNG_BESI, KAPAK_BESI, ZIRAH_VULKANIK:
+			return 4
+		BELIUNG_PUSAKA, KAPAK_PUSAKA:
+			return 5
+		_:
+			return 0
+
+
+static func get_base_speed_mult(item_id: int) -> float:
+	match item_id:
+		BELIUNG_BAMBU, KAPAK_BAMBU: return 1.45
+		BELIUNG_BATU, KAPAK_BATU: return 1.95
+		BELIUNG_TEMBAGA, KAPAK_TEMBAGA: return 2.55
+		BELIUNG_BESI, KAPAK_BESI: return 3.35
+		BELIUNG_PUSAKA, KAPAK_PUSAKA: return 4.30
+		_: return 1.0
+
+
+static func get_item_name(item_id: int) -> String:
+	match item_id:
+		BELIUNG_BAMBU: return "Beliung Bambu"
+		BELIUNG_BATU: return "Beliung Batu"
+		BELIUNG_TEMBAGA: return "Beliung Tembaga"
+		BELIUNG_BESI: return "Beliung Besi"
+		BELIUNG_PUSAKA: return "Beliung Pusaka"
+		KAPAK_BAMBU: return "Kapak Bambu"
+		KAPAK_BATU: return "Kapak Batu"
+		KAPAK_TEMBAGA: return "Kapak Tembaga"
+		KAPAK_BESI: return "Kapak Besi"
+		KAPAK_PUSAKA: return "Kapak Pusaka"
+		CAPING: return "Caping"
+		TOPI_VULKANIK: return "Topi Vulkanik"
+		BAJU_TENUN: return "Baju Tenun"
+		ZIRAH_VULKANIK: return "Zirah Vulkanik"
+		_: return _Blocks.get_name_id(item_id)
+
+
+static func get_rarity_name(rarity: int) -> String:
+	match rarity:
+		RARITY_LANGKA: return "Langka"
+		RARITY_PUSAKA: return "Pusaka"
+		_: return "Biasa"
+
+
+static func get_rarity_badge(rarity: int) -> String:
+	match rarity:
+		RARITY_LANGKA: return "[L]"
+		RARITY_PUSAKA: return "[P]"
+		_: return "[B]"
+
+
+static func get_rarity_color(rarity: int) -> Color:
+	match rarity:
+		RARITY_LANGKA: return Color(0.36, 0.78, 1.0, 1.0)
+		RARITY_PUSAKA: return Color(1.0, 0.78, 0.24, 1.0)
+		_: return Color(0.88, 0.88, 0.84, 1.0)
+
+
+static func get_rarity_mult(rarity: int) -> float:
+	match rarity:
+		RARITY_LANGKA: return 1.18
+		RARITY_PUSAKA: return 1.38
+		_: return 1.0
+
+
+static func get_passive_name(passive_id: int) -> String:
+	match passive_id:
+		PASSIVE_KAPAK_RIMBA: return "Kapak Rimba"
+		PASSIVE_BELIUNG_BARA: return "Beliung Bara"
+		PASSIVE_RINGAN_TANGAN: return "Ringan Tangan"
+		PASSIVE_SENTOSA: return "Sentosa"
+		_: return ""
+
+
+static func get_passive_desc(passive_id: int) -> String:
+	match passive_id:
+		PASSIVE_KAPAK_RIMBA: return "-20% stamina tebang & +18% bonus kayu"
+		PASSIVE_BELIUNG_BARA: return "Tahan panas +6 & +20% bonus bijih"
+		PASSIVE_RINGAN_TANGAN: return "+15% kecepatan gali/tebang"
+		PASSIVE_SENTOSA: return "-10% laju lapar & haus"
+		_: return "-"
+
+
+static func get_display_name(item_id: int, rarity: int = 0) -> String:
+	var base: String = get_item_name(item_id)
+	if not is_gear(item_id):
+		return base
+	return "%s (%s)" % [base, get_rarity_name(rarity)]
+
+
+static func get_armor_stats(item_id: int) -> Dictionary:
+	match item_id:
+		CAPING:
+			return {"cold_protect": 0.0, "heat_protect": 6.0, "rain_protect": 0.75, "lava_dmg_mult": 1.0}
+		TOPI_VULKANIK:
+			return {"cold_protect": 2.0, "heat_protect": 12.0, "rain_protect": 0.45, "lava_dmg_mult": 0.85}
+		BAJU_TENUN:
+			return {"cold_protect": 14.0, "heat_protect": 0.0, "rain_protect": 0.35, "lava_dmg_mult": 1.0}
+		ZIRAH_VULKANIK:
+			return {"cold_protect": 6.0, "heat_protect": 18.0, "rain_protect": 0.25, "lava_dmg_mult": 0.55}
+		_:
+			return {"cold_protect": 0.0, "heat_protect": 0.0, "rain_protect": 0.0, "lava_dmg_mult": 1.0}
+
+
+static func all_gear_ids() -> Array[int]:
+	return [
+		BELIUNG_BAMBU, BELIUNG_BATU, BELIUNG_TEMBAGA, BELIUNG_BESI, BELIUNG_PUSAKA,
+		KAPAK_BAMBU, KAPAK_BATU, KAPAK_TEMBAGA, KAPAK_BESI, KAPAK_PUSAKA,
+		CAPING, TOPI_VULKANIK,
+		BAJU_TENUN, ZIRAH_VULKANIK,
+	]
