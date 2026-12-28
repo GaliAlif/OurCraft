@@ -192,6 +192,8 @@ func load_saved_world(path: String = "") -> bool:
 			hud.show_toast_message("Gagal memuat: %s" % str(loaded.error))
 		return false
 	var applied: bool = _Save.apply_state_dict(loaded.data, _world_refs())
+	if applied and held_viewmodel != null and held_viewmodel.has_method("reset_state"):
+		held_viewmodel.reset_state()
 	if applied and hud != null:
 		hud.show_toast_message("Dunia tersimpan dimuat!")
 	return applied
@@ -224,6 +226,8 @@ func start_new_world(custom_seed: int = -1) -> void:
 			weather_system.rain_intensity = 0.0
 	if player != null:
 		player.spawn_in_world()
+	if held_viewmodel != null and held_viewmodel.has_method("reset_state"):
+		held_viewmodel.reset_state()
 	if hud != null:
 		hud.show_toast_message("Dunia baru dibuat! (Seed: %d)" % next_seed)
 

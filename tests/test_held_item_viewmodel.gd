@@ -138,3 +138,52 @@ func test_main_scene_mounts_and_wires_held_item_viewmodel() -> String:
 	if not has_target_api:
 		return "VoxelInteractor missing get_targeted_block_id() / is_mining()"
 	return "OK"
+
+
+func test_tool_points_forward_stays_inside_capsule_and_clears_consume_on_swap() -> String:
+	var inv = _Inventory.new()
+	var vm = _Viewmodel.new()
+	vm.inventory = inv
+	add_child(inv)
+	add_child(vm)
+	vm._ready()
+
+	# 1. Equip Beliung Pusaka and verify head (+1,+1,0) is strictly in front of handle (-1,-1,0) in camera space (-Z)
+	inv.add_item(_Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	inv.equip_from_slot(0)
+	vm._process(0.05)
+	var xf: Transform3D = vm.transform
+	var head_cam: Vector3 = xf * Vector3(0.21, 0.21, 0.0)
+	var handle_cam: Vector3 = xf * Vector3(-0.21, -0.21, 0.0)
+	var tip_forward_ok: bool = head_cam.z < handle_cam.z - 0.05
+
+	# 2. Check closest & farthest Z across idle and swing peak stay inside camera near (0.05) .. capsule radius (0.35)
+	vm.trigger_swing()
+	var min_z: float = 0.0
+	var max_z: float = -99.0
+	for _i in range(12):
+		vm._process(0.025)
+		var mesh_box: AABB = vm.get_world_mesh_aabb_in_camera_for_test()
+		min_z = minf(min_z, mesh_box.position.z)
+		max_z = maxf(max_z, mesh_box.end.z)
+	var bounds_ok: bool = (min_z > -0.35) and (max_z < -0.052)
+
+	# 3. Switching from food to block cancels consume animation immediately
+	inv.clear_all()
+	inv.add_item(_Blocks.NASI_PANGGANG, 2)
+	vm._process(0.05)
+	vm.trigger_consume()
+	vm._process(0.02)
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 4)
+	vm._process(0.02)
+	var consume_cleared: bool = is_equal_approx(vm.get_consume_timer_for_test(), 0.0)
+
+	vm.queue_free(); inv.free()
+	if not tip_forward_ok:
+		return "Tool head (z=%.3f) must point forward of handle (z=%.3f)" % [head_cam.z, handle_cam.z]
+	if not bounds_ok:
+		return "Viewmodel Z range [%.3f, %.3f] clips near plane (-0.05) or wall capsule (-0.35)" % [min_z, max_z]
+	if not consume_cleared:
+		return "Switching away from food must cancel consume animation"
+	return "OK"

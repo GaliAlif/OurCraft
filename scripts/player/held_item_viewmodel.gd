@@ -6,6 +6,9 @@ const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Assets := preload("res://scripts/core/item_asset_registry.gd")
 const _Builder := preload("res://scripts/core/item_mesh_builder.gd")
 
+# Perspective-preserving scale keeps all meshes inside player capsule (0.35m) and past Camera3D.near (0.05m).
+const VIEWMODEL_SCALE: float = 0.42
+
 @export var player_body: CharacterBody3D
 @export var inventory: Node
 @export var interactor: Node3D
@@ -164,12 +167,23 @@ func _material_for_item(item_id: int, mode: String) -> StandardMaterial3D:
 	return _mat_block_opaque
 
 
-func _apply_resolved_item(item_id: int, rarity: int, mode: String, animate_equip: bool) -> void:
+func _apply_resolved_item(
+	item_id: int,
+	rarity: int,
+	mode: String,
+	animate_equip: bool,
+	is_auto_mining_draw: bool = false
+) -> void:
 	_displayed_id = item_id
 	_displayed_rarity = rarity
 	_displayed_mode = mode
+	_consume_t = 0.0
 	if animate_equip:
-		_equip_t = 0.0
+		if is_auto_mining_draw:
+			_equip_t = 1.0
+		else:
+			_equip_t = 0.0
+			_swing_t = 0.0
 	if _mesh_node == null:
 		return
 	_mesh_node.mesh = _get_or_build_mesh(item_id)
@@ -177,12 +191,20 @@ func _apply_resolved_item(item_id: int, rarity: int, mode: String, animate_equip
 	_update_rarity_shimmer()
 
 
+func reset_state() -> void:
+	_swing_t = 0.0
+	_consume_t = 0.0
+	_equip_t = 1.0
+	_walk_blend = 0.0
+	_walk_phase = 0.0
+
+
 func _update_rarity_shimmer() -> void:
 	if _mat_voxel_item == null:
 		return
 	if _displayed_mode != "block" and _displayed_id != _Blocks.UDARA and _displayed_rarity >= _Items.RARITY_LANGKA:
 		_mat_voxel_item.emission_enabled = true
-		var pulse: float = 0.20 + 0.14 * (0.5 + 0.5 * sin(_idle_time * 4.2))
+		var pulse: float = 0.30 + 0.16 * (0.5 + 0.5 * sin(_idle_time * 4.2))
 		if _displayed_rarity == _Items.RARITY_PUSAKA:
 			_mat_voxel_item.emission = Color(1.0, 0.78, 0.22, 1.0)
 			_mat_voxel_item.emission_energy_multiplier = pulse * 1.25
@@ -222,7 +244,8 @@ func _base_pose_for_mode(mode: String) -> Array:
 		"block":
 			return [Vector3(0.32, -0.27, -0.48), Vector3(deg_to_rad(10.0), deg_to_rad(38.0), deg_to_rad(-4.0))]
 		"tool":
-			return [Vector3(0.34, -0.23, -0.46), Vector3(deg_to_rad(10.0), deg_to_rad(-72.0), deg_to_rad(10.0))]
+			# Handle bottom-left -> head top-right: Z=+75deg with Y=-72deg puts handle in hand and head forward (-Z).
+			return [Vector3(0.34, -0.23, -0.46), Vector3(deg_to_rad(8.0), deg_to_rad(-72.0), deg_to_rad(75.0))]
 		"sprite":
 			return [Vector3(0.32, -0.25, -0.46), Vector3(deg_to_rad(6.0), deg_to_rad(-24.0), deg_to_rad(4.0))]
 		_:
@@ -245,7 +268,8 @@ func _process(delta: float) -> void:
 	var next_r: int = int(resolved.rarity)
 	var next_m: String = str(resolved.mode)
 	if next_id != _displayed_id or next_r != _displayed_rarity or next_m != _displayed_mode:
-		_apply_resolved_item(next_id, next_r, next_m, true)
+		var auto_draw: bool = mining_now and next_m == "tool"
+		_apply_resolved_item(next_id, next_r, next_m, true, auto_draw)
 
 	_update_rarity_shimmer()
 
@@ -288,12 +312,20 @@ func _process(delta: float) -> void:
 	# Swing arc (mine / place)
 	if _swing_t > 0.0:
 		var s: float = sin(_swing_t * PI)
-		pos.x -= s * 0.12
-		pos.y -= s * 0.05
-		pos.z -= s * 0.08
-		rot.x -= s * 0.92
-		rot.y += s * 0.34
-		rot.z += s * 0.25
+		if _displayed_mode == "tool":
+			# Arc tool tip inward and downward toward the crosshair while wrist stays right.
+			pos.x -= s * 0.10
+			pos.y -= s * 0.06
+			pos.z -= s * 0.06
+			rot.z += s * 0.92
+			rot.y += s * 0.34
+		else:
+			pos.x -= s * 0.12
+			pos.y -= s * 0.05
+			pos.z -= s * 0.08
+			rot.x -= s * 0.85
+			rot.y += s * 0.28
+			rot.z += s * 0.20
 
 	# Consume (eat / drink)
 	if _consume_t > 0.0:
@@ -304,5 +336,24 @@ func _process(delta: float) -> void:
 		pos.z += c * 0.06
 		rot.x += c * 0.35
 
-	position = pos
+	position = pos * VIEWMODEL_SCALE
 	rotation = rot
+	scale = Vector3(VIEWMODEL_SCALE, VIEWMODEL_SCALE, VIEWMODEL_SCALE)
+
+
+func get_consume_timer_for_test() -> float:
+	return _consume_t
+
+
+func get_world_mesh_aabb_in_camera_for_test() -> AABB:
+	if _mesh_node == null or _mesh_node.mesh == null:
+		return AABB()
+	var local_aabb: AABB = _mesh_node.mesh.get_aabb()
+	var xf: Transform3D = transform
+	var min_v := Vector3(INF, INF, INF)
+	var max_v := Vector3(-INF, -INF, -INF)
+	for i in range(8):
+		var c: Vector3 = xf * local_aabb.get_endpoint(i)
+		min_v = min_v.min(c)
+		max_v = max_v.max(c)
+	return AABB(min_v, max_v - min_v)

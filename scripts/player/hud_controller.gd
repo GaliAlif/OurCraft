@@ -363,7 +363,7 @@ func _build_ui() -> void:
 
 	for i in range(8):
 		var panel := PanelContainer.new()
-		panel.custom_minimum_size = Vector2(96, 46)
+		panel.custom_minimum_size = Vector2(116, 46)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var sbox := HBoxContainer.new()
 		sbox.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -372,7 +372,7 @@ func _build_ui() -> void:
 		panel.add_child(sbox)
 
 		var icon := TextureRect.new()
-		icon.custom_minimum_size = Vector2(22, 22)
+		icon.custom_minimum_size = Vector2(20, 20)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -381,7 +381,7 @@ func _build_ui() -> void:
 		sbox.add_child(icon)
 
 		var lbl := Label.new()
-		lbl.custom_minimum_size = Vector2(62, 38)
+		lbl.custom_minimum_size = Vector2(82, 38)
 		lbl.clip_text = true
 		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -462,6 +462,7 @@ func _build_unified_bag_panel(root: Control) -> void:
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.expand_icon = true
+		btn.add_theme_constant_override("icon_max_width", 16)
 		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 11)
@@ -491,6 +492,7 @@ func _build_unified_bag_panel(root: Control) -> void:
 		cbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		cbtn.icon = _Assets.get_item_icon(bid)
 		cbtn.expand_icon = true
+		cbtn.add_theme_constant_override("icon_max_width", 16)
 		cbtn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		cbtn.focus_mode = Control.FOCUS_NONE
 		cbtn.text = _Blocks.get_name_id(bid)
@@ -600,6 +602,7 @@ func _build_unified_bag_panel(root: Control) -> void:
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.expand_icon = true
+		btn.add_theme_constant_override("icon_max_width", 16)
 		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		btn.add_theme_font_size_override("font_size", 12)
 		btn.pressed.connect(_on_unequip_pressed.bind(key))

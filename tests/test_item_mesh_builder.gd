@@ -66,3 +66,15 @@ func test_bare_arm_mesh_valid() -> String:
 	if cols.size() != arrays[Mesh.ARRAY_VERTEX].size():
 		return "Bare arm mesh must include vertex colors"
 	return _check_cw_winding(arm)
+
+
+func test_nasi_panggang_steam_does_not_extrude_floating_cubes() -> String:
+	var img: Image = _Assets.get_sprite_image(_Blocks.NASI_PANGGANG)
+	if img == null:
+		return "Missing NASI_PANGGANG image"
+	# Top rows y=0..4 contain only translucent steam wisps; none should pass alpha >= 0.5
+	for y in range(5):
+		for x in range(16):
+			if img.get_pixel(x, y).a >= 0.5:
+				return "Steam pixel (%d,%d) has alpha %.2f >= 0.5 and would extrude as floating cube" % [x, y, img.get_pixel(x, y).a]
+	return "OK"

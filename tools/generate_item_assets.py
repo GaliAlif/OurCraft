@@ -221,14 +221,13 @@ HANDLE_DARK = (104, 68, 36, 255)
 HANDLE_BAMBU = (132, 168, 72, 255)
 
 
-def make_tool_palette(head_hi, head_mid, head_dark, grip=HANDLE_WOOD, grip_dark=HANDLE_DARK) -> dict[str, tuple[int, int, int, int]]:
+def make_tool_palette(head_hi, head_mid, head_dark, grip=HANDLE_WOOD) -> dict[str, tuple[int, int, int, int]]:
     return {
         "O": OUTLINE,
         "H": (*head_hi, 255),
         "M": (*head_mid, 255),
         "D": (*head_dark, 255),
         "G": grip,
-        "g": grip_dark,
     }
 
 
@@ -287,7 +286,7 @@ def build_all_sprites() -> dict[str, Image.Image]:
         "D": (48, 92, 38, 255),
         "W": (242, 232, 206, 255),
         "C": (162, 102, 52, 255),
-        "S": (240, 240, 232, 170),
+        "S": (240, 240, 232, 110),
     })
 
     sprites["bambu.png"] = render_grid(BAMBU_GRID, {
