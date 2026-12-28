@@ -162,3 +162,52 @@ func test_chunk_manager_reset_world_drains_workers_and_applies_deltas() -> Strin
 	if clamped_hi != 8 or clamped_lo != 3:
 		return "Expected render_distance clamped to 3..8, got hi=%d lo=%d" % [clamped_hi, clamped_lo]
 	return "OK"
+
+
+func test_main_scene_save_load_new_world_flow() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	if packed == null:
+		return "Failed to load main.tscn"
+	var main_node: Node = packed.instantiate()
+	main_node.set("auto_load_on_ready", false)
+	add_child(main_node)
+	if not main_node.is_node_ready():
+		main_node._ready()
+
+	var tmp_path: String = "user://worlds/test_m4_main_flow.json"
+	var cm: Node = main_node.get_node("ChunkManager")
+	var inv: Node = main_node.get_node("Player/Inventory")
+	var sk: Node = main_node.get_node("Player/SkillSystem")
+	var audio: Node = main_node.get_node("AudioManager")
+	if sk == null or audio == null:
+		main_node.queue_free()
+		return "Missing SkillSystem or AudioManager in main.tscn"
+
+	cm.set_block_world(Vector3i(6, 30, 6), _Blocks.MEJA_TEMPA)
+	inv.add_item(_Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	inv.equip_from_slot(0)
+	sk.add_xp(_Skills.SKILL_MENAMBANG, 95)
+
+	var saved_ok: bool = main_node.save_current_world(tmp_path)
+	main_node.start_new_world(7777)
+	var after_new_seed: int = int(cm.world_seed)
+	var after_new_pick: int = int(inv.get_equipment("pickaxe").block_id)
+	var after_new_lv: int = int(sk.get_level(_Skills.SKILL_MENAMBANG))
+
+	var loaded_ok: bool = main_node.load_saved_world(tmp_path)
+	cm.ensure_chunk_sync(Vector2i.ZERO)
+	var restored_block: int = int(cm.get_block_world(Vector3i(6, 30, 6)))
+	var restored_pick: int = int(inv.get_equipment("pickaxe").block_id)
+	var restored_rarity: int = int(inv.get_equipment("pickaxe").rarity)
+	var restored_lv: int = int(sk.get_level(_Skills.SKILL_MENAMBANG))
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+	main_node.queue_free()
+
+	if not saved_ok or not loaded_ok:
+		return "save_current_world or load_saved_world failed"
+	if after_new_seed != 7777 or after_new_pick != _Blocks.UDARA or after_new_lv != 1:
+		return "start_new_world did not cleanly reset world/gear/skills"
+	if restored_block != _Blocks.MEJA_TEMPA or restored_pick != _Items.BELIUNG_PUSAKA or restored_rarity != _Items.RARITY_PUSAKA or restored_lv < 2:
+		return "load_saved_world did not restore delta/gear/skill state"
+	return "OK"
