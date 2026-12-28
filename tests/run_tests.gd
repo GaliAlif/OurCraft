@@ -4,6 +4,7 @@ const TEST_FILES: Array[String] = [
 	"res://tests/test_voxel_math.gd",
 	"res://tests/test_chunk_data.gd",
 	"res://tests/test_world_gen.gd",
+	"res://tests/test_biomes_and_flora.gd",
 	"res://tests/test_chunk_mesher.gd",
 	"res://tests/test_chunk_manager.gd",
 	"res://tests/test_voxel_interactor.gd",
