@@ -4,6 +4,9 @@ extends Node3D
 @onready var block_physics: Node = $BlockPhysics
 @onready var player: CharacterBody3D = $Player
 @onready var inventory: Node = $Player/Inventory
+@onready var interactor: Node3D = $Player/VoxelInteractor
+@onready var survival_stats: Node = $Player/SurvivalStats
+@onready var hud: CanvasLayer = $Hud
 
 
 func _ready() -> void:
@@ -53,6 +56,12 @@ func _ready() -> void:
 
 	if block_physics != null and inventory != null:
 		block_physics.blocks_harvested.connect(inventory.add_item)
+	if inventory != null and survival_stats != null:
+		inventory.creative_toggled.connect(survival_stats.set_creative_mode)
+	if interactor != null and hud != null and interactor.has_signal("interaction_feedback"):
+		interactor.interaction_feedback.connect(hud.show_toast_message)
+	if player != null and hud != null and player.has_signal("respawned"):
+		player.respawned.connect(hud.show_toast_message)
 
 	player.spawn_in_world()
 

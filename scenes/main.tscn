@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/world/chunk_manager.gd" id="2_cm"]
@@ -7,6 +7,9 @@
 [ext_resource type="Script" path="res://scripts/player/hud_controller.gd" id="5_hud"]
 [ext_resource type="Script" path="res://scripts/world/block_physics.gd" id="6_phys"]
 [ext_resource type="Script" path="res://scripts/player/inventory.gd" id="7_inv"]
+[ext_resource type="Script" path="res://scripts/survival/day_night_cycle.gd" id="8_daynight"]
+[ext_resource type="Script" path="res://scripts/survival/weather_system.gd" id="9_weather"]
+[ext_resource type="Script" path="res://scripts/survival/survival_stats.gd" id="10_surv"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_trop"]
 sky_top_color = Color(0.24, 0.56, 0.88, 1)
@@ -52,6 +55,11 @@ shadow_bias = 0.08
 directional_shadow_mode = 1
 directional_shadow_max_distance = 65.0
 
+[node name="DayNightCycle" type="Node" parent="." node_paths=PackedStringArray("sun_light", "world_env")]
+script = ExtResource("8_daynight")
+sun_light = NodePath("../DirectionalLight3D")
+world_env = NodePath("../WorldEnvironment")
+
 [node name="ChunkManager" type="Node3D" parent="."]
 script = ExtResource("2_cm")
 world_seed = 1337
@@ -63,9 +71,18 @@ max_uploads_per_frame = 2
 script = ExtResource("6_phys")
 chunk_manager = NodePath("../ChunkManager")
 
-[node name="Player" type="CharacterBody3D" parent="." node_paths=PackedStringArray("chunk_manager")]
+[node name="WeatherSystem" type="Node3D" parent="." node_paths=PackedStringArray("player_body", "chunk_manager", "day_night")]
+script = ExtResource("9_weather")
+player_body = NodePath("../Player")
+chunk_manager = NodePath("../ChunkManager")
+day_night = NodePath("../DayNightCycle")
+
+[node name="Player" type="CharacterBody3D" parent="." node_paths=PackedStringArray("chunk_manager", "survival_stats", "day_night", "weather_system")]
 script = ExtResource("3_player")
 chunk_manager = NodePath("../ChunkManager")
+survival_stats = NodePath("SurvivalStats")
+day_night = NodePath("../DayNightCycle")
+weather_system = NodePath("../WeatherSystem")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.875, 0)
@@ -79,17 +96,24 @@ far = 160.0
 [node name="Inventory" type="Node" parent="Player"]
 script = ExtResource("7_inv")
 
-[node name="VoxelInteractor" type="Node3D" parent="Player" node_paths=PackedStringArray("chunk_manager", "player_body", "camera", "inventory", "block_physics")]
+[node name="SurvivalStats" type="Node" parent="Player"]
+script = ExtResource("10_surv")
+
+[node name="VoxelInteractor" type="Node3D" parent="Player" node_paths=PackedStringArray("chunk_manager", "player_body", "camera", "inventory", "block_physics", "survival_stats")]
 script = ExtResource("4_inter")
 chunk_manager = NodePath("../../ChunkManager")
 player_body = NodePath("..")
 camera = NodePath("../Camera3D")
 inventory = NodePath("../Inventory")
 block_physics = NodePath("../../BlockPhysics")
+survival_stats = NodePath("../SurvivalStats")
 
-[node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("player_body", "chunk_manager", "interactor", "inventory")]
+[node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("player_body", "chunk_manager", "interactor", "inventory", "survival_stats", "day_night", "weather_system")]
 script = ExtResource("5_hud")
 player_body = NodePath("../Player")
 chunk_manager = NodePath("../ChunkManager")
 interactor = NodePath("../Player/VoxelInteractor")
 inventory = NodePath("../Player/Inventory")
+survival_stats = NodePath("../Player/SurvivalStats")
+day_night = NodePath("../DayNightCycle")
+weather_system = NodePath("../WeatherSystem")
