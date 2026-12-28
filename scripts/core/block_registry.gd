@@ -33,6 +33,8 @@ const TANAH_SUBUR: int = 27
 const PADI_LIAR: int = 28
 const KAYU_AKASIA: int = 29
 const DAUN_AKASIA: int = 30
+const API_UNGGUN: int = 31
+const NASI_PANGGANG: int = 32
 
 const GRID_COLS: int = 8
 const TILE_INNER: int = 16
@@ -74,6 +76,8 @@ static func get_name_id(block_id: int) -> String:
 		PADI_LIAR: return "Padi Liar"
 		KAYU_AKASIA: return "Kayu Akasia"
 		DAUN_AKASIA: return "Daun Akasia"
+		API_UNGGUN: return "Api Unggun"
+		NASI_PANGGANG: return "Nasi Panggang"
 		_: return "Tidak Dikenal"
 
 
@@ -86,7 +90,7 @@ static func is_liquid(block_id: int) -> bool:
 
 
 static func is_emissive(block_id: int) -> bool:
-	return block_id == LAVA
+	return block_id == LAVA or block_id == API_UNGGUN
 
 
 static func is_cutout(block_id: int) -> bool:
@@ -117,11 +121,34 @@ static func is_tree_foliage(block_id: int) -> bool:
 
 
 static func is_solid(block_id: int) -> bool:
-	return block_id != UDARA and not is_liquid(block_id) and not is_cross_plant(block_id)
+	return block_id != UDARA and block_id != NASI_PANGGANG and not is_liquid(block_id) and not is_cross_plant(block_id)
 
 
 static func is_opaque(block_id: int) -> bool:
-	return block_id != UDARA and not is_liquid(block_id) and not is_cutout(block_id)
+	return block_id != UDARA and block_id != NASI_PANGGANG and not is_liquid(block_id) and not is_cutout(block_id) and not is_emissive(block_id)
+
+
+static func is_placeable(block_id: int) -> bool:
+	return block_id != UDARA and block_id != BATU_DASAR and block_id != NASI_PANGGANG
+
+
+static func is_edible(block_id: int) -> bool:
+	return block_id == BUAH_KELAPA or block_id == PADI_LIAR or block_id == NASI_PANGGANG
+
+
+static func get_food_hunger(block_id: int) -> float:
+	match block_id:
+		BUAH_KELAPA: return 18.0
+		PADI_LIAR: return 8.0
+		NASI_PANGGANG: return 38.0
+		_: return 0.0
+
+
+static func get_food_thirst(block_id: int) -> float:
+	match block_id:
+		BUAH_KELAPA: return 25.0
+		NASI_PANGGANG: return 4.0
+		_: return 0.0
 
 
 static func is_translucent(block_id: int) -> bool:
@@ -183,6 +210,10 @@ static func get_face_tile(block_id: int, face_dir: Vector3i) -> int:
 			if face_dir == Vector3i.UP or face_dir == Vector3i.DOWN: return 35
 			return 33
 		DAUN_AKASIA: return 34
+		API_UNGGUN:
+			if face_dir == Vector3i.UP: return 36
+			if face_dir == Vector3i.DOWN: return 1
+			return 37
 		_: return 1
 
 
@@ -208,4 +239,11 @@ static func all_placeable_blocks() -> Array[int]:
 		BATU_VULKANIK, ABU_VULKANIK, OBSIDIAN, LAVA, AIR,
 		BATU_BARA, BIJIH_TEMBAGA, BIJIH_BESI, BATU_PUSAKA,
 		RUMPUT_KERING, TANAH_SUBUR, PADI_LIAR, KAYU_AKASIA, DAUN_AKASIA,
+		API_UNGGUN,
 	]
+
+
+static func all_creative_items() -> Array[int]:
+	var items: Array[int] = all_placeable_blocks()
+	items.append(NASI_PANGGANG)
+	return items

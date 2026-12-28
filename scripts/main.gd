@@ -39,9 +39,10 @@ func _ready() -> void:
 	em_mat.albedo_texture = atlas
 	em_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	em_mat.emission_enabled = true
-	em_mat.emission = Color(1.0, 0.36, 0.08, 1.0)
+	em_mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	em_mat.emission = Color(1.0, 0.72, 0.42, 1.0)
 	em_mat.emission_texture = atlas
-	em_mat.emission_energy_multiplier = 1.6
+	em_mat.emission_energy_multiplier = 1.65
 	em_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	em_mat.roughness = 0.6
 

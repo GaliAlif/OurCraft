@@ -125,3 +125,41 @@ func test_m2_block_categories() -> String:
 		if tile < 0 or tile >= 64:
 			return "tile out of atlas range for block %d: %d" % [bid, tile]
 	return "OK"
+
+
+func test_m3_campfire_and_food_metadata() -> String:
+	var ChunkDataScript := preload("res://scripts/world/chunk_data.gd")
+	var ChunkMesherScript := preload("res://scripts/world/chunk_mesher.gd")
+
+	if BlockRegistryScript.API_UNGGUN != 31 or BlockRegistryScript.NASI_PANGGANG != 32:
+		return "expected API_UNGGUN=31 and NASI_PANGGANG=32"
+	if not BlockRegistryScript.is_solid(BlockRegistryScript.API_UNGGUN) or not BlockRegistryScript.is_emissive(BlockRegistryScript.API_UNGGUN):
+		return "API_UNGGUN must be solid and emissive"
+	if BlockRegistryScript.is_liquid(BlockRegistryScript.API_UNGGUN) or not BlockRegistryScript.is_breakable(BlockRegistryScript.API_UNGGUN):
+		return "API_UNGGUN must be breakable non-liquid"
+	if not BlockRegistryScript.is_placeable(BlockRegistryScript.API_UNGGUN):
+		return "API_UNGGUN must be placeable"
+
+	if BlockRegistryScript.is_placeable(BlockRegistryScript.NASI_PANGGANG):
+		return "NASI_PANGGANG must NOT be placeable in world"
+	if not BlockRegistryScript.is_edible(BlockRegistryScript.NASI_PANGGANG):
+		return "NASI_PANGGANG must be edible"
+	if not is_equal_approx(BlockRegistryScript.get_food_hunger(BlockRegistryScript.NASI_PANGGANG), 38.0):
+		return "expected NASI_PANGGANG hunger 38.0"
+	if not BlockRegistryScript.is_edible(BlockRegistryScript.BUAH_KELAPA) or not BlockRegistryScript.is_placeable(BlockRegistryScript.BUAH_KELAPA):
+		return "BUAH_KELAPA must be both edible and placeable"
+	if not is_equal_approx(BlockRegistryScript.get_food_thirst(BlockRegistryScript.BUAH_KELAPA), 25.0):
+		return "expected BUAH_KELAPA thirst 25.0"
+
+	# Verify API_UNGGUN emits full-height (1.0, not lowered) emissive cube with solid collision
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.API_UNGGUN)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if mesh.emissive.verts.size() != 24 or mesh.collision_faces.size() != 36:
+		return "API_UNGGUN expected 24 emissive verts + 36 collision verts, got %d / %d" % [mesh.emissive.verts.size(), mesh.collision_faces.size()]
+	var max_y: float = -1.0
+	for v in mesh.emissive.verts:
+		max_y = maxf(max_y, v.y)
+	if not is_equal_approx(max_y, 11.0):
+		return "API_UNGGUN must be full height 11.0, got %.3f" % max_y
+	return "OK"

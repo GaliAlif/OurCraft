@@ -20,7 +20,7 @@ ATLAS_PX = GRID_COLS * SLOT_SIZE  # 144
 
 CUTOUT_TILES = {9, 14, 20, 32, 34}
 TRANSLUCENT_TILES = {6}
-ALL_TILES = list(range(36))
+ALL_TILES = list(range(38))
 OPAQUE_TILES = set(ALL_TILES) - CUTOUT_TILES - TRANSLUCENT_TILES
 
 
@@ -337,6 +337,37 @@ def make_tile(tile_id: int) -> Image.Image:
                 d = ((x - 7.5) ** 2 + (y - 7.5) ** 2) ** 0.5
                 base = (104, 92, 82) if d > 6.5 else ((184, 116, 76) if int(d) % 2 == 0 else (158, 96, 62))
                 px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 36:  # api_unggun_atas (glowing embers + crossed logs)
+        for y in range(16):
+            for x in range(16):
+                d = ((x - 7.5) ** 2 + (y - 7.5) ** 2) ** 0.5
+                if d > 6.4:
+                    base = (112, 108, 104)  # stone ring
+                elif abs(x - y) <= 1 or abs(x + y - 15) <= 1:
+                    base = (76, 46, 26) if d > 2.5 else (255, 198, 62)  # charred logs + hot core
+                elif d < 3.6:
+                    base = (255, 226, 98)
+                else:
+                    base = (242, 108, 24) if (x + y) % 2 == 0 else (186, 48, 16)
+                px[x, y] = jitter(rng, base, 8)
+    elif tile_id == 37:  # api_unggun_samping (stone hearth + logs + ember glow)
+        for y in range(16):
+            for x in range(16):
+                if y >= 11:
+                    base = (116, 112, 108) if (x + y) % 3 != 0 else (92, 88, 86)  # stone base
+                elif y >= 6:
+                    if y in (7, 8) and 4 <= x <= 11 and (x + y) % 2 == 0:
+                        base = (248, 128, 28)  # ember slits between logs
+                    else:
+                        base = (96, 62, 36) if y % 2 == 0 else (72, 46, 26)  # firewood logs
+                else:
+                    # Flame crown along top edge
+                    dist_c = abs(x - 7.5)
+                    if dist_c < 4.5 - y * 0.35:
+                        base = (255, 224, 88) if y >= 3 else (246, 124, 24)
+                    else:
+                        base = (52, 38, 30)
+                px[x, y] = jitter(rng, base, 8)
     return img
 
 
