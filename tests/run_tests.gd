@@ -8,6 +8,7 @@ const TEST_FILES: Array[String] = [
 	"res://tests/test_chunk_mesher.gd",
 	"res://tests/test_chunk_manager.gd",
 	"res://tests/test_block_physics.gd",
+	"res://tests/test_inventory.gd",
 	"res://tests/test_voxel_interactor.gd",
 	"res://tests/test_player_controller.gd",
 ]

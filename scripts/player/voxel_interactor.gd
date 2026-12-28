@@ -13,8 +13,10 @@ const PLAYER_HEIGHT: float = 1.75
 @export var chunk_manager: Node3D
 @export var player_body: CharacterBody3D
 @export var camera: Camera3D
+@export var inventory: Node
+@export var block_physics: Node
 
-var _hotbar: Array[int] = []
+var _fallback_hotbar: Array[int] = []
 var _selected_slot: int = 0
 var _current_hit: Dictionary = {"hit": false}
 var _highlight_mesh: MeshInstance3D
@@ -33,8 +35,14 @@ static func overlaps_player(block_pos: Vector3i, player_feet_pos: Vector3) -> bo
 
 
 func _ready() -> void:
-	_hotbar = _Blocks.hotbar_blocks()
+	_fallback_hotbar = _Blocks.hotbar_blocks()
 	_create_highlight_box()
+	if inventory != null and inventory.has_signal("inventory_changed"):
+		inventory.inventory_changed.connect(_on_inventory_changed)
+	slot_changed.emit(_selected_slot, get_selected_block())
+
+
+func _on_inventory_changed() -> void:
 	slot_changed.emit(_selected_slot, get_selected_block())
 
 
@@ -75,9 +83,12 @@ func _create_highlight_box() -> void:
 
 
 func get_selected_block() -> int:
-	if _hotbar.is_empty():
+	if inventory != null and inventory.has_method("get_slot"):
+		var slot: Dictionary = inventory.get_slot(_selected_slot)
+		return int(slot.get("block_id", _Blocks.UDARA))
+	if _fallback_hotbar.is_empty():
 		return _Blocks.BATU
-	return _hotbar[_selected_slot]
+	return _fallback_hotbar[_selected_slot]
 
 
 func get_selected_slot() -> int:
@@ -85,9 +96,7 @@ func get_selected_slot() -> int:
 
 
 func _select_slot(idx: int) -> void:
-	if _hotbar.is_empty():
-		return
-	_selected_slot = posmod(idx, _hotbar.size())
+	_selected_slot = posmod(idx, 8)
 	slot_changed.emit(_selected_slot, get_selected_block())
 
 
@@ -136,7 +145,12 @@ func _try_break() -> void:
 	var bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
 	if not _Blocks.is_breakable(bid):
 		return
-	chunk_manager.set_block_world(_current_hit.block, _Blocks.UDARA)
+	var pos: Vector3i = _current_hit.block
+	if chunk_manager.set_block_world(pos, _Blocks.UDARA):
+		if inventory != null and inventory.has_method("add_item"):
+			inventory.add_item(bid, 1)
+		if block_physics != null and block_physics.has_method("on_block_broken"):
+			block_physics.on_block_broken(pos, bid)
 
 
 func _try_place() -> void:
@@ -149,10 +163,16 @@ func _try_place() -> void:
 	if place_pos.y <= 0 or place_pos.y >= _Math.CHUNK_H:
 		return
 	var existing: int = int(chunk_manager.get_block_world(place_pos))
-	if existing != _Blocks.UDARA and existing != _Blocks.AIR:
+	if existing != _Blocks.UDARA and not _Blocks.is_liquid(existing):
 		return
 	var bid: int = get_selected_block()
+	if bid == _Blocks.UDARA:
+		return
 	if _Blocks.is_solid(bid) and player_body != null:
 		if overlaps_player(place_pos, player_body.global_position):
 			return
-	chunk_manager.set_block_world(place_pos, bid)
+	if chunk_manager.set_block_world(place_pos, bid):
+		if inventory != null and inventory.has_method("consume_slot"):
+			inventory.consume_slot(_selected_slot, 1)
+		if block_physics != null and block_physics.has_method("on_block_placed"):
+			block_physics.on_block_placed(place_pos, bid)
