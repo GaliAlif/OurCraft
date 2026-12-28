@@ -12,6 +12,27 @@ const AIR: int = 6
 const KAYU_TROPIS: int = 7
 const DAUN_TROPIS: int = 8
 const PAPAN_KAYU: int = 9
+const KERIKIL: int = 10
+const KAYU_KELAPA: int = 11
+const DAUN_KELAPA: int = 12
+const BUAH_KELAPA: int = 13
+const RUMPUT_RAWA: int = 14
+const LUMPUR: int = 15
+const TANAH_LIAT: int = 16
+const BAMBU: int = 17
+const BATU_VULKANIK: int = 18
+const ABU_VULKANIK: int = 19
+const OBSIDIAN: int = 20
+const LAVA: int = 21
+const BATU_BARA: int = 22
+const BIJIH_TEMBAGA: int = 23
+const BIJIH_BESI: int = 24
+const BATU_PUSAKA: int = 25
+const RUMPUT_KERING: int = 26
+const TANAH_SUBUR: int = 27
+const PADI_LIAR: int = 28
+const KAYU_AKASIA: int = 29
+const DAUN_AKASIA: int = 30
 
 const GRID_COLS: int = 8
 const TILE_INNER: int = 16
@@ -19,68 +40,150 @@ const TILE_PAD: int = 1
 const SLOT_SIZE: int = 18
 const ATLAS_PX: int = 144
 
-const NAMES_ID: Dictionary = {
-	UDARA: "Udara",
-	BATU_DASAR: "Batu Dasar",
-	BATU: "Batu",
-	TANAH: "Tanah",
-	RUMPUT: "Rumput",
-	PASIR: "Pasir",
-	AIR: "Air",
-	KAYU_TROPIS: "Kayu Tropis",
-	DAUN_TROPIS: "Daun Tropis",
-	PAPAN_KAYU: "Papan Kayu",
-}
-
 
 static func get_name_id(block_id: int) -> String:
-	return NAMES_ID.get(block_id, "Tidak Dikenal")
+	match block_id:
+		UDARA: return "Udara"
+		BATU_DASAR: return "Batu Dasar"
+		BATU: return "Batu"
+		TANAH: return "Tanah"
+		RUMPUT: return "Rumput"
+		PASIR: return "Pasir"
+		AIR: return "Air"
+		KAYU_TROPIS: return "Kayu Tropis"
+		DAUN_TROPIS: return "Daun Tropis"
+		PAPAN_KAYU: return "Papan Kayu"
+		KERIKIL: return "Kerikil"
+		KAYU_KELAPA: return "Kayu Kelapa"
+		DAUN_KELAPA: return "Daun Kelapa"
+		BUAH_KELAPA: return "Buah Kelapa"
+		RUMPUT_RAWA: return "Rumput Rawa"
+		LUMPUR: return "Lumpur"
+		TANAH_LIAT: return "Tanah Liat"
+		BAMBU: return "Bambu"
+		BATU_VULKANIK: return "Batu Vulkanik"
+		ABU_VULKANIK: return "Abu Vulkanik"
+		OBSIDIAN: return "Obsidian"
+		LAVA: return "Lava"
+		BATU_BARA: return "Batu Bara"
+		BIJIH_TEMBAGA: return "Bijih Tembaga"
+		BIJIH_BESI: return "Bijih Besi"
+		BATU_PUSAKA: return "Batu Pusaka"
+		RUMPUT_KERING: return "Rumput Kering"
+		TANAH_SUBUR: return "Tanah Subur"
+		PADI_LIAR: return "Padi Liar"
+		KAYU_AKASIA: return "Kayu Akasia"
+		DAUN_AKASIA: return "Daun Akasia"
+		_: return "Tidak Dikenal"
+
+
+static func is_cross_plant(block_id: int) -> bool:
+	return block_id == BAMBU or block_id == PADI_LIAR
+
+
+static func is_liquid(block_id: int) -> bool:
+	return block_id == AIR or block_id == LAVA
+
+
+static func is_emissive(block_id: int) -> bool:
+	return block_id == LAVA
+
+
+static func is_cutout(block_id: int) -> bool:
+	return (
+		block_id == DAUN_TROPIS
+		or block_id == DAUN_KELAPA
+		or block_id == DAUN_AKASIA
+		or block_id == BAMBU
+		or block_id == PADI_LIAR
+	)
+
+
+static func is_falling_block(block_id: int) -> bool:
+	return block_id == PASIR or block_id == KERIKIL or block_id == ABU_VULKANIK
+
+
+static func is_natural_log(block_id: int) -> bool:
+	return block_id == KAYU_TROPIS or block_id == KAYU_KELAPA or block_id == KAYU_AKASIA
+
+
+static func is_tree_foliage(block_id: int) -> bool:
+	return (
+		block_id == DAUN_TROPIS
+		or block_id == DAUN_KELAPA
+		or block_id == DAUN_AKASIA
+		or block_id == BUAH_KELAPA
+	)
 
 
 static func is_solid(block_id: int) -> bool:
-	return block_id != UDARA and block_id != AIR
+	return block_id != UDARA and not is_liquid(block_id) and not is_cross_plant(block_id)
 
 
 static func is_opaque(block_id: int) -> bool:
-	return block_id != UDARA and block_id != AIR and block_id != DAUN_TROPIS
+	return block_id != UDARA and not is_liquid(block_id) and not is_cutout(block_id)
 
 
 static func is_translucent(block_id: int) -> bool:
-	return block_id == AIR or block_id == DAUN_TROPIS
+	return block_id == AIR or is_cutout(block_id)
+
+
+static func is_targetable(block_id: int) -> bool:
+	return is_solid(block_id) or is_cross_plant(block_id)
 
 
 static func is_breakable(block_id: int) -> bool:
-	return block_id != UDARA and block_id != BATU_DASAR and block_id != AIR
+	return block_id != UDARA and block_id != BATU_DASAR and not is_liquid(block_id)
 
 
 static func get_face_tile(block_id: int, face_dir: Vector3i) -> int:
 	match block_id:
-		BATU_DASAR:
-			return 0
-		BATU:
-			return 1
-		TANAH:
-			return 2
+		BATU_DASAR: return 0
+		BATU: return 1
+		TANAH: return 2
 		RUMPUT:
-			if face_dir == Vector3i.UP:
-				return 3
-			if face_dir == Vector3i.DOWN:
-				return 2
+			if face_dir == Vector3i.UP: return 3
+			if face_dir == Vector3i.DOWN: return 2
 			return 4
-		PASIR:
-			return 5
-		AIR:
-			return 6
+		PASIR: return 5
+		AIR: return 6
 		KAYU_TROPIS:
-			if face_dir == Vector3i.UP or face_dir == Vector3i.DOWN:
-				return 8
+			if face_dir == Vector3i.UP or face_dir == Vector3i.DOWN: return 8
 			return 7
-		DAUN_TROPIS:
-			return 9
-		PAPAN_KAYU:
-			return 10
-		_:
-			return 1
+		DAUN_TROPIS: return 9
+		PAPAN_KAYU: return 10
+		KERIKIL: return 11
+		KAYU_KELAPA:
+			if face_dir == Vector3i.UP or face_dir == Vector3i.DOWN: return 13
+			return 12
+		DAUN_KELAPA: return 14
+		BUAH_KELAPA: return 15
+		RUMPUT_RAWA:
+			if face_dir == Vector3i.UP: return 16
+			if face_dir == Vector3i.DOWN: return 18
+			return 17
+		LUMPUR: return 18
+		TANAH_LIAT: return 19
+		BAMBU: return 20
+		BATU_VULKANIK: return 21
+		ABU_VULKANIK: return 22
+		OBSIDIAN: return 23
+		LAVA: return 24
+		BATU_BARA: return 25
+		BIJIH_TEMBAGA: return 26
+		BIJIH_BESI: return 27
+		BATU_PUSAKA: return 28
+		RUMPUT_KERING:
+			if face_dir == Vector3i.UP: return 29
+			if face_dir == Vector3i.DOWN: return 2
+			return 30
+		TANAH_SUBUR: return 31
+		PADI_LIAR: return 32
+		KAYU_AKASIA:
+			if face_dir == Vector3i.UP or face_dir == Vector3i.DOWN: return 35
+			return 33
+		DAUN_AKASIA: return 34
+		_: return 1
 
 
 static func tile_uv_rect(tile_idx: int) -> Rect2:
@@ -94,3 +197,15 @@ static func tile_uv_rect(tile_idx: int) -> Rect2:
 
 static func hotbar_blocks() -> Array[int]:
 	return [BATU, TANAH, RUMPUT, PASIR, KAYU_TROPIS, DAUN_TROPIS, PAPAN_KAYU, AIR]
+
+
+static func all_placeable_blocks() -> Array[int]:
+	return [
+		BATU, TANAH, RUMPUT, PASIR, KERIKIL,
+		KAYU_TROPIS, DAUN_TROPIS, PAPAN_KAYU,
+		KAYU_KELAPA, DAUN_KELAPA, BUAH_KELAPA,
+		RUMPUT_RAWA, LUMPUR, TANAH_LIAT, BAMBU,
+		BATU_VULKANIK, ABU_VULKANIK, OBSIDIAN, LAVA, AIR,
+		BATU_BARA, BIJIH_TEMBAGA, BIJIH_BESI, BATU_PUSAKA,
+		RUMPUT_KERING, TANAH_SUBUR, PADI_LIAR, KAYU_AKASIA, DAUN_AKASIA,
+	]

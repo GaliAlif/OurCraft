@@ -87,3 +87,41 @@ func test_tile_uv_rect_inside_padded_slot() -> String:
 	if absf(r.size.x - exp_size) > eps or absf(r.size.y - exp_size) > eps:
 		return "expected size %f, got %s" % [exp_size, r.size]
 	return "OK"
+
+
+func test_m2_block_categories() -> String:
+	var falling := [BlockRegistryScript.PASIR, BlockRegistryScript.KERIKIL, BlockRegistryScript.ABU_VULKANIK]
+	for b in falling:
+		if not BlockRegistryScript.is_falling_block(b):
+			return "expected block %d to be falling" % b
+	if BlockRegistryScript.is_falling_block(BlockRegistryScript.BATU):
+		return "BATU must not be falling"
+
+	for log_b in [BlockRegistryScript.KAYU_TROPIS, BlockRegistryScript.KAYU_KELAPA, BlockRegistryScript.KAYU_AKASIA]:
+		if not BlockRegistryScript.is_natural_log(log_b):
+			return "expected block %d to be natural log" % log_b
+	if BlockRegistryScript.is_natural_log(BlockRegistryScript.PAPAN_KAYU):
+		return "PAPAN_KAYU must not be natural log"
+
+	for plant_b in [BlockRegistryScript.BAMBU, BlockRegistryScript.PADI_LIAR]:
+		if not BlockRegistryScript.is_cross_plant(plant_b):
+			return "expected block %d to be cross plant" % plant_b
+		if BlockRegistryScript.is_solid(plant_b):
+			return "cross plant %d must not block movement" % plant_b
+		if not BlockRegistryScript.is_targetable(plant_b):
+			return "cross plant %d must be targetable by raycast" % plant_b
+
+	if not BlockRegistryScript.is_emissive(BlockRegistryScript.LAVA):
+		return "LAVA must be emissive"
+	if BlockRegistryScript.is_breakable(BlockRegistryScript.LAVA):
+		return "LAVA must not be breakable"
+	if not BlockRegistryScript.is_liquid(BlockRegistryScript.LAVA):
+		return "LAVA must be liquid"
+
+	for bid in range(31):
+		if BlockRegistryScript.get_name_id(bid) == "Tidak Dikenal":
+			return "missing Indonesian name for block %d" % bid
+		var tile: int = BlockRegistryScript.get_face_tile(bid, Vector3i.UP)
+		if tile < 0 or tile >= 64:
+			return "tile out of atlas range for block %d: %d" % [bid, tile]
+	return "OK"
