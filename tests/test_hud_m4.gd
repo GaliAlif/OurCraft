@@ -286,3 +286,65 @@ func test_tooltip_clamps_inside_viewport_and_hides_on_close_or_tab_switch() -> S
 	if after_close != "":
 		return "Tooltip must hide when closing bag, got: %s" % after_close
 	return "OK"
+
+
+func test_review_fixes_tooltip_stale_fade_dedup_active_gold_and_unlocked_prompt() -> String:
+	var inv = _Inventory.new()
+	var inter = preload("res://scripts/player/voxel_interactor.gd").new()
+	var hud = _Hud.new()
+	inter.inventory = inv
+	hud.inventory = inv
+	hud.interactor = inter
+	add_child(inv); add_child(inter); add_child(hud)
+	hud._ready()
+
+	# 1. Tooltip must clear when hovered slot is mutated via equip/swap/unequip or F4 creative toggle
+	inv.add_item(_Items.BELIUNG_BESI, 1, _Items.RARITY_LANGKA, _Items.PASSIVE_NONE)
+	hud._set_bag_open(true)
+	hud.set_bag_tab(0)
+	hud.show_item_tooltip_for_test(_Items.BELIUNG_BESI, _Items.RARITY_LANGKA, 0, 1, Vector2(200, 200))
+	hud._on_bag_slot_pressed(0)
+	var tip_after_equip: String = hud.get_tooltip_text_for_test()
+
+	hud.set_bag_tab(2)
+	hud.show_item_tooltip_for_test(_Items.BELIUNG_BESI, _Items.RARITY_LANGKA, 0, 1, Vector2(200, 200))
+	hud._on_unequip_pressed("pickaxe")
+	var tip_after_unequip: String = hud.get_tooltip_text_for_test()
+
+	# 2. Active tab & craft filter buttons must show gold highlight (not muted grey disabled text)
+	hud.set_bag_tab(1)
+	hud.set_craft_filter("hand")
+	var tab1_col: Color = hud._tab_buttons[1].get_theme_color("font_disabled_color")
+	var hand_btn: Button = hud._craft_filter_buttons.get("hand", null)
+	var filt_col: Color = hand_btn.get_theme_color("font_disabled_color") if hand_btn != null else Color.BLACK
+	var active_gold_ok: bool = tab1_col.r > 0.90 and tab1_col.g > 0.85 and filt_col.r > 0.90 and filt_col.g > 0.85
+
+	# 3. Unrelated inventory mutation (adding to slot 10 / decrementing active stack) must NOT re-flash faded title
+	hud._set_bag_open(false)
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 10)
+	hud._process(3.0) # fully faded
+	var alpha_before_unrelated: float = hud.get_active_label_alpha_for_test()
+	inv.set_slot_creative(10, _Blocks.PASIR) # unrelated slot 10 emits inventory_changed -> interactor slot_changed
+	inv.consume_slot(0, 1) # stack 10 -> 9 on same block must not re-flash
+	var alpha_after_unrelated: float = hud.get_active_label_alpha_for_test()
+
+	# 4. Contextual [F] prompt must stay hidden when mouse is unlocked (MOUSE_MODE_VISIBLE)
+	inter._current_hit = {"hit": true, "block_id": _Blocks.MEJA_TEMPA}
+	hud._test_mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud._process(0.05)
+	var prompt_unlocked: String = hud.get_interact_prompt_text_for_test()
+	hud._test_mouse_mode = Input.MOUSE_MODE_CAPTURED
+	hud._process(0.05)
+	var prompt_captured: String = hud.get_interact_prompt_text_for_test()
+
+	hud.queue_free(); inter.queue_free(); inv.free()
+	if tip_after_equip != "" or tip_after_unequip != "":
+		return "Tooltip stayed stale after equip/unequip (equip='%s', unequip='%s')" % [tip_after_equip, tip_after_unequip]
+	if not active_gold_ok:
+		return "Active tab/filter button should have bright gold text, got tab=%s filter=%s" % [str(tab1_col), str(filt_col)]
+	if alpha_before_unrelated > 0.05 or alpha_after_unrelated > 0.05:
+		return "Unrelated inventory edit re-flashed faded item title (before=%.2f, after=%.2f)" % [alpha_before_unrelated, alpha_after_unrelated]
+	if prompt_unlocked != "" or prompt_captured != "[F] Buka Meja Tempa":
+		return "Interact prompt mouse-mode gating wrong (unlocked='%s', captured='%s')" % [prompt_unlocked, prompt_captured]
+	return "OK"

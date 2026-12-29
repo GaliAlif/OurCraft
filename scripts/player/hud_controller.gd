@@ -105,6 +105,7 @@ var _forced_forge_mode: bool = false
 var _selected_hotbar: int = 0
 var _swap_source: int = -1
 var _toasts: Array[Dictionary] = []
+var _test_mouse_mode: int = -1
 
 
 static func compute_temp_bar_color(temp: float) -> Color:
@@ -215,6 +216,27 @@ func _apply_button_theme(btn: Button, accent: bool = false) -> void:
 	btn.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.82, 1.0))
 	btn.add_theme_color_override("font_disabled_color", _UiTheme.COLOR_TEXT_MUTED)
+
+
+func _apply_active_toggle_style(btn: Button, is_active: bool) -> void:
+	btn.disabled = is_active
+	if is_active:
+		btn.add_theme_stylebox_override("disabled", _UiTheme.make_flat_style(Color(0.36, 0.27, 0.12, 0.98), _UiTheme.COLOR_EMAS, 2, 4))
+		btn.add_theme_color_override("font_disabled_color", Color(1.0, 0.95, 0.72, 1.0))
+	else:
+		_apply_button_theme(btn, false)
+
+
+static func should_show_interact_prompt(bag_open: bool, pause_open: bool, mouse_mode: int, prompt_txt: String) -> bool:
+	return (not bag_open) and (not pause_open) and mouse_mode == Input.MOUSE_MODE_CAPTURED and not prompt_txt.is_empty()
+
+
+func _get_effective_mouse_mode() -> int:
+	if _test_mouse_mode >= 0:
+		return _test_mouse_mode
+	if DisplayServer.get_name() == "headless":
+		return Input.MOUSE_MODE_CAPTURED
+	return Input.get_mouse_mode()
 
 
 func _build_ui() -> void:
@@ -1001,7 +1023,7 @@ func set_bag_tab(tab_idx: int) -> void:
 	for i in range(_tab_contents.size()):
 		_tab_contents[i].visible = (i == _active_tab)
 	for i in range(_tab_buttons.size()):
-		_tab_buttons[i].disabled = (i == _active_tab)
+		_apply_active_toggle_style(_tab_buttons[i], i == _active_tab)
 	_refresh_all_panels()
 
 
@@ -1010,8 +1032,7 @@ func set_craft_filter(mode: String) -> void:
 		mode = "all"
 	_craft_filter = mode
 	for fkey in _craft_filter_buttons.keys():
-		var fb: Button = _craft_filter_buttons[fkey]
-		fb.disabled = (fkey == _craft_filter)
+		_apply_active_toggle_style(_craft_filter_buttons[fkey], fkey == _craft_filter)
 	_refresh_craft_list()
 
 
@@ -1206,6 +1227,7 @@ func _on_craft_recipe_pressed(recipe_id: String) -> void:
 func _on_bag_slot_pressed(slot_idx: int) -> void:
 	if inventory == null:
 		return
+	_hide_tooltip()
 	if _swap_source < 0:
 		var s: Dictionary = inventory.get_slot(slot_idx)
 		if _Items.is_gear(int(s.block_id)):
@@ -1225,6 +1247,7 @@ func _on_bag_slot_pressed(slot_idx: int) -> void:
 func _on_unequip_pressed(equip_key: String) -> void:
 	if inventory == null:
 		return
+	_hide_tooltip()
 	var eq: Dictionary = inventory.get_equipment(equip_key)
 	if int(eq.block_id) == _Blocks.UDARA:
 		return
@@ -1242,7 +1265,6 @@ func _on_creative_pick(block_id: int) -> void:
 
 func _on_slot_changed(slot_index: int, _block_id: int) -> void:
 	_selected_hotbar = slot_index
-	_trigger_active_label_fade()
 	_refresh_slots()
 
 
@@ -1253,6 +1275,7 @@ func _trigger_active_label_fade() -> void:
 
 
 func _on_creative_toggled(enabled: bool) -> void:
+	_hide_tooltip()
 	if _creative_badge != null:
 		_creative_badge.visible = enabled
 	if _creative_section != null:
@@ -1336,6 +1359,7 @@ func _push_toast_entry(key: String, block_id: int, count: int, text: String) -> 
 
 
 func _refresh_all_panels() -> void:
+	_hide_tooltip()
 	_refresh_slots()
 	if _bag_open and _active_tab == 1:
 		_refresh_craft_list()
@@ -1478,8 +1502,7 @@ func _refresh_craft_list() -> void:
 			_catalyst_check.set_pressed_no_signal(false)
 
 	for fkey in _craft_filter_buttons.keys():
-		var fb: Button = _craft_filter_buttons[fkey]
-		fb.disabled = (fkey == _craft_filter)
+		_apply_active_toggle_style(_craft_filter_buttons[fkey], fkey == _craft_filter)
 
 	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
 	for entry in _recipe_rows:
@@ -1646,10 +1669,11 @@ func _process(delta: float) -> void:
 
 	if _interact_prompt_panel != null and _interact_prompt_label != null:
 		var prompt_txt: String = ""
-		if (not _bag_open) and (not _pause_open) and interactor != null and interactor.has_method("get_interact_prompt"):
+		if interactor != null and interactor.has_method("get_interact_prompt"):
 			prompt_txt = str(interactor.get_interact_prompt())
-		_interact_prompt_label.text = prompt_txt
-		_interact_prompt_panel.visible = not prompt_txt.is_empty()
+		var show_prompt: bool = should_show_interact_prompt(_bag_open, _pause_open, _get_effective_mouse_mode(), prompt_txt)
+		_interact_prompt_label.text = prompt_txt if show_prompt else ""
+		_interact_prompt_panel.visible = show_prompt
 
 	if _active_block_label != null:
 		if _active_label_timer > 0.0:
