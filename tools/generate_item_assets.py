@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 35 crisp 16x16 RGBA pixel-art item assets for OurCraft v1.1.
+"""Generate 45 crisp 16x16 RGBA pixel-art item assets for OurCraft v1.3.
 
 Uses Pillow only. Output directory: assets/textures/items/*.png
 """
@@ -386,6 +386,139 @@ TABUNG_AIR_ISI_GRID = [
     "................",
 ]
 
+SPEAR_GRID = [
+    ".............OO.",
+    "............OHHO",
+    "...........OHMHO",
+    "..........OHMDMO",
+    ".........OHMDOO.",
+    ".........OMFDO..",
+    "........OFGFO...",
+    ".......OGGDO....",
+    "......OGGDO.....",
+    ".....OGGDO......",
+    "....OGGDO.......",
+    "...OGGDO........",
+    "..OGGDO.........",
+    ".OGGDO..........",
+    ".OGDO...........",
+    "..OO............",
+]
+
+KERIS_GRID = [
+    ".............OO.",
+    "............OHHO",
+    "...........OHMHO",
+    "..........OHMDMO",
+    "..........OMMDO.",
+    ".........OHMDO..",
+    "........OHMDMO..",
+    "........OMMDO...",
+    ".......OHMDO....",
+    "......OHMDMO....",
+    ".....OOOMDOO....",
+    "....OGGGGGGO....",
+    "....OOGWGOO.....",
+    "...OOWWDO.......",
+    "..OOWWDO........",
+    "..OOOOO.........",
+]
+
+PERISAI_GRID = [
+    "................",
+    "....OOOOOOOO....",
+    "..OOHHHHHHHHOO..",
+    ".OHMMRRRRRRMMHO.",
+    ".OMMDLLLLLLDMMO.",
+    ".OMDLMMGGMMLDMO.",
+    ".OMDLMGGGGMLDMO.",
+    ".OMDLMMGGMMLDMO.",
+    ".OMMDLLLLLLDMMO.",
+    "..OMMDDDDDDMMO..",
+    "..OMMRRRRRRMMO..",
+    "...OMMDDDDMMO...",
+    "....OMMDDMMO....",
+    ".....OOMMOO.....",
+    ".......OO.......",
+    "................",
+]
+
+MEAT_GRID = [
+    "................",
+    "................",
+    "........OOOO....",
+    "......OOHHHHOO..",
+    ".....OHHMMFFHHO.",
+    "....OHMMFFMMMMHO",
+    "...OHMMMMMMMDMHO",
+    "..OHMFFMMMMDDMMO",
+    "..OMMMMMMMDDDMO.",
+    "..OMMMDDWWDDMMO.",
+    "...OMDDWWWWDDMO.",
+    "...OODDWWWWDOO..",
+    ".....OOOWWOO....",
+    "........OO......",
+    "................",
+    "................",
+]
+
+KULIT_HEWAN_GRID = [
+    "................",
+    "..OOO......OOO..",
+    ".OHHHOOOOOOHHHO.",
+    ".OHMMHHHHHHMMHO.",
+    "..OHMMMMMMMMHO..",
+    "...OMMLLLLMMO...",
+    "...OMLLHHLLMO...",
+    "...OMLLHHLLMO...",
+    "...OMMLLLLMMO...",
+    "..OHMMDDDDMMHO..",
+    ".OHMMDDDDDDMMHO.",
+    ".OMMDOOOOOODMMO.",
+    ".OMDO......ODMO.",
+    "..OO........OO..",
+    "................",
+    "................",
+]
+
+BULU_UNGGAS_GRID = [
+    "................",
+    "...........OOO..",
+    ".........OOHHHO.",
+    "........OHHWWHO.",
+    ".......OHWWLLHO.",
+    "......OHWWLLDO..",
+    ".....OHWWLLDO...",
+    "....OHWWLLDO....",
+    "...OHWWLLDO.....",
+    "...OQWLLDO......",
+    "..OOQQLDO.......",
+    "..OQQQOO........",
+    "..OQQO..........",
+    ".OQQO...........",
+    ".OOO............",
+    "................",
+]
+
+ESENSI_BARA_GRID = [
+    "................",
+    ".......OO.......",
+    "......ORRO......",
+    ".....ORFFRO.....",
+    "....ORFFFFRO....",
+    "...ORFFWWFFRO...",
+    "..ORRFFWWFFRRO..",
+    "..ORFFWWWWFFRO..",
+    "..ORFFWWWWFFRO..",
+    "..ORRFFWWFFRRO..",
+    "...ODRRFFRRDO...",
+    "....ODDRRDDO....",
+    ".....OODDOO.....",
+    ".......OO.......",
+    "................",
+    "................",
+]
+
 OUTLINE = (24, 20, 18, 255)
 HANDLE_WOOD = (146, 98, 54, 255)
 HANDLE_DARK = (104, 68, 36, 255)
@@ -557,10 +690,87 @@ def build_all_sprites() -> dict[str, Image.Image]:
         "T": (188, 158, 96, 255),
     })
 
+    # v1.3 weapons & shield
+    spear_wood_pal = make_tool_palette((206, 164, 102), (168, 122, 70), (114, 78, 42), HANDLE_DARK)
+    spear_wood_pal["F"] = (196, 172, 108, 255)
+    sprites["tombak_kayu.png"] = render_grid(SPEAR_GRID, spear_wood_pal)
+
+    spear_stone_pal = make_tool_palette((184, 180, 172), (138, 134, 128), (94, 90, 86), HANDLE_WOOD)
+    spear_stone_pal["F"] = (196, 172, 108, 255)
+    sprites["tombak_batu.png"] = render_grid(SPEAR_GRID, spear_stone_pal)
+
+    spear_iron_pal = make_tool_palette((232, 240, 246), (174, 184, 194), (112, 122, 132), HANDLE_DARK)
+    spear_iron_pal["F"] = (198, 62, 48, 255)
+    sprites["tombak_besi.png"] = render_grid(SPEAR_GRID, spear_iron_pal)
+
+    sprites["keris_pusaka.png"] = render_grid(KERIS_GRID, {
+        "O": OUTLINE,
+        "H": (255, 226, 110, 255),
+        "M": (232, 162, 48, 255),
+        "D": (132, 72, 28, 255),
+        "G": (244, 196, 68, 255),
+        "W": (146, 86, 46, 255),
+    })
+
+    sprites["perisai_kayu.png"] = render_grid(PERISAI_GRID, {
+        "O": OUTLINE,
+        "H": (204, 158, 98, 255),
+        "L": (176, 128, 74, 255),
+        "M": (146, 98, 54, 255),
+        "D": (96, 62, 34, 255),
+        "R": (164, 172, 182, 255),
+        "G": (228, 186, 76, 255),
+    })
+
+    # v1.3 meat & mob drops
+    sprites["daging_mentah.png"] = render_grid(MEAT_GRID, {
+        "O": OUTLINE,
+        "H": (226, 96, 92, 255),
+        "M": (184, 52, 54, 255),
+        "D": (128, 32, 38, 255),
+        "F": (244, 174, 168, 255),
+        "W": (240, 234, 218, 255),
+    })
+
+    sprites["daging_panggang.png"] = render_grid(MEAT_GRID, {
+        "O": OUTLINE,
+        "H": (196, 118, 62, 255),
+        "M": (148, 78, 38, 255),
+        "D": (92, 46, 24, 255),
+        "F": (228, 176, 98, 255),
+        "W": (236, 224, 198, 255),
+    })
+
+    sprites["kulit_hewan.png"] = render_grid(KULIT_HEWAN_GRID, {
+        "O": OUTLINE,
+        "H": (188, 134, 82, 255),
+        "L": (162, 108, 62, 255),
+        "M": (136, 86, 48, 255),
+        "D": (94, 58, 32, 255),
+    })
+
+    sprites["bulu_unggas.png"] = render_grid(BULU_UNGGAS_GRID, {
+        "O": OUTLINE,
+        "H": (246, 242, 232, 255),
+        "W": (228, 218, 196, 255),
+        "L": (192, 174, 144, 255),
+        "D": (146, 126, 98, 255),
+        "Q": (214, 194, 146, 255),
+    })
+
+    sprites["esensi_bara.png"] = render_grid(ESENSI_BARA_GRID, {
+        "O": OUTLINE,
+        "W": (255, 246, 186, 255),
+        "F": (252, 168, 44, 255),
+        "R": (222, 68, 28, 255),
+        "D": (124, 34, 26, 255),
+    })
+
     return sprites
 
 
 def verify_all(items_dir: Path, expected_names: list[str]) -> None:
+    assert len(expected_names) == 45, f"Expected 45 item sprites, got {len(expected_names)}"
     for name in expected_names:
         p = items_dir / name
         assert p.exists(), f"Missing item asset: {p}"

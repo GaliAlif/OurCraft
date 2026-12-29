@@ -22,7 +22,7 @@ ATLAS_H = GRID_ROWS * SLOT_SIZE  # 288
 
 CUTOUT_TILES = {9, 14, 20, 32, 34, 40, 54}
 TRANSLUCENT_TILES = {6, 51}
-ALL_TILES = list(range(55))
+ALL_TILES = list(range(58))
 OPAQUE_TILES = set(ALL_TILES) - CUTOUT_TILES - TRANSLUCENT_TILES
 
 
@@ -619,6 +619,54 @@ def make_tile(tile_id: int) -> Image.Image:
                     px[x, y] = jitter(rng, base, 7)
                 else:
                     px[x, y] = (0, 0, 0, 0)
+    elif tile_id == 55:  # tikar_tidur_top (woven pandan cream/brown sleep mat)
+        for y in range(16):
+            for x in range(16):
+                if x in (0, 15) or y in (0, 15):
+                    base = (122, 88, 50)
+                elif x in (1, 14) or y in (1, 14):
+                    base = (148, 58, 44) if (x + y) % 2 == 0 else (186, 154, 96)
+                elif 2 <= y <= 4 and 3 <= x <= 12:
+                    base = (238, 224, 188) if y == 3 else (216, 198, 156)
+                else:
+                    weave = ((x // 2) + (y // 2)) % 2 == 0
+                    stripe = ((x + y) % 4 == 0)
+                    if weave:
+                        base = (224, 200, 144) if not stripe else (196, 168, 110)
+                    else:
+                        base = (182, 148, 92) if not stripe else (146, 112, 66)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 56:  # tikar_tidur_side (woven pandan edge + bamboo trim)
+        for y in range(16):
+            for x in range(16):
+                if y < 3:
+                    base = (214, 188, 132) if (x + y) % 2 == 0 else (178, 146, 92)
+                elif y == 3:
+                    base = (148, 58, 44) if x % 2 == 0 else (184, 148, 90)
+                elif y < 8:
+                    base = (196, 166, 108) if ((x // 2 + y) % 2 == 0) else (154, 120, 72)
+                elif y == 8:
+                    base = (98, 68, 38)
+                elif y < 14:
+                    node = (x % 5 == 0)
+                    base = (96, 124, 52) if node else ((136, 166, 74) if y % 2 == 0 else (114, 144, 60))
+                else:
+                    base = (118, 82, 46)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 57:  # blok_tulang (ivory bone block with vertical ribs & joint seams)
+        for y in range(16):
+            for x in range(16):
+                if y in (0, 15) or (y in (1, 14) and x % 4 == 0):
+                    base = (162, 154, 136)
+                elif y in (1, 14):
+                    base = (212, 206, 188)
+                elif x in (3, 7, 11, 15):
+                    base = (154, 146, 128) if (y % 3 != 0) else (178, 170, 152)
+                elif x in (1, 5, 9, 13):
+                    base = (238, 232, 214)
+                else:
+                    base = (216, 208, 188) if (x + y) % 5 != 0 else (196, 188, 168)
+                px[x, y] = jitter(rng, base, 5)
     return img
 
 
@@ -645,6 +693,7 @@ def blit_padded(atlas: Image.Image, tile_id: int, tile: Image.Image) -> None:
 
 
 def verify_atlas(path: Path) -> None:
+    assert len(ALL_TILES) == 58, f"Expected 58 tiles, got {len(ALL_TILES)}"
     img = Image.open(path)
     assert img.size == (ATLAS_W, ATLAS_H), f"Expected {(ATLAS_W, ATLAS_H)}, got {img.size}"
     assert img.mode == "RGBA", f"Expected RGBA, got {img.mode}"

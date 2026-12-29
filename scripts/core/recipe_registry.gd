@@ -31,7 +31,7 @@ static func _make_recipe(
 
 static func get_all_recipes() -> Array[Dictionary]:
 	return [
-		# --- Hand-craft (20 recipes) ---
+		# --- Hand-craft (23 recipes) ---
 		_make_recipe("tali_serat", "Tali Serat", _Items.TALI_SERAT, 1, false, _Skills.SKILL_MENEBANG, [
 			{"block_id": _Items.SERAT_ALAM, "count": 2},
 		]),
@@ -108,8 +108,20 @@ static func get_all_recipes() -> Array[Dictionary]:
 			{"block_id": _Blocks.BAMBU, "count": 3},
 			{"block_id": _Blocks.PADI_LIAR, "count": 2},
 		]),
+		_make_recipe("tikar_tidur", "Tikar Tidur", _Blocks.TIKAR_TIDUR, 1, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Items.TALI_SERAT, "count": 2},
+			{"group": "leaves", "count": 3},
+		]),
+		_make_recipe("tombak_kayu", "Tombak Kayu", _Items.TOMBAK_KAYU, 1, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Items.TONGKAT, "count": 2},
+			{"group": "plank", "count": 1},
+		]),
+		_make_recipe("perisai_kayu", "Perisai Kayu", _Items.PERISAI_KAYU, 1, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 4},
+			{"block_id": _Items.TALI_SERAT, "count": 2},
+		]),
 
-		# --- Meja Tempa forge recipes (20 recipes) ---
+		# --- Meja Tempa forge recipes (23 recipes) ---
 		_make_recipe("tungku", "Tungku", _Blocks.TUNGKU, 1, true, _Skills.SKILL_MENAMBANG, [
 			{"group": "stone", "count": 8},
 		]),
@@ -190,6 +202,20 @@ static func get_all_recipes() -> Array[Dictionary]:
 		_make_recipe("zirah_vulkanik", "Zirah Vulkanik", _Items.ZIRAH_VULKANIK, 1, true, _Skills.SKILL_MENAMBANG, [
 			{"block_id": _Items.BATANGAN_BESI, "count": 4},
 			{"block_id": _Blocks.OBSIDIAN, "count": 2},
+		]),
+		_make_recipe("tombak_batu", "Tombak Batu", _Items.TOMBAK_BATU, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.TONGKAT, "count": 2},
+			{"group": "stone", "count": 2},
+		]),
+		_make_recipe("tombak_besi", "Tombak Besi", _Items.TOMBAK_BESI, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.TONGKAT, "count": 2},
+			{"block_id": _Items.BATANGAN_BESI, "count": 2},
+		]),
+		_make_recipe("keris_pusaka", "Keris Pusaka", _Items.KERIS_PUSAKA, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.TONGKAT, "count": 1},
+			{"block_id": _Items.BATANGAN_BESI, "count": 2},
+			{"block_id": _Blocks.BATU_PUSAKA, "count": 2},
+			{"block_id": _Items.ESENSI_BARA, "count": 1},
 		]),
 	]
 

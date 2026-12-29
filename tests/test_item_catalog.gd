@@ -7,8 +7,8 @@ const _Items := preload("res://scripts/core/item_catalog.gd")
 func test_meja_tempa_registry_and_tiles() -> String:
 	if _Blocks.MEJA_TEMPA != 33:
 		return "Expected MEJA_TEMPA == 33, got %d" % _Blocks.MEJA_TEMPA
-	if _Blocks.MAX_BLOCK_ID != 44:
-		return "Expected MAX_BLOCK_ID == 44, got %d" % _Blocks.MAX_BLOCK_ID
+	if _Blocks.MAX_BLOCK_ID != 46:
+		return "Expected MAX_BLOCK_ID == 46, got %d" % _Blocks.MAX_BLOCK_ID
 	if _Blocks.GRID_COLS != 8 or _Blocks.GRID_ROWS != 16 or _Blocks.ATLAS_W != 144 or _Blocks.ATLAS_H != 288:
 		return "Expected 8x16 atlas 144x288"
 	if _Blocks.TOOL_SHOVEL != 3:
@@ -139,8 +139,8 @@ func test_gear_ids_never_placeable_or_block_colliding() -> String:
 
 func test_non_block_items_stacks_and_validation() -> String:
 	var non_blocks: Array[int] = _Items.all_non_block_items()
-	if non_blocks.size() != 7:
-		return "Expected 7 non-block items, got %d" % non_blocks.size()
+	if non_blocks.size() != 17:
+		return "Expected 17 non-block items, got %d" % non_blocks.size()
 	var expected: Array[int] = [
 		_Items.TONGKAT, _Items.SERAT_ALAM, _Items.TALI_SERAT,
 		_Items.BATANGAN_TEMBAGA, _Items.BATANGAN_BESI,
@@ -162,10 +162,10 @@ func test_non_block_items_stacks_and_validation() -> String:
 		return "Shovel must have max stack 1"
 	if _Items.get_max_stack(_Items.TONGKAT) != 64 or _Items.get_max_stack(_Items.SERAT_ALAM) != 64 or _Items.get_max_stack(_Blocks.BATU) != 64:
 		return "Materials and blocks must have max stack 64"
-	for valid_id in [1, 34, 44, 100, 106, 110, 116, 140, 145, 201, 207]:
+	for valid_id in [1, 34, 46, 100, 106, 110, 116, 140, 145, 150, 154, 201, 212]:
 		if not _Items.is_valid_item_id(valid_id):
 			return "Expected %d to be valid item ID" % valid_id
-	for invalid_id in [0, -1, 45, 99, 150, 200, 208]:
+	for invalid_id in [0, -1, 47, 99, 155, 200, 213]:
 		if _Items.is_valid_item_id(invalid_id):
 			return "Expected %d to be invalid item ID" % invalid_id
 	return "OK"

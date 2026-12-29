@@ -47,7 +47,9 @@ const KACA: int = 41
 const PAPAN_KELAPA: int = 42
 const PAPAN_AKASIA: int = 43
 const SEMAK_KERING: int = 44
-const MAX_BLOCK_ID: int = 44
+const TIKAR_TIDUR: int = 45
+const BLOK_TULANG: int = 46
+const MAX_BLOCK_ID: int = 46
 
 const TOOL_NONE: int = 0
 const TOOL_PICKAXE: int = 1
@@ -110,6 +112,8 @@ static func get_name_id(block_id: int) -> String:
 		PAPAN_KELAPA: return "Papan Kelapa"
 		PAPAN_AKASIA: return "Papan Akasia"
 		SEMAK_KERING: return "Semak Kering"
+		TIKAR_TIDUR: return "Tikar Tidur"
+		BLOK_TULANG: return "Blok Tulang"
 		_: return "Tidak Dikenal"
 
 
@@ -206,10 +210,14 @@ static func get_hardness(block_id: int) -> float:
 			return 0.11
 		KACA:
 			return 0.20
+		TIKAR_TIDUR:
+			return 0.22
 		DINDING_BILIK, ATAP_RUMBIA:
 			return 0.28
 		KAYU_TROPIS, KAYU_KELAPA, KAYU_AKASIA, PAPAN_KAYU, PAPAN_KELAPA, PAPAN_AKASIA, API_UNGGUN, MEJA_TEMPA, PETI_KAYU:
 			return 0.42
+		BLOK_TULANG:
+			return 0.55
 		BATU, BATU_VULKANIK, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI:
 			return 0.58
 		BATU_BARA, BIJIH_TEMBAGA, BIJIH_BESI:
@@ -222,9 +230,9 @@ static func get_hardness(block_id: int) -> float:
 
 static func get_preferred_tool_kind(block_id: int) -> int:
 	match block_id:
-		BATU, BATU_VULKANIK, BATU_BARA, BIJIH_TEMBAGA, BIJIH_BESI, OBSIDIAN, BATU_PUSAKA, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI:
+		BATU, BATU_VULKANIK, BATU_BARA, BIJIH_TEMBAGA, BIJIH_BESI, OBSIDIAN, BATU_PUSAKA, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI, BLOK_TULANG:
 			return TOOL_PICKAXE
-		KAYU_TROPIS, KAYU_KELAPA, KAYU_AKASIA, PAPAN_KAYU, PAPAN_KELAPA, PAPAN_AKASIA, BAMBU, API_UNGGUN, MEJA_TEMPA, PETI_KAYU, DINDING_BILIK, ATAP_RUMBIA:
+		KAYU_TROPIS, KAYU_KELAPA, KAYU_AKASIA, PAPAN_KAYU, PAPAN_KELAPA, PAPAN_AKASIA, BAMBU, API_UNGGUN, MEJA_TEMPA, PETI_KAYU, DINDING_BILIK, ATAP_RUMBIA, TIKAR_TIDUR:
 			return TOOL_AXE
 		TANAH, RUMPUT, RUMPUT_RAWA, RUMPUT_KERING, TANAH_SUBUR, PASIR, KERIKIL, LUMPUR, TANAH_LIAT, ABU_VULKANIK:
 			return TOOL_SHOVEL
@@ -355,6 +363,11 @@ static func get_face_tile(block_id: int, face_dir: Vector3i, is_lit: bool = fals
 		PAPAN_KELAPA: return 52
 		PAPAN_AKASIA: return 53
 		SEMAK_KERING: return 54
+		TIKAR_TIDUR:
+			if face_dir == Vector3i.UP: return 55
+			if face_dir == Vector3i.DOWN: return 10
+			return 56
+		BLOK_TULANG: return 57
 		_: return 1
 
 
@@ -384,6 +397,7 @@ static func all_placeable_blocks() -> Array[int]:
 		API_UNGGUN, MEJA_TEMPA,
 		OBOR_BAMBU, PETI_KAYU, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI,
 		DINDING_BILIK, ATAP_RUMBIA, KACA, PAPAN_KELAPA, PAPAN_AKASIA, SEMAK_KERING,
+		TIKAR_TIDUR, BLOK_TULANG,
 	]
 
 

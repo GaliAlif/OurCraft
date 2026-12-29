@@ -88,6 +88,8 @@ static func get_smelt_recipe(item_id: int) -> Dictionary:
 			return {"out_id": _Blocks.BATA_TANAH_LIAT, "out_qty": 2, "time": 6.0}
 		_Blocks.PADI_LIAR:
 			return {"out_id": _Blocks.NASI_PANGGANG, "out_qty": 1, "time": 4.0}
+		_Items.DAGING_MENTAH:
+			return {"out_id": _Items.DAGING_PANGGANG, "out_qty": 1, "time": 4.0}
 		_:
 			return {}
 

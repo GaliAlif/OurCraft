@@ -4,14 +4,14 @@ const _Audio := preload("res://scripts/core/audio_manager.gd")
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 
 
-func test_audio_manager_loads_all_13_wav_streams() -> String:
+func test_audio_manager_loads_all_17_wav_streams() -> String:
 	var am = _Audio.new()
 	add_child(am)
 	var cnt: int = am.get_loaded_sfx_count()
 	var streams_ok: bool = am.has_stream("step_grass") and am.has_stream("forge_rare") and am.has_stream("rain_loop") and am.has_stream("campfire_loop")
 	am.queue_free()
-	if cnt != 13:
-		return "Expected 13 loaded WAV streams, got %d" % cnt
+	if cnt != 17:
+		return "Expected 17 loaded WAV streams, got %d" % cnt
 	if not streams_ok:
 		return "Missing expected named WAV streams"
 	return "OK"

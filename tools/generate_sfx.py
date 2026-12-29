@@ -222,6 +222,55 @@ def make_campfire_loop(rng: random.Random) -> list[float]:
     return make_seamless_loop(bed, fade)
 
 
+def make_hit_mob(rng: random.Random) -> list[float]:
+    n = int(SAMPLE_RATE * 0.14)
+    buf = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        env = math.exp(-t * 28.0)
+        thump = math.sin(2 * math.pi * (185.0 - 95.0 * t) * t) * 0.58
+        slap = rng.uniform(-1.0, 1.0) * math.exp(-t * 48.0) * 0.62
+        buf.append((thump + slap) * env * 0.78)
+    return lowpass(buf, 0.44)
+
+
+def make_player_hurt(rng: random.Random) -> list[float]:
+    n = int(SAMPLE_RATE * 0.20)
+    buf = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        env = math.sin(min(1.0, t / 0.012) * math.pi * 0.5) * math.exp(-t * 16.0)
+        low = math.sin(2 * math.pi * (138.0 - 62.0 * t) * t) * 0.62
+        grit = rng.uniform(-1.0, 1.0) * math.exp(-t * 26.0) * 0.42
+        buf.append((low + grit) * env * 0.80)
+    return lowpass(buf, 0.34)
+
+
+def make_shield_block(rng: random.Random) -> list[float]:
+    n = int(SAMPLE_RATE * 0.19)
+    buf = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        wood = math.exp(-t * 22.0) * math.sin(2 * math.pi * (290.0 + 110.0 * math.exp(-t * 40.0)) * t) * 0.56
+        rim = math.exp(-t * 18.0) * (math.sin(2 * math.pi * 780.0 * t) * 0.30 + math.sin(2 * math.pi * 1190.0 * t) * 0.18)
+        clack = rng.uniform(-1.0, 1.0) * math.exp(-t * 55.0) * 0.32
+        buf.append((wood + rim + clack) * 0.76)
+    return lowpass(buf, 0.58)
+
+
+def make_mob_death(rng: random.Random) -> list[float]:
+    n = int(SAMPLE_RATE * 0.32)
+    buf = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        env = math.exp(-t * 9.5)
+        freq = max(65.0, 260.0 - 480.0 * t)
+        wail = math.sin(2 * math.pi * freq * t) * 0.46 + math.sin(2 * math.pi * (freq * 1.48) * t) * 0.22
+        puff = rng.uniform(-1.0, 1.0) * math.exp(-max(0.0, t - 0.06) * 14.0) * 0.36
+        buf.append((wail + puff) * env * 0.72)
+    return lowpass(buf, 0.36)
+
+
 GENERATORS = {
     "sfx_step_grass.wav": make_step_grass,
     "sfx_step_stone.wav": make_step_stone,
@@ -236,10 +285,15 @@ GENERATORS = {
     "sfx_drink.wav": make_drink,
     "sfx_rain_loop.wav": make_rain_loop,
     "sfx_campfire_loop.wav": make_campfire_loop,
+    "sfx_hit_mob.wav": make_hit_mob,
+    "sfx_player_hurt.wav": make_player_hurt,
+    "sfx_shield_block.wav": make_shield_block,
+    "sfx_mob_death.wav": make_mob_death,
 }
 
 
 def verify_all(audio_dir: Path) -> int:
+    assert len(GENERATORS) == 17, f"Expected 17 SFX files, got {len(GENERATORS)}"
     total_bytes = 0
     for name in GENERATORS:
         p = audio_dir / name

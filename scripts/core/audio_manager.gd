@@ -20,6 +20,10 @@ const SFX_FILES: Dictionary = {
 	"drink": "res://assets/audio/sfx_drink.wav",
 	"rain_loop": "res://assets/audio/sfx_rain_loop.wav",
 	"campfire_loop": "res://assets/audio/sfx_campfire_loop.wav",
+	"hit_mob": "res://assets/audio/sfx_hit_mob.wav",
+	"player_hurt": "res://assets/audio/sfx_player_hurt.wav",
+	"shield_block": "res://assets/audio/sfx_shield_block.wav",
+	"mob_death": "res://assets/audio/sfx_mob_death.wav",
 }
 
 var master_volume: float = 0.8
@@ -201,6 +205,22 @@ func play_eat() -> void:
 
 func play_drink() -> void:
 	_play_one_shot("drink", 0.65, 0.05)
+
+
+func play_hit_mob() -> void:
+	_play_one_shot("hit_mob", 0.78, 0.08)
+
+
+func play_player_hurt() -> void:
+	_play_one_shot("player_hurt", 0.82, 0.06)
+
+
+func play_shield_block() -> void:
+	_play_one_shot("shield_block", 0.80, 0.05)
+
+
+func play_mob_death() -> void:
+	_play_one_shot("mob_death", 0.76, 0.07)
 
 
 func update_ambient(rain_intensity: float, sheltered: bool, near_campfire: bool) -> void:

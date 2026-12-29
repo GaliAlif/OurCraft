@@ -3,7 +3,7 @@ extends RefCounted
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 
-# Non-block gear IDs (100..145) and material/utility IDs (201..207) never collide with voxel PackedByteArray IDs (0..44).
+# Non-block gear IDs (100..145), weapon/shield IDs (150..154), and material/meat IDs (201..212) never collide with voxel PackedByteArray IDs (0..46).
 const BELIUNG_KASAR: int = 100
 const BELIUNG_BAMBU: int = 101
 const BELIUNG_BATU: int = 102
@@ -33,6 +33,12 @@ const SEKOP_TEMBAGA: int = 143
 const SEKOP_BESI: int = 144
 const SEKOP_PUSAKA: int = 145
 
+const TOMBAK_KAYU: int = 150
+const TOMBAK_BATU: int = 151
+const TOMBAK_BESI: int = 152
+const KERIS_PUSAKA: int = 153
+const PERISAI_KAYU: int = 154
+
 const TONGKAT: int = 201
 const SERAT_ALAM: int = 202
 const TALI_SERAT: int = 203
@@ -40,6 +46,11 @@ const BATANGAN_TEMBAGA: int = 204
 const BATANGAN_BESI: int = 205
 const TABUNG_AIR: int = 206
 const TABUNG_AIR_ISI: int = 207
+const DAGING_MENTAH: int = 208
+const DAGING_PANGGANG: int = 209
+const KULIT_HEWAN: int = 210
+const BULU_UNGGAS: int = 211
+const ESENSI_BARA: int = 212
 
 const RARITY_BIASA: int = 0
 const RARITY_LANGKA: int = 1
@@ -54,6 +65,47 @@ const PASSIVE_SENTOSA: int = 4
 
 static func is_gear(item_id: int) -> bool:
 	return get_equip_slot(item_id) != ""
+
+
+static func is_weapon(item_id: int) -> bool:
+	return item_id >= TOMBAK_KAYU and item_id <= KERIS_PUSAKA
+
+
+static func is_shield(item_id: int) -> bool:
+	return item_id == PERISAI_KAYU
+
+
+static func get_weapon_damage(item_id: int) -> float:
+	match item_id:
+		TOMBAK_KAYU: return 9.0
+		TOMBAK_BATU: return 13.0
+		TOMBAK_BESI: return 19.0
+		KERIS_PUSAKA: return 26.0
+		KAPAK_KASAR: return 6.0
+		KAPAK_KAYU: return 7.0
+		KAPAK_BAMBU: return 7.5
+		KAPAK_BATU: return 9.0
+		KAPAK_TEMBAGA: return 11.0
+		KAPAK_BESI: return 13.0
+		KAPAK_PUSAKA: return 15.0
+		_: return 4.0
+
+
+static func is_edible_item(item_id: int) -> bool:
+	return item_id == DAGING_MENTAH or item_id == DAGING_PANGGANG
+
+
+static func get_item_hunger(item_id: int) -> float:
+	match item_id:
+		DAGING_MENTAH: return 14.0
+		DAGING_PANGGANG: return 48.0
+		_: return 0.0
+
+
+static func get_item_thirst(item_id: int) -> float:
+	if item_id == DAGING_PANGGANG:
+		return 4.0
+	return 0.0
 
 
 static func get_equip_slot(item_id: int) -> String:
@@ -101,7 +153,7 @@ static func get_base_speed_mult(item_id: int) -> float:
 
 
 static func get_max_stack(item_id: int) -> int:
-	if is_gear(item_id) or item_id == TABUNG_AIR or item_id == TABUNG_AIR_ISI:
+	if is_gear(item_id) or is_weapon(item_id) or is_shield(item_id) or item_id == TABUNG_AIR or item_id == TABUNG_AIR_ISI:
 		return 1
 	return 64
 
@@ -110,7 +162,9 @@ static func is_valid_item_id(item_id: int) -> bool:
 	return (
 		(item_id > _Blocks.UDARA and item_id <= _Blocks.MAX_BLOCK_ID)
 		or is_gear(item_id)
-		or (item_id >= TONGKAT and item_id <= TABUNG_AIR_ISI)
+		or is_weapon(item_id)
+		or is_shield(item_id)
+		or (item_id >= TONGKAT and item_id <= ESENSI_BARA)
 	)
 
 
@@ -147,6 +201,16 @@ static func get_item_name(item_id: int) -> String:
 		BATANGAN_BESI: return "Batangan Besi"
 		TABUNG_AIR: return "Tabung Air"
 		TABUNG_AIR_ISI: return "Tabung Air (Isi)"
+		TOMBAK_KAYU: return "Tombak Kayu"
+		TOMBAK_BATU: return "Tombak Batu"
+		TOMBAK_BESI: return "Tombak Besi"
+		KERIS_PUSAKA: return "Keris Pusaka"
+		PERISAI_KAYU: return "Perisai Kayu"
+		DAGING_MENTAH: return "Daging Mentah"
+		DAGING_PANGGANG: return "Daging Panggang"
+		KULIT_HEWAN: return "Kulit Hewan"
+		BULU_UNGGAS: return "Bulu Unggas"
+		ESENSI_BARA: return "Esensi Bara"
 		_: return _Blocks.get_name_id(item_id)
 
 
@@ -234,4 +298,6 @@ static func all_non_block_items() -> Array[int]:
 		TONGKAT, SERAT_ALAM, TALI_SERAT,
 		BATANGAN_TEMBAGA, BATANGAN_BESI,
 		TABUNG_AIR, TABUNG_AIR_ISI,
+		DAGING_MENTAH, DAGING_PANGGANG, KULIT_HEWAN, BULU_UNGGAS, ESENSI_BARA,
+		TOMBAK_KAYU, TOMBAK_BATU, TOMBAK_BESI, KERIS_PUSAKA, PERISAI_KAYU,
 	]
