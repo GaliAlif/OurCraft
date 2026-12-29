@@ -213,3 +213,76 @@ func test_hud_interact_prompt_and_phase_icon() -> String:
 	if not has_clock_icon:
 		return "Expected HUD clock pill to render a phase/weather icon texture"
 	return "OK"
+
+
+func test_craft_filter_modes() -> String:
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.skill_system = sk
+	add_child(inv); add_child(sk); add_child(hud)
+	hud._ready()
+	hud._set_bag_open(true)
+	hud.set_bag_tab(1)
+
+	var total_all: int = _Recipes.get_all_recipes().size()
+	var total_hand: int = 0
+	var total_forge: int = 0
+	for r in _Recipes.get_all_recipes():
+		if bool(r.requires_forge):
+			total_forge += 1
+		else:
+			total_hand += 1
+
+	hud.set_craft_filter("all")
+	var c_all: int = hud.get_visible_recipe_count_for_test()
+	hud.set_craft_filter("hand")
+	var c_hand: int = hud.get_visible_recipe_count_for_test()
+	hud.set_craft_filter("forge")
+	var c_forge: int = hud.get_visible_recipe_count_for_test()
+	hud.set_craft_filter("craftable")
+	var c_craft0: int = hud.get_visible_recipe_count_for_test()
+
+	inv.add_item(_Blocks.KAYU_TROPIS, 4)
+	hud.set_craft_filter("craftable")
+	var c_craft1: int = hud.get_visible_recipe_count_for_test()
+
+	hud.queue_free(); inv.free(); sk.free()
+	if c_all != total_all or c_hand != total_hand or c_forge != total_forge:
+		return "Filter counts mismatch (all=%d/%d, hand=%d/%d, forge=%d/%d)" % [c_all, total_all, c_hand, total_hand, c_forge, total_forge]
+	if c_craft0 != 0 or c_craft1 < 1:
+		return "Craftable filter failed (empty=%d, with_logs=%d)" % [c_craft0, c_craft1]
+	return "OK"
+
+
+func test_tooltip_clamps_inside_viewport_and_hides_on_close_or_tab_switch() -> String:
+	var inv = _Inventory.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	add_child(inv); add_child(hud)
+	hud._ready()
+	hud._set_bag_open(true)
+	hud.set_bag_tab(0)
+
+	hud.show_item_tooltip_for_test(_Items.BELIUNG_PUSAKA, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA, 1, Vector2(1140, 635))
+	var txt: String = hud.get_tooltip_text_for_test()
+	var clamped: bool = hud.is_tooltip_clamped_inside_viewport_for_test()
+
+	hud.set_bag_tab(1)
+	var after_tab: String = hud.get_tooltip_text_for_test()
+
+	hud.show_item_tooltip_for_test(_Blocks.BATU, 0, 0, 10, Vector2(100, 100))
+	hud._set_bag_open(false)
+	var after_close: String = hud.get_tooltip_text_for_test()
+
+	hud.queue_free(); inv.free()
+	if not txt.contains("Beliung Pusaka") or not txt.contains("Beliung Bara"):
+		return "Tooltip text missing expected gear details: %s" % txt
+	if not clamped:
+		return "Tooltip at (1140, 635) escaped viewport bounds"
+	if after_tab != "":
+		return "Tooltip must hide when switching bag tab, got: %s" % after_tab
+	if after_close != "":
+		return "Tooltip must hide when closing bag, got: %s" % after_close
+	return "OK"
