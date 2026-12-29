@@ -150,7 +150,7 @@ func _get_or_build_mesh(item_id: int) -> ArrayMesh:
 		var img: Image = _Assets.get_sprite_image(item_id)
 		mesh = _Builder.build_extruded_sprite_mesh(img, 0.42, 0.028)
 	else:
-		mesh = _Builder.build_block_mesh(item_id, 0.28)
+		mesh = _Builder.build_block_mesh(item_id, 0.22)
 	_mesh_cache[item_id] = mesh
 	return mesh
 
@@ -242,7 +242,7 @@ func is_shadow_casting_disabled_for_test() -> bool:
 func _base_pose_for_mode(mode: String) -> Array:
 	match mode:
 		"block":
-			return [Vector3(0.32, -0.27, -0.48), Vector3(deg_to_rad(10.0), deg_to_rad(38.0), deg_to_rad(-4.0))]
+			return [Vector3(0.36, -0.29, -0.50), Vector3(deg_to_rad(10.0), deg_to_rad(38.0), deg_to_rad(-4.0))]
 		"tool":
 			# Handle bottom-left -> head top-right: Z=+75deg with Y=-72deg puts handle in hand and head forward (-Z).
 			return [Vector3(0.34, -0.23, -0.46), Vector3(deg_to_rad(8.0), deg_to_rad(-72.0), deg_to_rad(75.0))]

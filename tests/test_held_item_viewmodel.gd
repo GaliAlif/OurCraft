@@ -187,3 +187,33 @@ func test_tool_points_forward_stays_inside_capsule_and_clears_consume_on_swap() 
 	if not consume_cleared:
 		return "Switching away from food must cancel consume animation"
 	return "OK"
+
+
+func test_held_block_pose_compact_and_within_capsule() -> String:
+	var inv = _Inventory.new()
+	var vm = _Viewmodel.new()
+	vm.inventory = inv
+	add_child(inv)
+	add_child(vm)
+	vm._ready()
+
+	inv.add_item(_Blocks.KAYU_KELAPA, 8)
+	vm._process(0.05)
+	var idle_box: AABB = vm.get_world_mesh_aabb_in_camera_for_test()
+	var compact_ok: bool = idle_box.size.x < 0.145 and idle_box.size.y < 0.145
+
+	vm.trigger_swing()
+	var min_z: float = idle_box.position.z
+	var max_z: float = idle_box.end.z
+	for _i in range(12):
+		vm._process(0.025)
+		var b: AABB = vm.get_world_mesh_aabb_in_camera_for_test()
+		min_z = minf(min_z, b.position.z)
+		max_z = maxf(max_z, b.end.z)
+
+	vm.queue_free(); inv.free()
+	if not compact_ok:
+		return "Held block AABB too large (size=%s, expected x,y < 0.145)" % str(idle_box.size)
+	if not (min_z > -0.35 and max_z < -0.052):
+		return "Held block Z range [%.3f, %.3f] clips near plane or capsule" % [min_z, max_z]
+	return "OK"

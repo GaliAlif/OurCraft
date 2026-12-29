@@ -30,6 +30,7 @@ const PLAYER_HEIGHT: float = 1.75
 var _fallback_hotbar: Array[int] = []
 var _selected_slot: int = 0
 var _current_hit: Dictionary = {"hit": false}
+var _current_liquid_hit: Dictionary = {"hit": false}
 var _highlight_mesh: MeshInstance3D
 var _break_cooldown: float = 0.0
 
@@ -132,6 +133,23 @@ func get_targeted_block_id() -> int:
 	return _Blocks.UDARA
 
 
+func get_interact_prompt() -> String:
+	var selected: int = get_selected_block()
+	if _current_hit.get("hit", false):
+		var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
+		if hit_bid == _Blocks.MEJA_TEMPA:
+			return "[F] Buka Meja Tempa"
+		if hit_bid == _Blocks.API_UNGGUN:
+			if selected == _Blocks.PADI_LIAR:
+				return "[F] Panggang Padi Liar"
+			return "[F] Api Unggun (Pegang Padi Liar)"
+	if _current_liquid_hit.get("hit", false) and int(_current_liquid_hit.get("block_id", _Blocks.UDARA)) == _Blocks.AIR:
+		return "[F] Minum Air"
+	if _Blocks.is_edible(selected):
+		return "[F] Makan %s" % _Blocks.get_name_id(selected)
+	return ""
+
+
 func is_near_forge(radius: int = 4) -> bool:
 	if chunk_manager == null or player_body == null:
 		return false
@@ -193,6 +211,11 @@ func _process(delta: float) -> void:
 	var origin: Vector3 = camera.global_position
 	var dir: Vector3 = -camera.global_transform.basis.z
 	_current_hit = _Math.raycast_dda(origin, dir, reach, chunk_manager.get_block_world)
+	var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA)) if _current_hit.get("hit", false) else _Blocks.UDARA
+	if hit_bid == _Blocks.MEJA_TEMPA or hit_bid == _Blocks.API_UNGGUN:
+		_current_liquid_hit = {"hit": false}
+	else:
+		_current_liquid_hit = _Math.raycast_dda(origin, dir, reach, chunk_manager.get_block_world, true)
 
 	if _highlight_mesh != null:
 		if _current_hit.get("hit", false):

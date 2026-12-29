@@ -108,3 +108,46 @@ func test_creative_break_awards_no_skill_xp() -> String:
 	if xp_after != 0 or lv_after != 1:
 		return "Creative mode break must NOT grant skill XP (lv=%d, xp=%d)" % [lv_after, xp_after]
 	return "OK"
+
+
+func test_interact_prompt_matches_target_and_held_item() -> String:
+	var inv = _Inventory.new()
+	var inter = InteractorScript.new()
+	inter.inventory = inv
+
+	inter._current_hit = {"hit": true, "block_id": _Blocks.MEJA_TEMPA}
+	var p_forge: String = inter.get_interact_prompt()
+
+	inter._current_hit = {"hit": true, "block_id": _Blocks.API_UNGGUN}
+	var p_camp_empty: String = inter.get_interact_prompt()
+
+	inv.add_item(_Blocks.PADI_LIAR, 2)
+	var p_camp_rice: String = inter.get_interact_prompt()
+
+	inter._current_hit = {"hit": false}
+	inter._current_liquid_hit = {"hit": true, "block_id": _Blocks.AIR}
+	var p_water: String = inter.get_interact_prompt()
+
+	inter._current_liquid_hit = {"hit": false}
+	inv.clear_all()
+	inv.add_item(_Blocks.BUAH_KELAPA, 1)
+	var p_food: String = inter.get_interact_prompt()
+
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 4)
+	var p_none: String = inter.get_interact_prompt()
+
+	inter.free(); inv.free()
+	if p_forge != "[F] Buka Meja Tempa":
+		return "Expected '[F] Buka Meja Tempa', got '%s'" % p_forge
+	if p_camp_empty != "[F] Api Unggun (Pegang Padi Liar)":
+		return "Expected '[F] Api Unggun (Pegang Padi Liar)', got '%s'" % p_camp_empty
+	if p_camp_rice != "[F] Panggang Padi Liar":
+		return "Expected '[F] Panggang Padi Liar', got '%s'" % p_camp_rice
+	if p_water != "[F] Minum Air":
+		return "Expected '[F] Minum Air', got '%s'" % p_water
+	if p_food != "[F] Makan Buah Kelapa":
+		return "Expected '[F] Makan Buah Kelapa', got '%s'" % p_food
+	if p_none != "":
+		return "Expected empty prompt for regular block, got '%s'" % p_none
+	return "OK"
