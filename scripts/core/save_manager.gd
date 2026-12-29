@@ -109,6 +109,7 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 	var player: Node = refs.get("player_body", null)
 	var audio: Node = refs.get("audio_manager", null)
 	var stations: Node = refs.get("station_store", null)
+	var drops_mgr: Node = refs.get("dropped_item_manager", null)
 	var station_data: Dictionary = stations.to_dict() if (stations != null and stations.has_method("to_dict")) else {"chests": {}, "furnaces": {}}
 
 	var ppos: Vector3 = refs.get("player_pos", player.position if player != null else Vector3(8.5, 32.0, 8.5))
@@ -119,7 +120,7 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 	var audio_vol: float = float(refs.get("audio_volume", float(audio.master_volume) if audio != null else 0.8))
 	var audio_muted: bool = bool(refs.get("audio_muted", bool(audio.muted) if audio != null else false))
 
-	return {
+	var state: Dictionary = {
 		"version": SAVE_VERSION,
 		"world_seed": int(cm.world_seed) if cm != null else 1337,
 		"render_distance": int(cm.render_distance) if cm != null else 5,
@@ -147,6 +148,9 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 		"chests": station_data.get("chests", {}),
 		"furnaces": station_data.get("furnaces", {}),
 	}
+	if drops_mgr != null and drops_mgr.has_method("to_dict"):
+		state["drops"] = drops_mgr.to_dict()
+	return state
 
 
 static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
@@ -162,6 +166,7 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 	var player: Node = refs.get("player_body", null)
 	var audio: Node = refs.get("audio_manager", null)
 	var stations: Node = refs.get("station_store", null)
+	var drops_mgr: Node = refs.get("dropped_item_manager", null)
 
 	if phys != null and phys.has_method("clear_queues"):
 		phys.clear_queues()
@@ -183,6 +188,14 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 			})
 		elif stations.has_method("clear_all"):
 			stations.clear_all()
+
+	if drops_mgr != null:
+		var drops_raw: Variant = state.get("drops", [])
+		var drops_arr: Array = drops_raw if drops_raw is Array else []
+		if drops_mgr.has_method("from_dict"):
+			drops_mgr.from_dict(drops_arr)
+		elif drops_mgr.has_method("reset_all"):
+			drops_mgr.reset_all()
 
 	if dn != null:
 		dn.time_of_day = fposmod(_safe_float(state.get("time_of_day", 0.28), 0.28), 1.0)

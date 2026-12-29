@@ -452,3 +452,61 @@ func test_main_world_load_and_new_world_reset_fx_and_hud_state() -> String:
 	if not load_ok:
 		return "load_saved_world failed to reset EffectsManager / HudController bag & forge state"
 	return "OK"
+
+
+func test_drops_save_load_roundtrip_and_old_save_compat() -> String:
+	var drop_script: GDScript = load("res://scripts/world/dropped_item_manager.gd") as GDScript
+	if drop_script == null:
+		return "Failed to load dropped_item_manager.gd"
+	var path: String = "user://worlds/test_v12_drops_roundtrip.json"
+	var dm: Node = drop_script.new()
+	add_child(dm)
+	dm.spawn_drop(Vector3i(4, 20, 4), _Blocks.BATU, 9)
+	dm.spawn_drop(Vector3i(7, 20, 4), _Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+
+	var state: Dictionary = _Save.build_state_dict({
+		"dropped_item_manager": dm,
+	})
+	if not state.has("drops") or not (state["drops"] is Array) or (state["drops"] as Array).size() != 2:
+		dm.queue_free()
+		return "build_state_dict must include 2 serialized drops when dropped_item_manager is provided"
+
+	var save_res: Dictionary = _Save.save_world(state, path)
+	if not bool(save_res.ok):
+		dm.queue_free()
+		return "save_world failed: %s" % str(save_res)
+
+	var loaded: Dictionary = _Save.load_world(path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	if not bool(loaded.ok):
+		dm.queue_free()
+		return "load_world failed: %s" % str(loaded)
+
+	var dm2: Node = drop_script.new()
+	add_child(dm2)
+	var applied: bool = _Save.apply_state_dict(loaded.data, {
+		"dropped_item_manager": dm2,
+	})
+	var roundtrip_ok: bool = (
+		applied
+		and dm2.get_active_drop_count_for_test() == 2
+		and dm2.get_total_item_count_for_test(_Blocks.BATU) == 9
+		and dm2.get_total_item_count_for_test(_Items.BELIUNG_PUSAKA) == 1
+	)
+
+	# Backward compatibility: older save lacking "drops" key must load cleanly and clear existing drops.
+	var old_state: Dictionary = _Save.build_state_dict({})
+	if old_state.has("drops"):
+		dm.queue_free(); dm2.queue_free()
+		return "build_state_dict without dropped_item_manager should omit optional 'drops' key"
+	var old_applied: bool = _Save.apply_state_dict(old_state, {
+		"dropped_item_manager": dm2,
+	})
+	var cleared_ok: bool = old_applied and dm2.get_active_drop_count_for_test() == 0
+
+	dm.queue_free(); dm2.queue_free()
+	if not roundtrip_ok:
+		return "DroppedItemManager state failed save/load roundtrip"
+	if not cleared_ok:
+		return "Old save lacking 'drops' must apply cleanly and reset DroppedItemManager"
+	return "OK"

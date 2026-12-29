@@ -38,6 +38,7 @@ const _CRACK_END_COLOR := Color(0.96, 0.24, 0.06, 0.52)
 @export var survival_stats: Node
 @export var skill_system: Node
 @export var station_store: Node
+@export var dropped_item_manager: Node3D
 
 var _fallback_hotbar: Array[int] = []
 var _selected_slot: int = 0
@@ -522,23 +523,30 @@ func _complete_break(pos: Vector3i, bid: int) -> void:
 		if bonus_chance > 0.0 and _rng.randf() < minf(0.65, bonus_chance):
 			drop_count = 2
 
-	if (not is_creative) and inventory != null and inventory.has_method("add_item"):
+	if not is_creative:
 		if bid == _Blocks.SEMAK_KERING:
-			inventory.add_item(_Items.TONGKAT, 1)
-			inventory.add_item(_Items.SERAT_ALAM, 1)
+			_emit_break_drop(pos, _Items.TONGKAT, 1)
+			_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
 		else:
-			inventory.add_item(bid, drop_count)
+			_emit_break_drop(pos, bid, drop_count)
 			if bid == _Blocks.DAUN_TROPIS or bid == _Blocks.DAUN_KELAPA or bid == _Blocks.DAUN_AKASIA:
 				if _rng.randf() < 0.45:
-					inventory.add_item(_Items.TONGKAT, 1)
+					_emit_break_drop(pos, _Items.TONGKAT, 1)
 				if _rng.randf() < 0.65:
-					inventory.add_item(_Items.SERAT_ALAM, 1)
+					_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
 			elif bid == _Blocks.PADI_LIAR:
 				if _rng.randf() < 0.65:
-					inventory.add_item(_Items.SERAT_ALAM, 1)
+					_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
 	if block_physics != null and block_physics.has_method("on_block_broken"):
 		block_physics.on_block_broken(pos, bid)
 	block_mined.emit(bid, pos)
+
+
+func _emit_break_drop(pos: Vector3i, item_id: int, qty: int) -> void:
+	if dropped_item_manager != null and dropped_item_manager.has_method("spawn_drop"):
+		dropped_item_manager.spawn_drop(pos, item_id, qty)
+	elif inventory != null and inventory.has_method("add_item"):
+		inventory.add_item(item_id, qty)
 
 
 func _try_place() -> void:
