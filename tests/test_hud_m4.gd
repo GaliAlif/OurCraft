@@ -813,3 +813,97 @@ func test_implicit_bag_close_resets_forge_pos_and_nearest_forge_fallback() -> St
 	if started_positions.size() != 1 or started_positions[0] != forge_b:
 		return "Expected forge_started once at %s (none when no forge nearby), got %s" % [str(forge_b), str(started_positions)]
 	return "OK"
+
+
+func test_qian_kun_unified_dock_menu_badge_and_rarity() -> String:
+	var _Store := preload("res://scripts/world/station_store.gd")
+	var p = _Player.new()
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var store = _Store.new()
+	var hud = _Hud.new()
+	hud.player_body = p
+	hud.inventory = inv
+	hud.skill_system = sk
+	hud.station_store = store
+	add_child(p); add_child(inv); add_child(sk); add_child(store); add_child(hud)
+	hud._ready()
+
+	# 1. Verify dock mini menu buttons and bag medallion exist with FOCUS_NONE.
+	var required_keys: Array[String] = ["tas", "craft", "skill", "pause"]
+	for k in required_keys:
+		if not hud._dock_menu_buttons.has(k) or hud._dock_menu_buttons[k] == null:
+			hud.queue_free(); store.free(); sk.free(); inv.free(); p.queue_free()
+			return "Missing dock menu button '%s'" % k
+		if hud._dock_menu_buttons[k].focus_mode != Control.FOCUS_NONE:
+			hud.queue_free(); store.free(); sk.free(); inv.free(); p.queue_free()
+			return "Dock menu button '%s' must use FOCUS_NONE" % k
+	if hud._dock_bag_medallion == null or hud._dock_bag_medallion.focus_mode != Control.FOCUS_NONE:
+		hud.queue_free(); store.free(); sk.free(); inv.free(); p.queue_free()
+		return "Missing _dock_bag_medallion or focus_mode != FOCUS_NONE"
+
+	# 2. Verify dock geometry matches Qian Kun Nusantara spec (690px wide, flush stats strip).
+	var dock_top: float = hud.get_hotbar_dock_offset_top_for_test()
+	var dock_geom_ok: bool = (
+		is_equal_approx(hud._hotbar_dock.offset_left, -345.0)
+		and is_equal_approx(hud._hotbar_dock.offset_right, 345.0)
+		and is_equal_approx(dock_top, -72.0)
+		and is_equal_approx(hud._hotbar_dock.offset_bottom, -10.0)
+		and is_equal_approx(hud._stats_panel.offset_left, -345.0)
+		and is_equal_approx(hud._stats_panel.offset_right, 345.0)
+		and is_equal_approx(hud._stats_panel.offset_top, -96.0)
+		and is_equal_approx(hud._stats_panel.offset_bottom, -72.0)
+		and hud._stats_panel.get_combined_minimum_size().x <= 690.0
+		and hud._hotbar_dock.get_combined_minimum_size().x <= 690.0
+		and is_equal_approx(hud._active_block_label.offset_top, -126.0)
+		and is_equal_approx(hud._active_block_label.offset_bottom, -102.0)
+		and is_equal_approx(hud._toast_box.offset_bottom, -104.0)
+	)
+
+	# 3. Clicking mini buttons opens matching tabs and respects Pause & Peti modal safety.
+	hud.trigger_dock_button_for_test("craft")
+	var craft_ok: bool = hud.is_bag_open() and hud.get_bag_tab() == 1
+	hud.trigger_dock_button_for_test("pause")
+	var pause_ok: bool = hud.is_pause_open() and (not hud.is_bag_open())
+	hud.trigger_dock_button_for_test("tas")
+	var blocked_tas_ok: bool = hud.is_pause_open() and (not hud.is_bag_open())
+	hud.trigger_dock_button_for_test("craft")
+	var blocked_craft_ok: bool = hud.is_pause_open() and (not hud.is_bag_open())
+	hud.trigger_dock_button_for_test("skill")
+	var blocked_skill_ok: bool = hud.is_pause_open() and (not hud.is_bag_open())
+	hud.trigger_dock_button_for_test("medallion")
+	var blocked_med_ok: bool = hud.is_pause_open() and (not hud.is_bag_open())
+	hud.trigger_dock_button_for_test("pause")
+	var unpause_ok: bool = not hud.is_pause_open()
+
+	hud.open_chest_panel(Vector3i(2, 10, 2))
+	hud.trigger_dock_button_for_test("tas")
+	var chest_to_tas_ok: bool = (not hud.is_chest_open()) and hud.is_bag_open() and hud.get_bag_tab() == 0
+	hud.trigger_dock_button_for_test("medallion")
+	var med_close_ok: bool = not hud.is_bag_open()
+	hud.trigger_dock_button_for_test("medallion")
+	var med_open_ok: bool = hud.is_bag_open()
+
+	# 4. Badge tracks occupied slot count ("2/32") and inactive RARITY_PUSAKA slot uses _style_slot_pusaka.
+	inv.add_item(_Blocks.BATU, 8)
+	inv.add_item(_Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	var badge_txt: String = hud.get_dock_bag_badge_text_for_test()
+	var slot0_style: StyleBox = hud._slot_panels[0].get_theme_stylebox("panel")
+	var slot1_style: StyleBox = hud._slot_panels[1].get_theme_stylebox("panel")
+
+	hud.queue_free(); store.free(); sk.free(); inv.free(); p.queue_free()
+	if not dock_geom_ok:
+		return "Qian Kun dock geometry mismatch or overflowed 690px"
+	if not craft_ok or not pause_ok or not unpause_ok:
+		return "Dock buttons failed (craft=%s, pause=%s, unpause=%s)" % [str(craft_ok), str(pause_ok), str(unpause_ok)]
+	if not blocked_tas_ok or not blocked_craft_ok or not blocked_skill_ok or not blocked_med_ok:
+		return "Dock buttons bypassed Pause modal (tas=%s, craft=%s, skill=%s, med=%s)" % [str(blocked_tas_ok), str(blocked_craft_ok), str(blocked_skill_ok), str(blocked_med_ok)]
+	if not chest_to_tas_ok or not med_close_ok or not med_open_ok:
+		return "Dock chest/medallion toggle failed (chest_to_tas=%s, close=%s, open=%s)" % [str(chest_to_tas_ok), str(med_close_ok), str(med_open_ok)]
+	if badge_txt != "2/32":
+		return "Expected dock bag badge '2/32', got '%s'" % badge_txt
+	if slot0_style != hud._style_slot_active:
+		return "Expected active hotbar slot 0 to keep _style_slot_active"
+	if slot1_style != hud._style_slot_pusaka:
+		return "Expected inactive RARITY_PUSAKA hotbar slot 1 to use _style_slot_pusaka"
+	return "OK"

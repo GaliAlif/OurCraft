@@ -169,14 +169,18 @@ func test_hud_layout_no_overlaps_at_1152x648() -> String:
 	var hud: CanvasLayer = HudScript.new()
 	add_child(hud)
 	hud._build_ui()
-	# Verify _stats_panel sits strictly above bottom hotbar (hotbar starts at offset_top = -84).
+	# Verify _stats_panel sits flush on or above the unified Qian Kun bottom dock.
+	var stats_top: float = hud._stats_panel.offset_top
 	var stats_bottom: float = hud._stats_panel.offset_bottom
+	var dock_top: float = hud.get_hotbar_dock_offset_top_for_test()
 	# Verify _hint_label sits below top-left clock pill (y >= 44) and _warning_banner sits below _hint_label.
 	var hint_top: float = hud._hint_label.offset_top
 	var warn_top: float = hud._warning_banner.offset_top
 	hud.queue_free()
-	if stats_bottom > -90.0:
-		return "_stats_panel bottom (%.1f) overlaps hotbar (-84)" % stats_bottom
+	if stats_bottom > dock_top:
+		return "_stats_panel bottom (%.1f) overlaps hotbar dock (%.1f)" % [stats_bottom, dock_top]
+	if stats_top < -100.0:
+		return "_stats_panel top (%.1f) exceeds compact dock ceiling (-100.0)" % stats_top
 	if hint_top < 44.0:
 		return "_hint_label top (%.1f) overlaps top-left clock / creative badge" % hint_top
 	if warn_top < hint_top + 22.0:

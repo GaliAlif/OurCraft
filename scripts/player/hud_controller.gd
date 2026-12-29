@@ -57,9 +57,13 @@ var _last_active_key: String = ""
 var _mining_bar: ProgressBar
 var _interact_prompt_panel: PanelContainer
 var _interact_prompt_label: Label
+var _hotbar_dock: PanelContainer
 var _slot_panels: Array[PanelContainer] = []
 var _slot_icons: Array[TextureRect] = []
 var _slot_labels: Array[Label] = []
+var _dock_menu_buttons: Dictionary = {}
+var _dock_bag_medallion: Button
+var _dock_bag_count_label: Label
 var _toast_box: VBoxContainer
 
 var _bag_panel: PanelContainer
@@ -144,6 +148,15 @@ var _style_slot_langka: StyleBox
 var _style_slot_pusaka: StyleBox
 var _style_panel_frame: StyleBox
 var _style_pill: StyleBox
+var _style_dock_frame: StyleBox
+var _style_stats_band: StyleBox
+var _style_dock_btn_idle: StyleBox
+var _style_dock_btn_hover: StyleBox
+var _style_dock_btn_pressed: StyleBox
+var _style_medallion_idle: StyleBox
+var _style_medallion_hover: StyleBox
+var _style_medallion_pressed: StyleBox
+var _style_medallion_badge: StyleBoxFlat
 
 var _debug_visible: bool = false
 var _bag_open: bool = false
@@ -332,6 +345,32 @@ func _build_ui() -> void:
 	_style_slot_pusaka = _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(_Items.RARITY_PUSAKA), 2, 4)
 	_style_panel_frame = _UiTheme.make_nine_patch_style("panel_frame", 4, 10)
 	_style_pill = _UiTheme.make_nine_patch_style("pill_dark", 4, 6)
+	_style_dock_frame = _UiTheme.make_nine_patch_style("dock_frame", 4, 6)
+	_style_dock_frame.content_margin_left = 10.0
+	_style_dock_frame.content_margin_right = 10.0
+	_style_dock_frame.content_margin_top = 6.0
+	_style_dock_frame.content_margin_bottom = 6.0
+	_style_stats_band = _UiTheme.make_nine_patch_style("pill_dark", 4, 2)
+	_style_stats_band.content_margin_left = 10.0
+	_style_stats_band.content_margin_right = 10.0
+	_style_stats_band.content_margin_top = 2.0
+	_style_stats_band.content_margin_bottom = 2.0
+	_style_dock_btn_idle = _UiTheme.make_nine_patch_style("slot_idle", 4, 4)
+	_style_dock_btn_hover = _UiTheme.make_nine_patch_style("slot_hover", 4, 4)
+	_style_dock_btn_pressed = _UiTheme.make_nine_patch_style("slot_active", 4, 4)
+	_style_medallion_idle = _make_medallion_style(Color(1.0, 1.0, 1.0, 1.0))
+	_style_medallion_hover = _make_medallion_style(Color(1.16, 1.12, 0.98, 1.0))
+	_style_medallion_pressed = _make_medallion_style(Color(0.86, 0.84, 0.80, 1.0))
+	_style_medallion_badge = _UiTheme.make_flat_style(
+		Color(_UiTheme.COLOR_OUTLINE.r, _UiTheme.COLOR_OUTLINE.g, _UiTheme.COLOR_OUTLINE.b, 0.90),
+		_UiTheme.COLOR_KUNINGAN_DIM,
+		1,
+		0
+	)
+	_style_medallion_badge.content_margin_left = 3.0
+	_style_medallion_badge.content_margin_right = 3.0
+	_style_medallion_badge.content_margin_top = 0.0
+	_style_medallion_badge.content_margin_bottom = 0.0
 
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -484,100 +523,99 @@ func _build_ui() -> void:
 	_warning_banner.add_child(_warning_label)
 	root.add_child(_warning_banner)
 
-	# Symmetric 5-stat survival bar strip right above hotbar (offset_bottom = -92 <= -90)
+	# Slim 5-stat survival strip flush atop the Qian Kun unified dock (690px wide, 24px tall)
 	_stats_panel = PanelContainer.new()
 	_stats_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_stats_panel.offset_left = -238; _stats_panel.offset_top = -150
-	_stats_panel.offset_right = 238; _stats_panel.offset_bottom = -92
+	_stats_panel.offset_left = -345; _stats_panel.offset_top = -96
+	_stats_panel.offset_right = 345; _stats_panel.offset_bottom = -72
 	_stats_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stats_panel.add_theme_stylebox_override("panel", _UiTheme.make_nine_patch_style("pill_dark", 4, 5))
+	_stats_panel.add_theme_stylebox_override("panel", _style_stats_band)
 
 	var s_hbox := HBoxContainer.new()
 	s_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	s_hbox.add_theme_constant_override("separation", 14)
+	s_hbox.add_theme_constant_override("separation", 12)
 	s_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stats_panel.add_child(s_hbox)
 
-	var left_col := VBoxContainer.new()
-	left_col.add_theme_constant_override("separation", 3)
-	left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	s_hbox.add_child(left_col)
+	_hp_bar = _make_icon_bar(s_hbox, "hp", Color(0.86, 0.22, 0.22), 94.0)[1]
+	_hunger_bar = _make_icon_bar(s_hbox, "lapar", Color(0.86, 0.56, 0.20), 90.0)[1]
+	_thirst_bar = _make_icon_bar(s_hbox, "haus", Color(0.22, 0.68, 0.88), 90.0)[1]
 
-	_hp_bar = _make_icon_bar(left_col, "hp", Color(0.86, 0.22, 0.22), 160.0)[1]
-	_hunger_bar = _make_icon_bar(left_col, "lapar", Color(0.86, 0.56, 0.20), 160.0)[1]
-	_thirst_bar = _make_icon_bar(left_col, "haus", Color(0.22, 0.68, 0.88), 160.0)[1]
-
-	var right_col := VBoxContainer.new()
-	right_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	right_col.add_theme_constant_override("separation", 6)
-	right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	s_hbox.add_child(right_col)
-
-	var temp_triple := _make_icon_bar(right_col, "suhu", Color(0.36, 0.78, 0.44), 108.0)
+	var temp_triple := _make_icon_bar(s_hbox, "suhu", Color(0.36, 0.78, 0.44), 72.0)
 	var temp_row: HBoxContainer = temp_triple[0]
 	_temp_bar = temp_triple[1]
 	_temp_fill_style = temp_triple[2]
 	_temp_label = Label.new()
 	_temp_label.text = "Nyaman"
-	_temp_label.custom_minimum_size = Vector2(56, 14)
-	_temp_label.add_theme_font_size_override("font_size", 11)
+	_temp_label.custom_minimum_size = Vector2(46, 14)
+	_temp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_temp_label.add_theme_font_size_override("font_size", 10)
 	_temp_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 	_temp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	temp_row.add_child(_temp_label)
 
-	_stamina_bar = _make_icon_bar(right_col, "stamina", Color(0.82, 0.88, 0.28), 169.0)[1]
+	_stamina_bar = _make_icon_bar(s_hbox, "stamina", Color(0.82, 0.88, 0.28), 94.0)[1]
 	root.add_child(_stats_panel)
 
-	# Aggregated toast pill feed (bottom-right)
+	# Aggregated toast pill feed (bottom-right, clears unified dock)
 	_toast_box = VBoxContainer.new()
 	_toast_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_toast_box.offset_left = -310; _toast_box.offset_top = -260
-	_toast_box.offset_right = -14; _toast_box.offset_bottom = -94
+	_toast_box.offset_left = -310; _toast_box.offset_top = -270
+	_toast_box.offset_right = -14; _toast_box.offset_bottom = -104
 	_toast_box.alignment = BoxContainer.ALIGNMENT_END
 	_toast_box.add_theme_constant_override("separation", 4)
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_toast_box)
 
-	# Fading active item title above survival bars
+	# Fading active item title above Qian Kun survival strip
 	_active_block_label = Label.new()
 	_active_block_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_active_block_label.offset_top = -176; _active_block_label.offset_bottom = -152
+	_active_block_label.offset_top = -126; _active_block_label.offset_bottom = -102
 	_active_block_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_active_block_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_active_block_label.add_theme_font_size_override("font_size", 15)
 	_active_block_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
-	_active_block_label.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+	_active_block_label.add_theme_color_override("font_outline_color", _UiTheme.COLOR_OUTLINE)
 	_active_block_label.add_theme_constant_override("outline_size", 3)
 	_active_block_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_active_block_label)
 
-	# Minecraft-style square 52x52 hotbar (bottom center)
-	var bottom_box := VBoxContainer.new()
-	bottom_box.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom_box.offset_top = -80; bottom_box.offset_bottom = -14
-	bottom_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	bottom_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(bottom_box)
+	# Qian Kun Nusantara unified bottom dock (690px wide, 62px tall, flush beneath _stats_panel)
+	_hotbar_dock = PanelContainer.new()
+	_hotbar_dock.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hotbar_dock.offset_left = -345; _hotbar_dock.offset_top = -72
+	_hotbar_dock.offset_right = 345; _hotbar_dock.offset_bottom = -10
+	_hotbar_dock.mouse_filter = Control.MOUSE_FILTER_STOP
+	_hotbar_dock.add_theme_stylebox_override("panel", _style_dock_frame)
+	root.add_child(_hotbar_dock)
+
+	var dock_hbox := HBoxContainer.new()
+	dock_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	dock_hbox.add_theme_constant_override("separation", 12)
+	dock_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hotbar_dock.add_child(dock_hbox)
 
 	var hbox := HBoxContainer.new()
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 6)
+	hbox.add_theme_constant_override("separation", 4)
+	hbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_box.add_child(hbox)
+	dock_hbox.add_child(hbox)
 
 	for i in range(8):
 		var panel := PanelContainer.new()
-		panel.custom_minimum_size = Vector2(52, 52)
+		panel.custom_minimum_size = Vector2(46, 46)
+		panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 		var cell := Control.new()
-		cell.custom_minimum_size = Vector2(44, 44)
+		cell.custom_minimum_size = Vector2(38, 38)
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(cell)
 
 		var icon := TextureRect.new()
-		icon.position = Vector2(6, 6)
-		icon.size = Vector2(32, 32)
+		icon.position = Vector2(4, 4)
+		icon.size = Vector2(30, 30)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -587,10 +625,10 @@ func _build_ui() -> void:
 
 		var hk := Label.new()
 		hk.text = str(i + 1)
-		hk.position = Vector2(1, -1)
-		hk.add_theme_font_size_override("font_size", 10)
-		hk.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS_DIM)
-		hk.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+		hk.position = Vector2(1, -2)
+		hk.add_theme_font_size_override("font_size", 9)
+		hk.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN_DIM)
+		hk.add_theme_color_override("font_outline_color", _UiTheme.COLOR_OUTLINE)
 		hk.add_theme_constant_override("outline_size", 2)
 		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(hk)
@@ -604,7 +642,7 @@ func _build_ui() -> void:
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		lbl.add_theme_font_size_override("font_size", 11)
 		lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
-		lbl.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+		lbl.add_theme_color_override("font_outline_color", _UiTheme.COLOR_OUTLINE)
 		lbl.add_theme_constant_override("outline_size", 3)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cell.add_child(lbl)
@@ -613,6 +651,93 @@ func _build_ui() -> void:
 		_slot_panels.append(panel)
 		_slot_icons.append(icon)
 		_slot_labels.append(lbl)
+
+	var divider := TextureRect.new()
+	divider.texture = _UiTheme.get_texture("dock_divider")
+	divider.custom_minimum_size = Vector2(10, 42)
+	divider.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	divider.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	divider.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_hbox.add_child(divider)
+
+	var menu_hbox := HBoxContainer.new()
+	menu_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	menu_hbox.add_theme_constant_override("separation", 5)
+	menu_hbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	menu_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_hbox.add_child(menu_hbox)
+
+	var menu_specs: Array[Dictionary] = [
+		{"key": "tas", "icon": "tab_tas", "tip": "Tas & Perlengkapan (E)"},
+		{"key": "craft", "icon": "tab_craft", "tip": "Craft & Tempa"},
+		{"key": "skill", "icon": "tab_skill", "tip": "Skill Karakter"},
+		{"key": "pause", "icon": "tab_pause", "tip": "Pause & Pengaturan (Esc)"},
+	]
+	for spec in menu_specs:
+		var mkey: String = str(spec.key)
+		var mtip: String = str(spec.tip)
+		var mbtn := Button.new()
+		mbtn.custom_minimum_size = Vector2(30, 30)
+		mbtn.focus_mode = Control.FOCUS_NONE
+		mbtn.icon = _UiTheme.get_texture(str(spec.icon))
+		mbtn.expand_icon = true
+		mbtn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mbtn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		mbtn.add_theme_stylebox_override("normal", _style_dock_btn_idle)
+		mbtn.add_theme_stylebox_override("hover", _style_dock_btn_hover)
+		mbtn.add_theme_stylebox_override("pressed", _style_dock_btn_pressed)
+		mbtn.pressed.connect(_on_dock_menu_pressed.bind(mkey))
+		mbtn.mouse_entered.connect(_on_dock_tooltip_hover.bind(mtip))
+		mbtn.mouse_exited.connect(_hide_tooltip)
+		menu_hbox.add_child(mbtn)
+		_dock_menu_buttons[mkey] = mbtn
+
+	var dock_spacer := Control.new()
+	dock_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dock_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dock_hbox.add_child(dock_spacer)
+
+	_dock_bag_medallion = Button.new()
+	_dock_bag_medallion.custom_minimum_size = Vector2(46, 46)
+	_dock_bag_medallion.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_dock_bag_medallion.focus_mode = Control.FOCUS_NONE
+	_dock_bag_medallion.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_dock_bag_medallion.add_theme_stylebox_override("normal", _style_medallion_idle)
+	_dock_bag_medallion.add_theme_stylebox_override("hover", _style_medallion_hover)
+	_dock_bag_medallion.add_theme_stylebox_override("pressed", _style_medallion_pressed)
+	_dock_bag_medallion.pressed.connect(_on_dock_bag_medallion_pressed)
+	_dock_bag_medallion.mouse_entered.connect(_on_dock_tooltip_hover.bind("Tas (E) — Slot Terisi"))
+	_dock_bag_medallion.mouse_exited.connect(_hide_tooltip)
+
+	var med_icon := TextureRect.new()
+	med_icon.texture = _UiTheme.get_texture("tab_tas")
+	med_icon.position = Vector2(11, 6)
+	med_icon.size = Vector2(24, 24)
+	med_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	med_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	med_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	med_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dock_bag_medallion.add_child(med_icon)
+
+	_dock_bag_count_label = Label.new()
+	_dock_bag_count_label.text = "0/32"
+	_dock_bag_count_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_dock_bag_count_label.offset_left = 3; _dock_bag_count_label.offset_top = -15
+	_dock_bag_count_label.offset_right = -3; _dock_bag_count_label.offset_bottom = -2
+	_dock_bag_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dock_bag_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_dock_bag_count_label.clip_text = true
+	_dock_bag_count_label.add_theme_font_size_override("font_size", 9)
+	_dock_bag_count_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	_dock_bag_count_label.add_theme_color_override("font_outline_color", _UiTheme.COLOR_OUTLINE)
+	_dock_bag_count_label.add_theme_constant_override("outline_size", 2)
+	_dock_bag_count_label.add_theme_stylebox_override("normal", _style_medallion_badge)
+	_dock_bag_count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dock_bag_medallion.add_child(_dock_bag_count_label)
+
+	dock_hbox.add_child(_dock_bag_medallion)
 
 	_build_unified_bag_panel(root)
 	_build_chest_panel(root)
@@ -1568,6 +1693,72 @@ func _position_tooltip(anchor_pos: Vector2) -> void:
 		py = vp.y - sz.y - 8.0
 	_tooltip_panel.position = Vector2(maxf(8.0, px), maxf(8.0, py))
 	_tooltip_panel.size = sz
+
+
+func _make_medallion_style(modulate_col: Color) -> StyleBox:
+	var tex: Texture2D = _UiTheme.get_texture("dock_medallion")
+	if tex == null:
+		return _UiTheme.make_flat_style(
+			_UiTheme.COLOR_RIMBA.lightened(0.08 if modulate_col.r > 1.05 else 0.0),
+			_UiTheme.COLOR_KUNINGAN,
+			2,
+			2
+		)
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.modulate_color = modulate_col
+	return sb
+
+
+func _show_tooltip_text(txt: String, anchor_pos: Vector2) -> void:
+	if _tooltip_panel == null or _tooltip_label == null or txt.is_empty():
+		_hide_tooltip()
+		return
+	_tooltip_label.text = txt
+	_tooltip_panel.visible = true
+	_position_tooltip(anchor_pos)
+
+
+func _on_dock_tooltip_hover(txt: String) -> void:
+	if _pause_open:
+		return
+	var vp := get_viewport()
+	var mpos: Vector2 = vp.get_mouse_position() if vp != null else Vector2(576.0, 560.0)
+	_show_tooltip_text(txt, mpos)
+
+
+func _on_dock_menu_pressed(key: String) -> void:
+	_hide_tooltip()
+	if key == "pause":
+		set_pause_open(not _pause_open)
+		return
+	# Never open or switch Menu E behind an active Pause modal.
+	if _pause_open:
+		return
+	var target_tab: int = -1
+	match key:
+		"tas":
+			target_tab = 0
+		"craft":
+			target_tab = 1
+		"skill":
+			target_tab = 2
+	if target_tab < 0:
+		return
+	if _bag_open and _active_tab == target_tab:
+		_set_bag_open(false)
+	elif _bag_open:
+		set_bag_tab(target_tab)
+	else:
+		_active_tab = target_tab
+		_set_bag_open(true)
+
+
+func _on_dock_bag_medallion_pressed() -> void:
+	if _pause_open:
+		return
+	_hide_tooltip()
+	_set_bag_open(not _bag_open)
 
 
 func _show_tooltip_item(
@@ -2624,6 +2815,7 @@ func _refresh_slots() -> void:
 	if _creative_section != null:
 		_creative_section.visible = is_creative
 
+	var used_slots: int = 0
 	for i in range(_slot_panels.size()):
 		var bid: int = _Blocks.UDARA
 		var cnt: int = 0
@@ -2633,6 +2825,8 @@ func _refresh_slots() -> void:
 			bid = int(s.block_id)
 			cnt = int(s.count)
 			r_val = int(s.get("rarity", 0))
+			if bid != _Blocks.UDARA and cnt > 0:
+				used_slots += 1
 		else:
 			var hb: Array[int] = _Blocks.hotbar_blocks()
 			if i < hb.size():
@@ -2663,6 +2857,14 @@ func _refresh_slots() -> void:
 			_slot_panels[i].add_theme_stylebox_override("panel", _get_rarity_slot_style(r_val))
 		else:
 			_slot_panels[i].add_theme_stylebox_override("panel", _style_slot_idle)
+
+	if _dock_bag_count_label != null:
+		if inventory != null and inventory.has_method("get_slot"):
+			for i in range(_slot_panels.size(), 32):
+				var extra_s: Dictionary = inventory.get_slot(i)
+				if int(extra_s.get("block_id", _Blocks.UDARA)) != _Blocks.UDARA and int(extra_s.get("count", 0)) > 0:
+					used_slots += 1
+		_dock_bag_count_label.text = "%d/32" % used_slots
 
 	if _active_block_label != null:
 		var active_bid: int = interactor.get_selected_block() if interactor != null else _Blocks.UDARA
@@ -3213,3 +3415,19 @@ func get_creative_catalog_count_for_test() -> int:
 
 func get_forge_status_text_for_test() -> String:
 	return _forge_status_label.text if _forge_status_label != null else ""
+
+
+func get_dock_bag_badge_text_for_test() -> String:
+	return _dock_bag_count_label.text if _dock_bag_count_label != null else ""
+
+
+func get_hotbar_dock_offset_top_for_test() -> float:
+	return _hotbar_dock.offset_top if _hotbar_dock != null else 999.0
+
+
+func trigger_dock_button_for_test(key: String) -> void:
+	if key == "medallion":
+		if _dock_bag_medallion != null:
+			_dock_bag_medallion.pressed.emit()
+	elif _dock_menu_buttons.has(key) and _dock_menu_buttons[key] != null:
+		(_dock_menu_buttons[key] as Button).pressed.emit()
