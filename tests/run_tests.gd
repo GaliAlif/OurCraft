@@ -24,6 +24,7 @@ const TEST_FILES: Array[String] = [
 	"res://tests/test_held_item_viewmodel.gd",
 	"res://tests/test_ui_assets.gd",
 	"res://tests/test_station_store.gd",
+	"res://tests/test_effects_manager.gd",
 ]
 
 
