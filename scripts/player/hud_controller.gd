@@ -341,6 +341,7 @@ func _apply_active_toggle_style(btn: Button, is_active: bool) -> void:
 		var sb: StyleBox = _style_btn_active if _style_btn_active != null else _UiTheme.make_flat_style(Color(0.26, 0.24, 0.12, 0.98), _UiTheme.COLOR_KUNINGAN, 2, 4)
 		btn.add_theme_stylebox_override("disabled", sb)
 		btn.add_theme_color_override("font_disabled_color", Color(1.0, 0.95, 0.72, 1.0))
+		btn.add_theme_color_override("icon_disabled_color", Color(1.0, 0.98, 0.88, 1.0))
 	else:
 		_apply_button_theme(btn, false)
 
@@ -2256,11 +2257,15 @@ func _on_sort_storage_pressed() -> void:
 	if inventory == null:
 		return
 	_hide_tooltip()
+	var had_swap: bool = _swap_source >= 0
+	_swap_source = -1
 	if inventory.sort_storage_slots():
 		_push_text_toast("sort", "Tas dirapikan")
 		if _sort_btn != null:
 			_flash_button(_sort_btn)
 	else:
+		if had_swap:
+			_refresh_slots()
 		_push_text_toast("sort", "Tas sudah rapi")
 
 

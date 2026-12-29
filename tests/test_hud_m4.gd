@@ -968,17 +968,26 @@ func test_tatsu_three_column_menu_radial_equip_stats_and_sort() -> String:
 	# 4. Sort button merges & sorts storage 8..31 while preserving hotbar 0..7 intact.
 	hud.set_bag_tab(0)
 	inv.clear_all()
-	inv.set_slot_creative(0, _Blocks.BATU)
-	inv.set_slot_creative(3, _Blocks.PASIR)
+	inv._slots[0] = {"block_id": _Blocks.BATU, "count": 4, "rarity": 0, "passive_id": 0}
+	inv._slots[3] = {"block_id": _Blocks.PASIR, "count": 2, "rarity": 0, "passive_id": 0}
 	inv._slots[10] = {"block_id": _Blocks.BATU, "count": 5, "rarity": 0, "passive_id": 0}
 	inv._slots[14] = {"block_id": _Blocks.KAYU_TROPIS, "count": 2, "rarity": 0, "passive_id": 0}
 	inv._slots[20] = {"block_id": _Blocks.BATU, "count": 3, "rarity": 0, "passive_id": 0}
 	var hb0_before: int = int(inv.get_slot(0).block_id)
 	var hb3_before: int = int(inv.get_slot(3).block_id)
+	var hb_seeded: bool = hb0_before == _Blocks.BATU and hb3_before == _Blocks.PASIR
+	hud._swap_source = 10
 	hud.trigger_sort_button_for_test()
 	hud._process(0.25)
+	var swap_cleared: bool = hud._swap_source == -1
 	var sort_style_restored: bool = hud._sort_btn != null and hud._sort_btn.get_theme_stylebox("normal") == hud._style_btn_accent
-	var hb_preserved: bool = int(inv.get_slot(0).block_id) == hb0_before and int(inv.get_slot(3).block_id) == hb3_before
+	var hb0_after: Dictionary = inv.get_slot(0)
+	var hb3_after: Dictionary = inv.get_slot(3)
+	var hb_preserved: bool = (
+		hb_seeded
+		and int(hb0_after.block_id) == _Blocks.BATU and int(hb0_after.count) == 4
+		and int(hb3_after.block_id) == _Blocks.PASIR and int(hb3_after.count) == 2
+	)
 	var merged_batu: int = 0
 	var slot8_filled: bool = int(inv.get_slot(8).block_id) != _Blocks.UDARA
 	var slot20_cleared: bool = int(inv.get_slot(20).block_id) == _Blocks.UDARA
@@ -1006,8 +1015,8 @@ func test_tatsu_three_column_menu_radial_equip_stats_and_sort() -> String:
 		return "Vertical tab 1 must keep bright gold active font_disabled_color"
 	if not craft_inside_ok:
 		return "Tab 1 recipe rows/buttons overflow the right column width"
-	if not hb_preserved or not slot8_filled or not slot20_cleared or merged_batu != 8 or not sort_style_restored:
-		return "Sort button failed (hb=%s, s8=%s, s20_clear=%s, merged_batu=%d, style_ok=%s)" % [str(hb_preserved), str(slot8_filled), str(slot20_cleared), merged_batu, str(sort_style_restored)]
+	if not hb_preserved or not slot8_filled or not slot20_cleared or merged_batu != 8 or not sort_style_restored or not swap_cleared:
+		return "Sort button failed (hb=%s, s8=%s, s20_clear=%s, merged_batu=%d, style_ok=%s, swap_clr=%s)" % [str(hb_preserved), str(slot8_filled), str(slot20_cleared), merged_batu, str(sort_style_restored), str(swap_cleared)]
 	if not hp_txt.contains("64"):
 		return "Expected _menu_stat_labels['hp'] to show '64', got '%s'" % hp_txt
 	return "OK"
