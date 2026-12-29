@@ -126,6 +126,94 @@ func swap_slots(a: int, b: int) -> void:
 	inventory_changed.emit()
 
 
+static func _storage_group_rank(bid: int) -> int:
+	if _Items.is_gear(bid):
+		return 0
+	if _Blocks.is_edible(bid):
+		return 2
+	if not _Blocks.is_placeable(bid):
+		return 1
+	return 3
+
+
+func sort_storage_slots() -> bool:
+	var storage_count: int = TOTAL_SLOTS - HOTBAR_SIZE
+	var stack_totals: Dictionary = {}
+	var entries: Array[Dictionary] = []
+
+	for i in range(HOTBAR_SIZE, TOTAL_SLOTS):
+		var s: Dictionary = _slots[i]
+		var bid: int = int(s.block_id)
+		var cnt: int = int(s.count)
+		if bid == _Blocks.UDARA or cnt <= 0:
+			continue
+		var is_valid: bool = _Items.is_valid_item_id(bid)
+		var max_stack: int = _Items.get_max_stack(bid) if is_valid else 1
+		if max_stack > 1:
+			stack_totals[bid] = int(stack_totals.get(bid, 0)) + cnt
+		else:
+			var is_g: bool = is_valid and _Items.is_gear(bid)
+			entries.append({
+				"block_id": bid,
+				"count": cnt,
+				"rarity": int(s.rarity) if is_g else 0,
+				"passive_id": int(s.passive_id) if is_g else 0,
+			})
+
+	for bid_var in stack_totals.keys():
+		var bid: int = int(bid_var)
+		var rem: int = int(stack_totals[bid_var])
+		var max_stack: int = _Items.get_max_stack(bid)
+		while rem > 0:
+			var put: int = mini(rem, max_stack)
+			entries.append({"block_id": bid, "count": put, "rarity": 0, "passive_id": 0})
+			rem -= put
+
+	if entries.size() > storage_count:
+		return false
+
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ra: int = _storage_group_rank(int(a.block_id))
+		var rb: int = _storage_group_rank(int(b.block_id))
+		if ra != rb:
+			return ra < rb
+		var ida: int = int(a.block_id)
+		var idb: int = int(b.block_id)
+		if ida != idb:
+			return ida < idb
+		var rara: int = int(a.rarity)
+		var rarb: int = int(b.rarity)
+		if rara != rarb:
+			return rara > rarb
+		var cnta: int = int(a.count)
+		var cntb: int = int(b.count)
+		if cnta != cntb:
+			return cnta > cntb
+		return int(a.passive_id) < int(b.passive_id)
+	)
+
+	while entries.size() < storage_count:
+		entries.append(_empty_slot())
+
+	var changed: bool = false
+	for idx in range(storage_count):
+		var slot_idx: int = HOTBAR_SIZE + idx
+		var cur: Dictionary = _slots[slot_idx]
+		var nxt: Dictionary = entries[idx]
+		if (
+			int(cur.block_id) != int(nxt.block_id)
+			or int(cur.count) != int(nxt.count)
+			or int(cur.rarity) != int(nxt.rarity)
+			or int(cur.passive_id) != int(nxt.passive_id)
+		):
+			_slots[slot_idx] = nxt
+			changed = true
+
+	if changed:
+		inventory_changed.emit()
+	return changed
+
+
 func equip_from_slot(slot_index: int) -> bool:
 	if slot_index < 0 or slot_index >= TOTAL_SLOTS:
 		return false

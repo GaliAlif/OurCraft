@@ -1,6 +1,7 @@
 extends Node
 
 const BlockRegistryScript := preload("res://scripts/core/block_registry.gd")
+const ItemCatalogScript := preload("res://scripts/core/item_catalog.gd")
 const InventoryScript := preload("res://scripts/player/inventory.gd")
 
 
@@ -180,4 +181,95 @@ func test_hud_layout_no_overlaps_at_1152x648() -> String:
 		return "_hint_label top (%.1f) overlaps top-left clock / creative badge" % hint_top
 	if warn_top < hint_top + 22.0:
 		return "_warning_banner top (%.1f) overlaps _hint_label (%.1f)" % [warn_top, hint_top]
+	return "OK"
+
+
+func test_sort_storage_slots_merges_preserves_hotbar_and_metadata() -> String:
+	var inv: Node = InventoryScript.new()
+	add_child(inv)
+
+	var slots: Array = []
+	for _i in range(InventoryScript.TOTAL_SLOTS):
+		slots.append({"block_id": BlockRegistryScript.UDARA, "count": 0, "rarity": 0, "passive_id": 0})
+
+	# Seed hotbar boundaries (0 and 7) that must remain untouched.
+	slots[0] = {"block_id": BlockRegistryScript.PASIR, "count": 5, "rarity": 0, "passive_id": 0}
+	slots[7] = {"block_id": BlockRegistryScript.BATU, "count": 3, "rarity": 0, "passive_id": 0}
+
+	# Seed fragmented storage slots (8..31) with an explicit gap at slot 9.
+	slots[8] = {"block_id": BlockRegistryScript.BATU, "count": 10, "rarity": 0, "passive_id": 0}
+	slots[10] = {"block_id": ItemCatalogScript.BELIUNG_BESI, "count": 1, "rarity": ItemCatalogScript.RARITY_LANGKA, "passive_id": ItemCatalogScript.PASSIVE_NONE}
+	slots[11] = {"block_id": BlockRegistryScript.BATU, "count": 60, "rarity": 0, "passive_id": 0}
+	slots[12] = {"block_id": BlockRegistryScript.NASI_PANGGANG, "count": 4, "rarity": 0, "passive_id": 0}
+	slots[13] = {"block_id": ItemCatalogScript.BELIUNG_PUSAKA, "count": 1, "rarity": ItemCatalogScript.RARITY_PUSAKA, "passive_id": ItemCatalogScript.PASSIVE_BELIUNG_BARA}
+	slots[14] = {"block_id": ItemCatalogScript.TABUNG_AIR, "count": 1, "rarity": 0, "passive_id": 0}
+	slots[15] = {"block_id": ItemCatalogScript.TABUNG_AIR, "count": 1, "rarity": 0, "passive_id": 0}
+	inv.from_dict({"slots": slots})
+
+	var changed_count: Array[int] = [0]
+	inv.inventory_changed.connect(func() -> void:
+		changed_count[0] += 1
+	)
+
+	var first_changed: bool = inv.sort_storage_slots()
+	var signals_after_first: int = changed_count[0]
+	var second_changed: bool = inv.sort_storage_slots()
+	var signals_after_second: int = changed_count[0]
+
+	var s0: Dictionary = inv.get_slot(0)
+	var s7: Dictionary = inv.get_slot(7)
+	var s8: Dictionary = inv.get_slot(8)
+	var s9: Dictionary = inv.get_slot(9)
+	var s10: Dictionary = inv.get_slot(10)
+	var s11: Dictionary = inv.get_slot(11)
+	var s12: Dictionary = inv.get_slot(12)
+	var s13: Dictionary = inv.get_slot(13)
+	var s14: Dictionary = inv.get_slot(14)
+
+	var total_pasir: int = inv.count_item(BlockRegistryScript.PASIR)
+	var total_batu: int = inv.count_item(BlockRegistryScript.BATU)
+	var total_besi_pick: int = inv.count_item(ItemCatalogScript.BELIUNG_BESI)
+	var total_pusaka_pick: int = inv.count_item(ItemCatalogScript.BELIUNG_PUSAKA)
+	var total_tabung: int = inv.count_item(ItemCatalogScript.TABUNG_AIR)
+	var total_nasi: int = inv.count_item(BlockRegistryScript.NASI_PANGGANG)
+
+	var non_empty_tail: int = 0
+	for i in range(15, InventoryScript.TOTAL_SLOTS):
+		if int(inv.get_slot(i).block_id) != BlockRegistryScript.UDARA or int(inv.get_slot(i).count) != 0:
+			non_empty_tail += 1
+	var non_empty_hotbar_mid: int = 0
+	for i in range(1, 7):
+		if int(inv.get_slot(i).block_id) != BlockRegistryScript.UDARA or int(inv.get_slot(i).count) != 0:
+			non_empty_hotbar_mid += 1
+
+	inv.queue_free()
+
+	if not first_changed or signals_after_first != 1:
+		return "expected first sort_storage_slots() -> true with 1 signal, got %s and %d" % [str(first_changed), signals_after_first]
+	if second_changed or signals_after_second != 1:
+		return "expected second sort_storage_slots() -> false with no extra signal, got %s and %d" % [str(second_changed), signals_after_second]
+	if int(s0.block_id) != BlockRegistryScript.PASIR or int(s0.count) != 5:
+		return "hotbar slot 0 mutated: %s" % [s0]
+	if int(s7.block_id) != BlockRegistryScript.BATU or int(s7.count) != 3:
+		return "hotbar slot 7 mutated: %s" % [s7]
+	if non_empty_hotbar_mid != 0:
+		return "hotbar slots 1..6 mutated: %d non-empty" % non_empty_hotbar_mid
+	if int(s8.block_id) != ItemCatalogScript.BELIUNG_BESI or int(s8.count) != 1 or int(s8.rarity) != ItemCatalogScript.RARITY_LANGKA or int(s8.passive_id) != ItemCatalogScript.PASSIVE_NONE:
+		return "expected slot 8 = BELIUNG_BESI Langka, got %s" % [s8]
+	if int(s9.block_id) != ItemCatalogScript.BELIUNG_PUSAKA or int(s9.count) != 1 or int(s9.rarity) != ItemCatalogScript.RARITY_PUSAKA or int(s9.passive_id) != ItemCatalogScript.PASSIVE_BELIUNG_BARA:
+		return "expected slot 9 = BELIUNG_PUSAKA Pusaka/Beliung Bara, got %s" % [s9]
+	if int(s10.block_id) != ItemCatalogScript.TABUNG_AIR or int(s10.count) != 1:
+		return "expected slot 10 = TABUNG_AIR x1, got %s" % [s10]
+	if int(s11.block_id) != ItemCatalogScript.TABUNG_AIR or int(s11.count) != 1:
+		return "expected slot 11 = TABUNG_AIR x1, got %s" % [s11]
+	if int(s12.block_id) != BlockRegistryScript.NASI_PANGGANG or int(s12.count) != 4:
+		return "expected slot 12 = NASI_PANGGANG x4, got %s" % [s12]
+	if int(s13.block_id) != BlockRegistryScript.BATU or int(s13.count) != 64:
+		return "expected slot 13 = BATU x64, got %s" % [s13]
+	if int(s14.block_id) != BlockRegistryScript.BATU or int(s14.count) != 6:
+		return "expected slot 14 = BATU x6, got %s" % [s14]
+	if non_empty_tail != 0:
+		return "expected slots 15..31 empty, found %d non-empty" % non_empty_tail
+	if total_pasir != 5 or total_batu != 73 or total_besi_pick != 1 or total_pusaka_pick != 1 or total_tabung != 2 or total_nasi != 4:
+		return "item totals not conserved: pasir=%d batu=%d besi=%d pusaka=%d tabung=%d nasi=%d" % [total_pasir, total_batu, total_besi_pick, total_pusaka_pick, total_tabung, total_nasi]
 	return "OK"
