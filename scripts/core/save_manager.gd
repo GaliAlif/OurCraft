@@ -108,6 +108,8 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 	var wx: Node = refs.get("weather_system", null)
 	var player: Node = refs.get("player_body", null)
 	var audio: Node = refs.get("audio_manager", null)
+	var stations: Node = refs.get("station_store", null)
+	var station_data: Dictionary = stations.to_dict() if (stations != null and stations.has_method("to_dict")) else {"chests": {}, "furnaces": {}}
 
 	var ppos: Vector3 = refs.get("player_pos", player.position if player != null else Vector3(8.5, 32.0, 8.5))
 	var pyaw: float = float(refs.get("player_yaw", player.rotation.y if player != null else 0.0))
@@ -142,6 +144,8 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 		},
 		"deltas": cm.get_delta_snapshot() if (cm != null and cm.has_method("get_delta_snapshot")) else {},
 		"campfires": cm.get_campfire_snapshot() if (cm != null and cm.has_method("get_campfire_snapshot")) else [],
+		"chests": station_data.get("chests", {}),
+		"furnaces": station_data.get("furnaces", {}),
 	}
 
 
@@ -157,6 +161,7 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 	var wx: Node = refs.get("weather_system", null)
 	var player: Node = refs.get("player_body", null)
 	var audio: Node = refs.get("audio_manager", null)
+	var stations: Node = refs.get("station_store", null)
 
 	if phys != null and phys.has_method("clear_queues"):
 		phys.clear_queues()
@@ -169,6 +174,15 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 			cm.reset_world(new_seed, deltas, campfires)
 		if cm.has_method("set_render_distance"):
 			cm.set_render_distance(_safe_int(state.get("render_distance", 5), 5))
+
+	if stations != null:
+		if stations.has_method("from_dict"):
+			stations.from_dict({
+				"chests": state.get("chests", {}) if state.get("chests", {}) is Dictionary else {},
+				"furnaces": state.get("furnaces", {}) if state.get("furnaces", {}) is Dictionary else {},
+			})
+		elif stations.has_method("clear_all"):
+			stations.clear_all()
 
 	if dn != null:
 		dn.time_of_day = fposmod(_safe_float(state.get("time_of_day", 0.28), 0.28), 1.0)

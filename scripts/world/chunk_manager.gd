@@ -15,7 +15,11 @@ const CARDINAL_DIRS: Array[Vector2i] = [
 	Vector2i(0, 1),
 ]
 const MAX_CAMPFIRE_LIGHTS: int = 6
+const MAX_STATION_LIGHTS: int = 8
 const CAMPFIRE_LIGHT_RANGE: float = 24.0
+const STATION_LIGHT_OMNI_RANGE: float = 12.0
+const PROXY_POP_IN_DURATION: float = 0.10
+const PROXY_POP_IN_START_SCALE: float = 0.85
 const PRIORITY_EXTRA_UPLOADS: int = 4
 const PRIORITY_EXTRA_INFLIGHT: int = 1
 
@@ -29,6 +33,8 @@ const PRIORITY_EXTRA_INFLIGHT: int = 1
 @export var cutout_material: Material
 @export var translucent_material: Material
 @export var emissive_material: Material
+@export var emissive_cutout_material: Material
+@export var station_store: Node
 @export var viewer: Node3D
 
 var _world_gen: RefCounted
@@ -56,9 +62,11 @@ var _last_stream_chunk: Vector2i = Vector2i(999999, 999999)
 var _desired_coords: Array[Vector2i] = []
 
 var _campfires: Dictionary = {} # Vector3i -> bool
+var _torches: Dictionary = {} # Vector3i -> bool
 var _last_campfire_pos: Vector3i = Vector3i.ZERO
 var _has_last_campfire: bool = false
-var _campfire_light_pool: Array[OmniLight3D] = []
+var _station_light_pool: Array[OmniLight3D] = []
+var _active_station_lights: int = 0
 var _active_campfire_lights: int = 0
 var _flicker_time: float = 0.0
 
@@ -180,7 +188,8 @@ func _remesh_chunk_sync(coord: Vector2i, with_collision: bool) -> void:
 	var ver: int = int(_chunk_version.get(coord, 0)) + 1
 	_chunk_version[coord] = ver
 	var slices: Dictionary = _collect_neighbor_slices(coord)
-	var mesh_data: Dictionary = _Mesher.build_mesh_data(_chunks[coord], slices)
+	var lit_map: Dictionary = _get_lit_furnaces_snapshot(coord)
+	var mesh_data: Dictionary = _Mesher.build_mesh_data(_chunks[coord], slices, lit_map)
 	_upload_chunk_mesh(coord, mesh_data, with_collision, ver)
 	_dirty_mesh.erase(coord)
 	_priority_dirty.erase(coord)
@@ -194,10 +203,12 @@ func update_viewer_position(world_pos: Vector3) -> void:
 
 func _process(delta: float) -> void:
 	_flicker_time += delta
+	if not _placement_proxies.is_empty():
+		_update_proxy_pop_ins(delta)
 	if viewer != null and is_instance_valid(viewer):
 		update_viewer_position(viewer.global_position)
-		if not _campfires.is_empty() or _active_campfire_lights > 0:
-			refresh_campfire_lights(viewer.global_position)
+		if not _campfires.is_empty() or not _torches.is_empty() or _has_lit_furnaces() or _active_station_lights > 0:
+			refresh_station_lights(viewer.global_position)
 
 	_cleanup_completed_task_ids()
 	_drain_completed_gen()
@@ -362,10 +373,11 @@ func _schedule_mesh_tasks() -> void:
 
 		var snap = _chunks[coord].duplicate_data()
 		var slices: Dictionary = _collect_neighbor_slices(coord)
+		var lit_map: Dictionary = _get_lit_furnaces_snapshot(coord)
 		var ver: int = int(_chunk_version.get(coord, 0))
 
 		var tid: int = WorkerThreadPool.add_task(func() -> void:
-			var mesh_data: Dictionary = _Mesher.build_mesh_data(snap, slices)
+			var mesh_data: Dictionary = _Mesher.build_mesh_data(snap, slices, lit_map)
 			_mutex.lock()
 			if not _shutting_down:
 				_completed_mesh.append({"coord": coord, "mesh": mesh_data, "version": ver, "priority": is_prio})
@@ -471,6 +483,7 @@ func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: 
 	_append_surface(arr_mesh, mesh_data.get("cutout", {}), cutout_material)
 	_append_surface(arr_mesh, mesh_data.get("translucent", {}), translucent_material)
 	_append_surface(arr_mesh, mesh_data.get("emissive", {}), emissive_material)
+	_append_surface(arr_mesh, mesh_data.get("emissive_cutout", {}), emissive_cutout_material)
 	mi.mesh = arr_mesh
 
 	var col_faces: PackedVector3Array = mesh_data.get("collision_faces", PackedVector3Array())
@@ -501,8 +514,12 @@ func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: 
 
 
 func _material_for_proxy(block_id: int) -> Material:
+	if _Blocks.is_emissive_cutout(block_id):
+		return emissive_cutout_material
 	if _Blocks.is_emissive(block_id):
 		return emissive_material
+	if _Blocks.is_translucent_surface(block_id):
+		return translucent_material
 	if _Blocks.is_cutout(block_id):
 		return cutout_material
 	return opaque_material
@@ -522,6 +539,7 @@ func _spawn_placement_proxy(wpos: Vector3i, block_id: int, coord: Vector2i, ver:
 	var mi := MeshInstance3D.new()
 	mi.name = "Proxy_%d_%d_%d" % [wpos.x, wpos.y, wpos.z]
 	mi.position = Vector3(float(wpos.x) + 0.5, float(wpos.y) + 0.5, float(wpos.z) + 0.5)
+	mi.scale = Vector3.ONE * PROXY_POP_IN_START_SCALE
 	mi.mesh = mesh
 	mi.material_override = _material_for_proxy(block_id)
 
@@ -535,7 +553,22 @@ func _spawn_placement_proxy(wpos: Vector3i, block_id: int, coord: Vector2i, ver:
 		mi.add_child(body)
 
 	add_child(mi)
-	_placement_proxies[wpos] = {"node": mi, "coord": coord, "version": ver}
+	_placement_proxies[wpos] = {"node": mi, "coord": coord, "version": ver, "age": 0.0}
+
+
+func _update_proxy_pop_ins(delta: float) -> void:
+	for entry in _placement_proxies.values():
+		var age: float = float(entry.get("age", PROXY_POP_IN_DURATION))
+		if age >= PROXY_POP_IN_DURATION:
+			continue
+		age = minf(PROXY_POP_IN_DURATION, age + maxf(0.0, delta))
+		entry["age"] = age
+		var node: Node3D = entry.get("node", null) as Node3D
+		if node != null and is_instance_valid(node):
+			var t: float = clampf(age / PROXY_POP_IN_DURATION, 0.0, 1.0)
+			var eased: float = 1.0 - (1.0 - t) * (1.0 - t)
+			var s: float = lerpf(PROXY_POP_IN_START_SCALE, 1.0, eased)
+			node.scale = Vector3(s, s, s)
 
 
 func _remove_placement_proxy(wpos: Vector3i) -> void:
@@ -594,43 +627,126 @@ func get_biome_at_world(world_pos: Vector3) -> int:
 	return _world_gen.get_biome_at(floori(world_pos.x), floori(world_pos.z))
 
 
-func _ensure_campfire_light_pool() -> void:
-	if not _campfire_light_pool.is_empty():
+func _get_lit_furnaces_snapshot(coord: Vector2i) -> Dictionary:
+	if station_store != null and station_store.has_method("get_lit_furnaces_in_chunk"):
+		return station_store.get_lit_furnaces_in_chunk(coord)
+	return {}
+
+
+func _has_lit_furnaces() -> bool:
+	if station_store != null and station_store.has_method("get_all_lit_furnace_positions"):
+		return not station_store.get_all_lit_furnace_positions().is_empty()
+	return false
+
+
+func mark_furnace_visual_dirty(wpos: Vector3i) -> void:
+	var coord := _Math.world_to_chunk(wpos.x, wpos.z)
+	if _chunks.has(coord):
+		_mark_dirty(coord, true)
+
+
+func _get_nearby_positions(pos_dict: Dictionary, pos: Vector3, max_count: int) -> Array[Vector3i]:
+	var out: Array[Vector3i] = []
+	if max_count <= 0 or pos_dict.is_empty():
+		return out
+	var max_dist_sq: float = CAMPFIRE_LIGHT_RANGE * CAMPFIRE_LIGHT_RANGE
+	var candidates: Array[Dictionary] = []
+	for raw_pos in pos_dict.keys():
+		var wp: Vector3i = raw_pos
+		var p := Vector3(float(wp.x) + 0.5, float(wp.y) + 0.5, float(wp.z) + 0.5)
+		var dsq: float = p.distance_squared_to(pos)
+		if dsq <= max_dist_sq:
+			candidates.append({"wpos": wp, "dsq": dsq})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.dsq) < float(b.dsq))
+	for i in range(mini(max_count, candidates.size())):
+		out.append(candidates[i].wpos)
+	return out
+
+
+func get_nearby_torch_positions(pos: Vector3, max_count: int = 8) -> Array[Vector3i]:
+	return _get_nearby_positions(_torches, pos, max_count)
+
+
+func get_nearby_campfire_positions(pos: Vector3, max_count: int = 8) -> Array[Vector3i]:
+	return _get_nearby_positions(_campfires, pos, max_count)
+
+
+func _ensure_station_light_pool() -> void:
+	if not _station_light_pool.is_empty():
 		return
-	for i in range(MAX_CAMPFIRE_LIGHTS):
+	for i in range(MAX_STATION_LIGHTS):
 		var light := OmniLight3D.new()
-		light.name = "CampfireLight_%d" % i
+		light.name = "StationLight_%d" % i
 		light.light_color = Color(1.0, 0.62, 0.24)
 		light.light_energy = 2.0
-		light.omni_range = 11.0
+		light.omni_range = STATION_LIGHT_OMNI_RANGE
 		light.omni_attenuation = 1.4
 		light.shadow_enabled = false
 		light.visible = false
 		add_child(light)
-		_campfire_light_pool.append(light)
+		_station_light_pool.append(light)
 
 
-func refresh_campfire_lights(viewer_pos: Vector3) -> void:
-	_ensure_campfire_light_pool()
+func refresh_station_lights(viewer_pos: Vector3) -> void:
+	_ensure_station_light_pool()
 	var max_dist_sq: float = CAMPFIRE_LIGHT_RANGE * CAMPFIRE_LIGHT_RANGE
 	var nearby: Array[Dictionary] = []
+
+	var camp_candidates: Array[Dictionary] = []
 	for cpos in _campfires.keys():
 		var p := Vector3(float(cpos.x) + 0.5, float(cpos.y) + 1.15, float(cpos.z) + 0.5)
 		var dsq: float = p.distance_squared_to(viewer_pos)
 		if dsq <= max_dist_sq:
-			nearby.append({"pos": p, "dsq": dsq})
+			camp_candidates.append({"kind": 0, "pos": p, "dsq": dsq})
+	camp_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.dsq) < float(b.dsq))
+	for i in range(mini(MAX_CAMPFIRE_LIGHTS, camp_candidates.size())):
+		nearby.append(camp_candidates[i])
+
+	for tpos in _torches.keys():
+		var tp := Vector3(float(tpos.x) + 0.5, float(tpos.y) + 0.78, float(tpos.z) + 0.5)
+		var tdsq: float = tp.distance_squared_to(viewer_pos)
+		if tdsq <= max_dist_sq:
+			nearby.append({"kind": 1, "pos": tp, "dsq": tdsq})
+
+	if station_store != null and station_store.has_method("get_all_lit_furnace_positions"):
+		for fpos in station_store.get_all_lit_furnace_positions():
+			var fp := Vector3(float(fpos.x) + 0.5, float(fpos.y) + 0.55, float(fpos.z) + 1.18)
+			var fdsq: float = fp.distance_squared_to(viewer_pos)
+			if fdsq <= max_dist_sq:
+				nearby.append({"kind": 2, "pos": fp, "dsq": fdsq})
 
 	nearby.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.dsq) < float(b.dsq))
-	var count: int = mini(MAX_CAMPFIRE_LIGHTS, nearby.size())
-	_active_campfire_lights = count
-	for i in range(MAX_CAMPFIRE_LIGHTS):
-		var light: OmniLight3D = _campfire_light_pool[i]
+	var count: int = mini(MAX_STATION_LIGHTS, nearby.size())
+	var camp_count: int = 0
+	_active_station_lights = count
+	for i in range(MAX_STATION_LIGHTS):
+		var light: OmniLight3D = _station_light_pool[i]
 		if i < count:
-			light.position = nearby[i].pos
-			light.light_energy = 1.9 + sin(_flicker_time * 7.5 + float(i) * 1.7) * 0.22
+			var entry: Dictionary = nearby[i]
+			var kind: int = int(entry.kind)
+			light.position = entry.pos
+			if kind == 0:
+				camp_count += 1
+				light.light_color = Color(1.0, 0.62, 0.24)
+				light.light_energy = 1.9 + sin(_flicker_time * 7.5 + float(i) * 1.7) * 0.22
+			elif kind == 1:
+				light.light_color = Color(1.0, 0.72, 0.34)
+				light.light_energy = 1.55 + sin(_flicker_time * 8.2 + float(i) * 2.1) * 0.18
+			else:
+				light.light_color = Color(1.0, 0.56, 0.20)
+				light.light_energy = 1.65 + sin(_flicker_time * 6.8 + float(i) * 1.4) * 0.16
 			light.visible = true
 		else:
 			light.visible = false
+	_active_campfire_lights = camp_count
+
+
+func refresh_campfire_lights(viewer_pos: Vector3) -> void:
+	refresh_station_lights(viewer_pos)
+
+
+func get_active_station_light_count() -> int:
+	return _active_station_lights
 
 
 func get_active_campfire_light_count() -> int:
@@ -703,6 +819,11 @@ func set_block_world(wpos: Vector3i, block_id: int, immediate: bool = false) -> 
 		_campfires.erase(wpos)
 		if _has_last_campfire and _last_campfire_pos == wpos:
 			_has_last_campfire = false
+
+	if block_id == _Blocks.OBOR_BAMBU:
+		_torches[wpos] = true
+	elif prev_id == _Blocks.OBOR_BAMBU:
+		_torches.erase(wpos)
 
 	if not _deltas.has(coord):
 		_deltas[coord] = {}
@@ -860,9 +981,11 @@ func reset_world(new_seed: int, delta_snapshot: Dictionary = {}, campfire_coords
 	_chunks.clear()
 	_deltas.clear()
 	_campfires.clear()
+	_torches.clear()
 	_has_last_campfire = false
+	_active_station_lights = 0
 	_active_campfire_lights = 0
-	for light in _campfire_light_pool:
+	for light in _station_light_pool:
 		if is_instance_valid(light):
 			light.visible = false
 
@@ -893,6 +1016,9 @@ func reset_world(new_seed: int, delta_snapshot: Dictionary = {}, campfire_coords
 			if bid < _Blocks.UDARA or bid > _Blocks.MAX_BLOCK_ID:
 				continue
 			clean_map[idx] = bid
+			if bid == _Blocks.OBOR_BAMBU:
+				var tl: Vector3i = _Math.index_to_local(idx)
+				_torches[Vector3i(coord.x * _Math.CHUNK_W + tl.x, tl.y, coord.y * _Math.CHUNK_D + tl.z)] = true
 		if not clean_map.is_empty():
 			_deltas[coord] = clean_map
 
