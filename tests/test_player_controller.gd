@@ -4,6 +4,25 @@ const VoxelMathScript := preload("res://scripts/core/voxel_math.gd")
 const PlayerScript := preload("res://scripts/player/player_controller.gd")
 const ChunkManagerScript := preload("res://scripts/world/chunk_manager.gd")
 const SurvivalStatsScript := preload("res://scripts/survival/survival_stats.gd")
+const BlockRegistryScript := preload("res://scripts/core/block_registry.gd")
+
+
+class _ShallowPoolChunkStub extends Node3D:
+	func get_block_world(wpos: Vector3i) -> int:
+		if wpos.y == 10:
+			return BlockRegistryScript.AIR
+		if wpos.y <= 9:
+			return BlockRegistryScript.BATU
+		return BlockRegistryScript.UDARA
+
+	func is_near_campfire(_pos: Vector3) -> bool:
+		return false
+
+	func is_near_lava(_pos: Vector3) -> bool:
+		return false
+
+	func get_biome_at_world(_pos: Vector3) -> int:
+		return 0
 
 
 func test_water_surface_jump_clears_shore_and_raft() -> String:
@@ -204,4 +223,108 @@ func test_third_person_toggle_and_knockback() -> String:
 			break
 	if not f5_ok:
 		return "debug_time no longer bound to F5 (4194336)"
+	return "OK"
+
+
+func test_sneak_overhang_allows_retreat_and_blocks_push_out() -> String:
+	var is_single_block := func(wpos: Vector3i) -> bool:
+		return wpos == Vector3i(0, 10, 0)
+
+	# Standing near edge (0.85, 11.0, 0.5): retreating (-0.04) must succeed, pushing out (+0.04) must block.
+	var near_edge := Vector3(0.85, 11.0, 0.5)
+	var retreat: Vector2 = PlayerScript.compute_sneak_clamped_motion(near_edge, -0.04, 0.0, is_single_block)
+	if not is_equal_approx(retreat.x, -0.04):
+		return "expected overhang retreat (-0.04, 0.0) to succeed, got %s" % str(retreat)
+
+	var push_out: Vector2 = PlayerScript.compute_sneak_clamped_motion(near_edge, 0.04, 0.0, is_single_block)
+	if not is_equal_approx(push_out.x, 0.0):
+		return "expected overhang push-out (+0.04, 0.0) to be blocked, got %s" % str(push_out)
+
+	# Slightly off-center on a 1-block bridge along X: walking along bridge succeeds, stepping off side blocks.
+	var is_bridge := func(wpos: Vector3i) -> bool:
+		return wpos == Vector3i(0, 10, 0) or wpos == Vector3i(1, 10, 0)
+	var off_center := Vector3(0.5, 11.0, 0.82)
+	var along_bridge: Vector2 = PlayerScript.compute_sneak_clamped_motion(off_center, 0.04, 0.0, is_bridge)
+	if not is_equal_approx(along_bridge.x, 0.04):
+		return "expected off-center walk along 1-block bridge to succeed, got %s" % str(along_bridge)
+	var off_side: Vector2 = PlayerScript.compute_sneak_clamped_motion(off_center, 0.0, 0.04, is_bridge)
+	if not is_equal_approx(off_side.y, 0.0):
+		return "expected stepping off side of 1-block bridge to be blocked, got %s" % str(off_side)
+
+	# Overhanging inner L-corner: diagonal push into missing (1,10,1) blocks, diagonal retreat succeeds.
+	var is_l_ledge := func(wpos: Vector3i) -> bool:
+		return wpos == Vector3i(0, 10, 0) or wpos == Vector3i(1, 10, 0) or wpos == Vector3i(0, 10, 1)
+	var l_overhang := Vector3(0.85, 11.0, 0.85)
+	var l_push_diag: Vector2 = PlayerScript.compute_sneak_clamped_motion(l_overhang, 0.04, 0.04, is_l_ledge)
+	if l_push_diag != Vector2.ZERO:
+		return "expected overhanging L-corner diagonal slip blocked, got %s" % str(l_push_diag)
+	var l_retreat_diag: Vector2 = PlayerScript.compute_sneak_clamped_motion(l_overhang, -0.04, -0.04, is_l_ledge)
+	if not is_equal_approx(l_retreat_diag.x, -0.04) or not is_equal_approx(l_retreat_diag.y, -0.04):
+		return "expected overhanging L-corner diagonal retreat to succeed, got %s" % str(l_retreat_diag)
+	return "OK"
+
+
+func test_knockback_persists_across_physics_step_even_while_steering() -> String:
+	var player: CharacterBody3D = PlayerScript.new()
+	add_child(player)
+	player._ready_for_physics = true
+	player.position = Vector3(0.0, 20.0, 0.0)
+	player.velocity = Vector3.ZERO
+	player.apply_knockback(Vector3(6.0, 4.0, -2.0))
+
+	# Hold opposite movement key during physics step — knockback must NOT be hard-overwritten to -walk_speed.
+	Input.action_press("move_left")
+	player._physics_process(0.05)
+	Input.action_release("move_left")
+
+	var vx_after_steer: float = player.velocity.x
+	var vz_after_steer: float = player.velocity.z
+
+	# Run one more idle physics step while knockback timer is still active.
+	player._physics_process(0.05)
+	var vx_after_idle: float = player.velocity.x
+	player.queue_free()
+
+	if vx_after_steer < 4.5:
+		return "expected horizontal knockback to persist while steering (vx >= 4.5), got %.2f" % vx_after_steer
+	if vz_after_steer > -1.0:
+		return "expected Z knockback to persist while steering (vz <= -1.0), got %.2f" % vz_after_steer
+	if vx_after_idle < 3.5:
+		return "expected knockback to decay gently across idle physics step (vx >= 3.5), got %.2f" % vx_after_idle
+	return "OK"
+
+
+func test_fast_fall_into_shallow_water_resamples_liquid_after_move() -> String:
+	var cm := _ShallowPoolChunkStub.new()
+	var stats: Node = SurvivalStatsScript.new()
+	var player: CharacterBody3D = PlayerScript.new()
+	player.chunk_manager = cm
+	player.survival_stats = stats
+	add_child(cm)
+	add_child(stats)
+	add_child(player)
+
+	# Start in UDARA just above 1-block water (y=10), falling fast from peak y=20.0.
+	# Pre-move_and_slide in_water is false (y+0.5 = 11.8 -> UDARA); after move_and_slide player is inside y=10 (AIR).
+	player._ready_for_physics = true
+	player.position = Vector3(0.5, 11.3, 0.5)
+	player.velocity = Vector3(0.0, -24.0, 0.0)
+	player.update_fall_tracking(20.0, false, false, false, false)
+
+	player._physics_process(0.05)
+
+	# Now simulate landing on solid pool floor at y=10.0 — post-move liquid resample must have already reset fall tracking.
+	var res: Dictionary = player.update_fall_tracking(10.0, true, false, false, false)
+	var hp_after: float = stats.hp
+	var still_airborne: bool = player._was_airborne
+	player.queue_free()
+	stats.queue_free()
+	cm.queue_free()
+
+	if still_airborne:
+		return "expected post-move water resample to clear _was_airborne"
+	if float(res.get("damage", 0.0)) > 0.0 or not is_equal_approx(hp_after, 100.0):
+		return "expected 0.0 fall damage after fast fall into shallow water, got dmg=%.2f hp=%.2f" % [
+			float(res.get("damage", 0.0)), hp_after
+		]
 	return "OK"

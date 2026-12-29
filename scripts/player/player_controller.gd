@@ -20,6 +20,7 @@ const THIRD_PERSON_WALL_PAD: float = 0.25
 const SNEAK_FOOT_MARGIN: float = 0.26
 const SNEAK_SPEED_MULT: float = 0.45
 const BLOCK_SPEED_MULT: float = 0.55
+const KNOCKBACK_LOCK_SEC: float = 0.18
 
 @export var walk_speed: float = 5.2
 @export var sprint_speed: float = 8.2
@@ -50,6 +51,7 @@ var _cached_near_campfire: bool = false
 var _cached_near_lava: bool = false
 var _was_airborne: bool = false
 var _fall_peak_y: float = 0.0
+var _knockback_timer: float = 0.0
 var _eye_height: float = EYE_HEIGHT_STAND
 var _avatar_root: Node3D = null
 var _avatar_torso: MeshInstance3D = null
@@ -84,6 +86,24 @@ static func _has_foot_support(x: float, y: float, z: float, is_solid_at: Callabl
 	return true
 
 
+static func _has_leading_support(
+	nx: float,
+	y: float,
+	nz: float,
+	step_dx: float,
+	step_dz: float,
+	is_solid_at: Callable
+) -> bool:
+	var fy: int = floori(y - 0.12)
+	var test_x: float = nx
+	if not is_zero_approx(step_dx):
+		test_x += SNEAK_FOOT_MARGIN if step_dx > 0.0 else -SNEAK_FOOT_MARGIN
+	var test_z: float = nz
+	if not is_zero_approx(step_dz):
+		test_z += SNEAK_FOOT_MARGIN if step_dz > 0.0 else -SNEAK_FOOT_MARGIN
+	return bool(is_solid_at.call(Vector3i(floori(test_x), fy, floori(test_z))))
+
+
 static func compute_sneak_clamped_motion(
 	pos: Vector3,
 	desired_dx: float,
@@ -92,14 +112,30 @@ static func compute_sneak_clamped_motion(
 ) -> Vector2:
 	var dx: float = desired_dx
 	var dz: float = desired_dz
-	if not is_zero_approx(dx) and not _has_foot_support(pos.x + dx, pos.y, pos.z, is_solid_at):
-		dx = 0.0
-	if not is_zero_approx(dz) and not _has_foot_support(pos.x, pos.y, pos.z + dz, is_solid_at):
-		dz = 0.0
+	var allow_overhang_step: bool = not _has_foot_support(pos.x, pos.y, pos.z, is_solid_at)
+
+	if not is_zero_approx(dx):
+		var x_ok: bool = _has_foot_support(pos.x + dx, pos.y, pos.z, is_solid_at) or (
+			allow_overhang_step and _has_leading_support(pos.x + dx, pos.y, pos.z, dx, 0.0, is_solid_at)
+		)
+		if not x_ok:
+			dx = 0.0
+
+	if not is_zero_approx(dz):
+		var z_ok: bool = _has_foot_support(pos.x, pos.y, pos.z + dz, is_solid_at) or (
+			allow_overhang_step and _has_leading_support(pos.x, pos.y, pos.z + dz, 0.0, dz, is_solid_at)
+		)
+		if not z_ok:
+			dz = 0.0
+
 	if not is_zero_approx(dx) and not is_zero_approx(dz):
-		if not _has_foot_support(pos.x + dx, pos.y, pos.z + dz, is_solid_at):
+		var diag_ok: bool = _has_foot_support(pos.x + dx, pos.y, pos.z + dz, is_solid_at) or (
+			allow_overhang_step and _has_leading_support(pos.x + dx, pos.y, pos.z + dz, dx, dz, is_solid_at)
+		)
+		if not diag_ok:
 			dx = 0.0
 			dz = 0.0
+
 	return Vector2(dx, dz)
 
 
@@ -282,6 +318,7 @@ func apply_knockback(impulse: Vector3) -> void:
 	velocity.x += impulse.x
 	velocity.z += impulse.z
 	velocity.y = maxf(velocity.y, impulse.y)
+	_knockback_timer = maxf(_knockback_timer, KNOCKBACK_LOCK_SEC)
 
 
 func update_fall_tracking(
@@ -333,6 +370,7 @@ func reset_env_cache() -> void:
 	_step_accum = 0.0
 	_was_airborne = false
 	_fall_peak_y = position.y
+	_knockback_timer = 0.0
 	is_sneaking = false
 	is_blocking = false
 	_eye_height = EYE_HEIGHT_STAND
@@ -464,7 +502,15 @@ func _physics_process(delta: float) -> void:
 	elif in_water:
 		speed *= 0.65
 
-	if move_dir.length_squared() > 0.001:
+	if _knockback_timer > 0.0:
+		_knockback_timer = maxf(0.0, _knockback_timer - delta)
+		if move_dir.length_squared() > 0.001:
+			velocity.x = move_toward(velocity.x, move_dir.x * speed, speed * 2.5 * delta)
+			velocity.z = move_toward(velocity.z, move_dir.z * speed, speed * 2.5 * delta)
+		else:
+			velocity.x = move_toward(velocity.x, 0.0, speed * 3.0 * delta)
+			velocity.z = move_toward(velocity.z, 0.0, speed * 3.0 * delta)
+	elif move_dir.length_squared() > 0.001:
 		velocity.x = move_dir.x * speed
 		velocity.z = move_dir.z * speed
 	else:
@@ -483,8 +529,13 @@ func _physics_process(delta: float) -> void:
 			if is_zero_approx(clamped.y):
 				velocity.z = 0.0
 
-	move_and_slide()
-	update_fall_tracking(position.y, is_on_floor(), in_water, in_lava, is_creative)
+	if is_inside_tree():
+		move_and_slide()
+	else:
+		position += velocity * delta
+	var landed_in_water: bool = in_water or _is_block_at(0.5, _Blocks.AIR) or _is_block_at(0.15, _Blocks.AIR)
+	var landed_in_lava: bool = in_lava or _is_block_at(0.3, _Blocks.LAVA) or _is_block_at(0.15, _Blocks.LAVA)
+	update_fall_tracking(position.y, is_on_floor(), landed_in_water, landed_in_lava, is_creative)
 	_update_camera_transform(delta)
 	_update_avatar_pose(delta, Vector2(velocity.x, velocity.z).length())
 
