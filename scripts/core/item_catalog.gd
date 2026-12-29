@@ -270,15 +270,15 @@ static func get_display_name(item_id: int, rarity: int = 0) -> String:
 static func get_armor_stats(item_id: int) -> Dictionary:
 	match item_id:
 		CAPING:
-			return {"cold_protect": 0.0, "heat_protect": 6.0, "rain_protect": 0.75, "lava_dmg_mult": 1.0}
+			return {"cold_protect": 0.0, "heat_protect": 6.0, "rain_protect": 0.75, "lava_dmg_mult": 1.0, "combat_dmg_mult": 0.95}
 		TOPI_VULKANIK:
-			return {"cold_protect": 2.0, "heat_protect": 12.0, "rain_protect": 0.45, "lava_dmg_mult": 0.85}
+			return {"cold_protect": 2.0, "heat_protect": 12.0, "rain_protect": 0.45, "lava_dmg_mult": 0.85, "combat_dmg_mult": 0.85}
 		BAJU_TENUN:
-			return {"cold_protect": 14.0, "heat_protect": 0.0, "rain_protect": 0.35, "lava_dmg_mult": 1.0}
+			return {"cold_protect": 14.0, "heat_protect": 0.0, "rain_protect": 0.35, "lava_dmg_mult": 1.0, "combat_dmg_mult": 0.90}
 		ZIRAH_VULKANIK:
-			return {"cold_protect": 6.0, "heat_protect": 18.0, "rain_protect": 0.25, "lava_dmg_mult": 0.55}
+			return {"cold_protect": 6.0, "heat_protect": 18.0, "rain_protect": 0.25, "lava_dmg_mult": 0.55, "combat_dmg_mult": 0.72}
 		_:
-			return {"cold_protect": 0.0, "heat_protect": 0.0, "rain_protect": 0.0, "lava_dmg_mult": 1.0}
+			return {"cold_protect": 0.0, "heat_protect": 0.0, "rain_protect": 0.0, "lava_dmg_mult": 1.0, "combat_dmg_mult": 1.0}
 
 
 static func all_gear_ids() -> Array[int]:

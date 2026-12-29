@@ -41,6 +41,33 @@ func clear_all() -> void:
 	inventory_changed.emit()
 
 
+func dump_all_items() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for s in _slots:
+		var bid: int = int(s.block_id)
+		var cnt: int = int(s.count)
+		if bid != _Blocks.UDARA and cnt > 0:
+			out.append({
+				"block_id": bid,
+				"count": cnt,
+				"rarity": int(s.rarity),
+				"passive_id": int(s.passive_id),
+			})
+	for k in EQUIP_KEYS:
+		var eq: Dictionary = _equipment[k]
+		var bid: int = int(eq.block_id)
+		var cnt: int = int(eq.count)
+		if bid != _Blocks.UDARA and cnt > 0:
+			out.append({
+				"block_id": bid,
+				"count": cnt,
+				"rarity": int(eq.rarity),
+				"passive_id": int(eq.passive_id),
+			})
+	clear_all()
+	return out
+
+
 func get_slot(index: int) -> Dictionary:
 	if index < 0 or index >= TOTAL_SLOTS:
 		return _empty_slot()
@@ -361,6 +388,7 @@ func get_equipment_modifiers() -> Dictionary:
 	var heat_protect: float = 0.0
 	var rain_protect: float = 0.0
 	var lava_dmg_mult: float = 1.0
+	var combat_dmg_mult: float = 1.0
 	var hunger_thirst_mult: float = 1.0
 
 	if pick_p == _Items.PASSIVE_BELIUNG_BARA:
@@ -388,6 +416,7 @@ func get_equipment_modifiers() -> Dictionary:
 		heat_protect += float(st.heat_protect) * rmult
 		rain_protect = maxf(rain_protect, clampf(float(st.rain_protect) * rmult, 0.0, 0.95))
 		lava_dmg_mult *= float(st.lava_dmg_mult)
+		combat_dmg_mult *= float(st.get("combat_dmg_mult", 1.0))
 		if int(arm_eq.passive_id) == _Items.PASSIVE_SENTOSA:
 			hunger_thirst_mult *= 0.90
 
@@ -405,6 +434,7 @@ func get_equipment_modifiers() -> Dictionary:
 		"heat_protect": heat_protect,
 		"rain_protect": clampf(rain_protect, 0.0, 0.95),
 		"lava_dmg_mult": clampf(lava_dmg_mult, 0.35, 1.0),
+		"combat_dmg_mult": clampf(combat_dmg_mult, 0.45, 1.0),
 		"hunger_thirst_mult": clampf(hunger_thirst_mult, 0.75, 1.0),
 		"bonus_ore_chance": bonus_ore_chance,
 		"bonus_wood_chance": bonus_wood_chance,

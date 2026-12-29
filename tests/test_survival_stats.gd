@@ -249,3 +249,203 @@ func test_heat_protect_not_double_counted_near_lava() -> String:
 	if final_temp < 64.0 or final_temp > 74.0:
 		return "Expected single heat_protect near lava (~68), got %.1f" % final_temp
 	return "OK"
+
+
+func test_oxygen_drains_underwater_drowns_and_recovers() -> String:
+	var st: Node = SurvivalScript.new()
+	add_child(st)
+	var warnings: Array[String] = []
+	st.status_warning_changed.connect(func(w: String) -> void: warnings.append(w))
+
+	var underwater := {
+		"biome_id": BiomeRegistryScript.HUTAN_TROPIS,
+		"day_temp_offset": 0.0,
+		"weather_temp_offset": 0.0,
+		"near_campfire": false,
+		"near_lava": false,
+		"in_lava": false,
+		"is_sprinting": false,
+		"head_underwater": true,
+	}
+	var surface := underwater.duplicate()
+	surface["head_underwater"] = false
+
+	# 8.0s underwater drains oxygen from 100.0 to 0.0.
+	for _i in range(8):
+		st.tick(1.0, underwater)
+	var oxy_at_8s: float = st.oxygen
+	var hp_at_8s: float = st.hp
+
+	# Additional 2.0s underwater causes ~16.0 drowning damage and warns about breath.
+	for _i in range(2):
+		st.tick(1.0, underwater)
+	var hp_after_drown: float = st.hp
+	var last_warn: String = warnings[warnings.size() - 1] if not warnings.is_empty() else ""
+
+	# 3.0s above water recovers oxygen to 100.0.
+	for _i in range(3):
+		st.tick(1.0, surface)
+	var oxy_recovered: float = st.oxygen
+
+	# Verify drowning to 0 HP sets last_death_cause to "Tenggelam".
+	st.oxygen = 0.0
+	st.hp = 5.0
+	st.tick(1.0, underwater)
+	var drown_cause: String = st.last_death_cause
+	st.queue_free()
+
+	if not is_equal_approx(oxy_at_8s, 0.0):
+		return "expected oxygen == 0.0 after 8s underwater, got %.2f" % oxy_at_8s
+	var hp_drop: float = hp_at_8s - hp_after_drown
+	if absf(hp_drop - 16.0) > 0.25:
+		return "expected ~16.0 drowning HP drop over 2s, got %.2f (from %.2f to %.2f)" % [hp_drop, hp_at_8s, hp_after_drown]
+	if not last_warn.contains("Napas"):
+		return "expected breath warning containing 'Napas', got '%s'" % last_warn
+	if not is_equal_approx(oxy_recovered, 100.0):
+		return "expected oxygen == 100.0 after 3s above water, got %.2f" % oxy_recovered
+	if drown_cause != "Tenggelam":
+		return "expected drown death cause 'Tenggelam', got '%s'" % drown_cause
+	return "OK"
+
+
+func test_fall_damage_threshold_and_armor_scaling() -> String:
+	var dmg_safe: float = SurvivalScript.compute_fall_damage(3.5, 1.0)
+	var dmg_bare: float = SurvivalScript.compute_fall_damage(6.5, 1.0)
+	var dmg_armor: float = SurvivalScript.compute_fall_damage(6.5, 0.7)
+	var dmg_zero_mult: float = SurvivalScript.compute_fall_damage(10.0, 0.0)
+
+	var inv = InventoryScript.new()
+	inv.add_item(ItemsScript.TOPI_VULKANIK, 1, ItemsScript.RARITY_BIASA, ItemsScript.PASSIVE_NONE)
+	inv.add_item(ItemsScript.ZIRAH_VULKANIK, 1, ItemsScript.RARITY_LANGKA, ItemsScript.PASSIVE_SENTOSA)
+	inv.equip_from_slot(0)
+	inv.equip_from_slot(1)
+	inv.add_item(BlockRegistryScript.BATU, 12)
+	var mods: Dictionary = inv.get_equipment_modifiers()
+	var combat_mult: float = float(mods.get("combat_dmg_mult", -1.0))
+
+	var dumped: Array[Dictionary] = inv.dump_all_items()
+	var bag_after: int = inv.count_item(BlockRegistryScript.BATU)
+	var head_after: int = int(inv.get_equipment("head").block_id)
+	var body_after: int = int(inv.get_equipment("body").block_id)
+	inv.free()
+
+	if not is_equal_approx(dmg_safe, 0.0):
+		return "compute_fall_damage(3.5, 1.0) expected 0.0, got %.2f" % dmg_safe
+	if not is_equal_approx(dmg_bare, 27.0):
+		return "compute_fall_damage(6.5, 1.0) expected 27.0, got %.2f" % dmg_bare
+	if absf(dmg_armor - 18.9) > 0.01:
+		return "compute_fall_damage(6.5, 0.7) expected 18.9, got %.3f" % dmg_armor
+	if not is_equal_approx(dmg_zero_mult, 0.0):
+		return "compute_fall_damage(10.0, 0.0) expected 0.0, got %.2f" % dmg_zero_mult
+	if absf(combat_mult - 0.612) > 0.001:
+		return "expected combat_dmg_mult == 0.612 (0.85 * 0.72), got %.4f" % combat_mult
+	if dumped.size() != 3:
+		return "expected dump_all_items to return 3 items (1 bag + 2 equip), got %d" % dumped.size()
+	if bag_after != 0 or head_after != BlockRegistryScript.UDARA or body_after != BlockRegistryScript.UDARA:
+		return "dump_all_items did not clear bag and equipment slots"
+	var saw_batu := false
+	var saw_zirah := false
+	for item in dumped:
+		if int(item.get("block_id", 0)) == BlockRegistryScript.BATU and int(item.get("count", 0)) == 12:
+			saw_batu = true
+		if int(item.get("block_id", 0)) == ItemsScript.ZIRAH_VULKANIK and int(item.get("rarity", 0)) == ItemsScript.RARITY_LANGKA and int(item.get("passive_id", 0)) == ItemsScript.PASSIVE_SENTOSA:
+			saw_zirah = true
+	if not saw_batu or not saw_zirah:
+		return "dump_all_items missing expected item metadata (batu=%s, zirah=%s)" % [str(saw_batu), str(saw_zirah)]
+	return "OK"
+
+
+func test_apply_damage_invuln_frames_shield_block_and_death_cause() -> String:
+	var st: Node = SurvivalScript.new()
+	add_child(st)
+	var faint_count: Array = [0]
+	st.player_fainted.connect(func() -> void: faint_count[0] += 1)
+
+	var d1: float = st.apply_damage(20.0, "Hantu Rimba")
+	var d2: float = st.apply_damage(20.0, "Hantu Rimba")
+	var d3: float = st.apply_damage(20.0, "Hantu Rimba", true, true)
+	var hp_mid: float = st.hp
+
+	# Ticking past DAMAGE_INVULN_SEC (0.45s) re-enables normal damage.
+	st.tick(0.5, {"biome_id": BiomeRegistryScript.HUTAN_TROPIS})
+	var d_after_invuln: float = st.apply_damage(10.0, "Hantu Rimba")
+
+	# Lethal bypass hit sets death cause and triggers player_fainted once.
+	var d_lethal: float = st.apply_damage(100.0, "Hantu Rimba", true, false)
+	var cause_after_death: String = st.last_death_cause
+	var faints_after_death: int = faint_count[0]
+	var d_while_fainted: float = st.apply_damage(10.0, "Hantu Rimba", true, false)
+
+	# Creative mode resets state and blocks all damage.
+	st.set_creative_mode(true)
+	var cause_after_creative: String = st.last_death_cause
+	var d_creative: float = st.apply_damage(50.0, "Hantu Rimba", true, false)
+	st.queue_free()
+
+	if not is_equal_approx(d1, 20.0):
+		return "first apply_damage expected 20.0, got %.2f" % d1
+	if not is_equal_approx(d2, 0.0):
+		return "immediate 2nd apply_damage within invuln window expected 0.0, got %.2f" % d2
+	if absf(d3 - 7.0) > 0.01:
+		return "shield-blocked apply_damage expected 7.0, got %.2f" % d3
+	if absf(hp_mid - 73.0) > 0.01:
+		return "expected hp == 73.0 after 20 + 7 damage, got %.2f" % hp_mid
+	if not is_equal_approx(d_after_invuln, 10.0):
+		return "apply_damage after invuln expiry expected 10.0, got %.2f" % d_after_invuln
+	if not is_equal_approx(d_lethal, 100.0) or cause_after_death != "Hantu Rimba" or faints_after_death != 1:
+		return "lethal damage mismatch: dmg=%.1f cause='%s' faints=%d" % [d_lethal, cause_after_death, faints_after_death]
+	if not is_equal_approx(d_while_fainted, 0.0):
+		return "apply_damage while fainted expected 0.0, got %.2f" % d_while_fainted
+	if cause_after_creative != "" or not is_equal_approx(d_creative, 0.0):
+		return "creative mode did not reset cause or block damage (cause='%s', dmg=%.2f)" % [cause_after_creative, d_creative]
+	return "OK"
+
+
+func test_consume_food_supports_item_catalog_meat_and_oxygen_roundtrip() -> String:
+	var st: Node = SurvivalScript.new()
+	add_child(st)
+	st.hunger = 20.0
+	st.thirst = 50.0
+	var ate_cooked: bool = st.consume_food(ItemsScript.DAGING_PANGGANG)
+	var h_after_cooked: float = st.hunger
+	var t_after_cooked: float = st.thirst
+
+	var ate_raw: bool = st.consume_food(ItemsScript.DAGING_MENTAH)
+	var h_after_raw: float = st.hunger
+
+	st.oxygen = 42.5
+	st.invuln_timer = 0.3
+	st.last_death_cause = "Tenggelam"
+	var saved: Dictionary = st.to_dict()
+
+	var st2: Node = SurvivalScript.new()
+	add_child(st2)
+	st2.from_dict(saved)
+	var oxy_loaded: float = st2.oxygen
+	var invuln_loaded: float = st2.invuln_timer
+	var cause_loaded: String = st2.last_death_cause
+
+	# Legacy v1.2 save dict without "oxygen" key must default cleanly to 100.0.
+	var legacy := {
+		"hp": 80.0,
+		"hunger": 70.0,
+		"thirst": 65.0,
+		"temperature": 50.0,
+		"stamina": 90.0,
+	}
+	st2.from_dict(legacy)
+	var oxy_legacy: float = st2.oxygen
+	st.queue_free()
+	st2.queue_free()
+
+	if not ate_cooked or not is_equal_approx(h_after_cooked, 68.0) or not is_equal_approx(t_after_cooked, 54.0):
+		return "DAGING_PANGGANG mismatch: ate=%s h=%.1f t=%.1f" % [str(ate_cooked), h_after_cooked, t_after_cooked]
+	if not ate_raw or not is_equal_approx(h_after_raw, 82.0):
+		return "DAGING_MENTAH mismatch: ate=%s h=%.1f" % [str(ate_raw), h_after_raw]
+	if not saved.has("oxygen") or absf(oxy_loaded - 42.5) > 0.01:
+		return "oxygen save/load roundtrip failed: saved_has=%s loaded=%.2f" % [str(saved.has("oxygen")), oxy_loaded]
+	if not is_equal_approx(invuln_loaded, 0.0) or cause_loaded != "":
+		return "from_dict must reset invuln_timer and last_death_cause"
+	if not is_equal_approx(oxy_legacy, 100.0):
+		return "legacy save without 'oxygen' must default to 100.0, got %.2f" % oxy_legacy
+	return "OK"

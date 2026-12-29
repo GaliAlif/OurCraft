@@ -6,17 +6,28 @@ signal player_fainted()
 signal status_warning_changed(warning_text: String)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Biomes := preload("res://scripts/world/biome_registry.gd")
 
 const COLD_EXTREME: float = 25.0
 const HOT_EXTREME: float = 78.0
 const EXHAUSTED_BREAK_COOLDOWN: float = 0.35
+const FALL_SAFE_DIST: float = 3.5
+const FALL_DMG_PER_M: float = 9.0
+const OXYGEN_DRAIN_PER_S: float = 12.5
+const OXYGEN_REGEN_PER_S: float = 40.0
+const DROWN_DMG_PER_S: float = 8.0
+const DAMAGE_INVULN_SEC: float = 0.45
+const SHIELD_DMG_MULT: float = 0.35
 
 var hp: float = 100.0
 var hunger: float = 100.0
 var thirst: float = 100.0
 var temperature: float = 52.0
 var stamina: float = 100.0
+var oxygen: float = 100.0
+var last_death_cause: String = ""
+var invuln_timer: float = 0.0
 var creative_mode: bool = false
 
 var _fainted: bool = false
@@ -31,6 +42,9 @@ func set_creative_mode(enabled: bool) -> void:
 		thirst = 100.0
 		stamina = 100.0
 		temperature = 52.0
+		oxygen = 100.0
+		invuln_timer = 0.0
+		last_death_cause = ""
 		_fainted = false
 		_set_warning("")
 	stats_changed.emit()
@@ -42,9 +56,37 @@ func reset_after_respawn() -> void:
 	thirst = 100.0
 	temperature = 52.0
 	stamina = 100.0
+	oxygen = 100.0
+	invuln_timer = 0.0
+	last_death_cause = ""
 	_fainted = false
 	_set_warning("")
 	stats_changed.emit()
+
+
+static func compute_fall_damage(fall_distance: float, armor_dmg_mult: float = 1.0) -> float:
+	if fall_distance <= FALL_SAFE_DIST or armor_dmg_mult <= 0.0:
+		return 0.0
+	return (fall_distance - FALL_SAFE_DIST) * FALL_DMG_PER_M * clampf(armor_dmg_mult, 0.0, 1.0)
+
+
+func apply_damage(amount: float, cause: String, bypass_invuln: bool = false, is_blocking: bool = false) -> float:
+	if creative_mode or _fainted or amount <= 0.0:
+		return 0.0
+	if not bypass_invuln and invuln_timer > 0.0:
+		return 0.0
+	var eff_dmg: float = amount * (SHIELD_DMG_MULT if is_blocking else 1.0)
+	hp = maxf(0.0, hp - eff_dmg)
+	if not bypass_invuln:
+		invuln_timer = DAMAGE_INVULN_SEC
+	if hp <= 0.0:
+		last_death_cause = cause
+		_fainted = true
+		stats_changed.emit()
+		player_fainted.emit()
+	else:
+		stats_changed.emit()
+	return eff_dmg
 
 
 func can_sprint() -> bool:
@@ -64,11 +106,17 @@ func consume_stamina(amount: float) -> void:
 	stats_changed.emit()
 
 
-func consume_food(block_id: int) -> bool:
-	if not _Blocks.is_edible(block_id):
+func consume_food(item_id: int) -> bool:
+	var h_add: float = 0.0
+	var t_add: float = 0.0
+	if _Blocks.is_edible(item_id):
+		h_add = _Blocks.get_food_hunger(item_id)
+		t_add = _Blocks.get_food_thirst(item_id)
+	elif _Items.is_edible_item(item_id):
+		h_add = _Items.get_item_hunger(item_id)
+		t_add = _Items.get_item_thirst(item_id)
+	else:
 		return false
-	var h_add: float = _Blocks.get_food_hunger(block_id)
-	var t_add: float = _Blocks.get_food_thirst(block_id)
 	hunger = minf(100.0, hunger + h_add)
 	thirst = minf(100.0, thirst + t_add)
 	stats_changed.emit()
@@ -110,6 +158,9 @@ func tick(delta: float, env: Dictionary) -> void:
 		thirst = 100.0
 		stamina = 100.0
 		temperature = 52.0
+		oxygen = 100.0
+		invuln_timer = 0.0
+		last_death_cause = ""
 		_fainted = false
 		_set_warning("")
 		stats_changed.emit()
@@ -117,12 +168,15 @@ func tick(delta: float, env: Dictionary) -> void:
 	if _fainted:
 		return
 
+	invuln_timer = maxf(0.0, invuln_timer - delta)
+
 	var biome_id: int = int(env.get("biome_id", _Biomes.HUTAN_TROPIS))
 	var day_off: float = float(env.get("day_temp_offset", 0.0))
 	var weather_off: float = float(env.get("weather_temp_offset", 0.0))
 	var near_campfire: bool = bool(env.get("near_campfire", false))
 	var near_lava: bool = bool(env.get("near_lava", false))
 	var in_lava: bool = bool(env.get("in_lava", false))
+	var head_underwater: bool = bool(env.get("head_underwater", false))
 	var is_sprinting: bool = bool(env.get("is_sprinting", false))
 	var equip_mods: Dictionary = env.get("equip_mods", {})
 	var cold_protect: float = float(equip_mods.get("cold_protect", 0.0))
@@ -155,6 +209,13 @@ func tick(delta: float, env: Dictionary) -> void:
 		var regen_rate: float = 10.0 if (hunger < 20.0 or thirst < 20.0) else 20.0
 		stamina = minf(100.0, stamina + regen_rate * delta)
 
+	# 2b. Underwater oxygen drain & recovery.
+	var prev_oxygen: float = oxygen
+	if head_underwater:
+		oxygen = maxf(0.0, oxygen - OXYGEN_DRAIN_PER_S * delta)
+	else:
+		oxygen = minf(100.0, oxygen + OXYGEN_REGEN_PER_S * delta)
+
 	# 3. Hunger & thirst drain (tuned for 20-minute day).
 	var sprint_mult: float = 1.6 if is_sprinting else 1.0
 	var heat_mult: float = 1.5 if temperature > 70.0 else 1.0
@@ -165,6 +226,10 @@ func tick(delta: float, env: Dictionary) -> void:
 	var dmg_rate: float = 0.0
 	if in_lava:
 		dmg_rate += 18.0 * lava_dmg_mult
+	if head_underwater and oxygen <= 0.0:
+		# Only charge drowning damage for the portion of delta spent at zero oxygen.
+		var drown_time: float = delta if prev_oxygen <= 0.0 else maxf(0.0, delta - prev_oxygen / OXYGEN_DRAIN_PER_S)
+		dmg_rate += DROWN_DMG_PER_S * (drown_time / delta)
 	if hunger <= 0.0:
 		dmg_rate += 2.5
 	if thirst <= 0.0:
@@ -174,13 +239,15 @@ func tick(delta: float, env: Dictionary) -> void:
 
 	if dmg_rate > 0.0:
 		hp = maxf(0.0, hp - dmg_rate * delta)
-	elif hunger >= 60.0 and thirst >= 60.0 and temperature >= 30.0 and temperature <= 75.0:
+	elif not (head_underwater and oxygen <= 0.0) and hunger >= 60.0 and thirst >= 60.0 and temperature >= 30.0 and temperature <= 75.0:
 		hp = minf(100.0, hp + 2.0 * delta)
 
 	# 5. Status warning priority.
 	var warn: String = ""
 	if in_lava:
 		warn = "AWAS! Terkena Lava Panas!"
+	elif head_underwater and oxygen <= 35.0:
+		warn = "Kehabisan Napas! Naik ke permukaan air!"
 	elif temperature < COLD_EXTREME:
 		warn = "Kedinginan! Nyalakan Api Unggun atau berteduh!"
 	elif temperature > HOT_EXTREME:
@@ -192,6 +259,20 @@ func tick(delta: float, env: Dictionary) -> void:
 	_set_warning(warn)
 
 	if hp <= 0.0 and not _fainted:
+		if in_lava:
+			last_death_cause = "Terbakar Lava"
+		elif head_underwater and oxygen <= 0.0:
+			last_death_cause = "Tenggelam"
+		elif temperature < COLD_EXTREME:
+			last_death_cause = "Hipotermia"
+		elif temperature > HOT_EXTREME:
+			last_death_cause = "Kepanasan"
+		elif thirst <= 0.0:
+			last_death_cause = "Dehidrasi"
+		elif hunger <= 0.0:
+			last_death_cause = "Kelaparan"
+		else:
+			last_death_cause = "Kehabisan Tenaga"
 		_fainted = true
 		stats_changed.emit()
 		player_fainted.emit()
@@ -214,6 +295,7 @@ func to_dict() -> Dictionary:
 		"thirst": thirst,
 		"temperature": temperature,
 		"stamina": stamina,
+		"oxygen": oxygen,
 	}
 
 
@@ -223,6 +305,9 @@ func from_dict(data: Dictionary) -> void:
 	thirst = clampf(float(data.get("thirst", 100.0)), 0.0, 100.0)
 	temperature = clampf(float(data.get("temperature", 52.0)), 5.0, 100.0)
 	stamina = clampf(float(data.get("stamina", 100.0)), 0.0, 100.0)
+	oxygen = clampf(float(data.get("oxygen", 100.0)), 0.0, 100.0)
+	invuln_timer = 0.0
+	last_death_cause = ""
 	_fainted = false
 	_set_warning("")
 	stats_changed.emit()
