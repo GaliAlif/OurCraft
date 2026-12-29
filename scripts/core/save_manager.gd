@@ -189,14 +189,6 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 		elif stations.has_method("clear_all"):
 			stations.clear_all()
 
-	if drops_mgr != null:
-		var drops_raw: Variant = state.get("drops", [])
-		var drops_arr: Array = drops_raw if drops_raw is Array else []
-		if drops_mgr.has_method("from_dict"):
-			drops_mgr.from_dict(drops_arr)
-		elif drops_mgr.has_method("reset_all"):
-			drops_mgr.reset_all()
-
 	if dn != null:
 		dn.time_of_day = fposmod(_safe_float(state.get("time_of_day", 0.28), 0.28), 1.0)
 		dn.day_count = maxi(1, _safe_int(state.get("day_count", 1), 1))
@@ -242,4 +234,12 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 		if player.has_method("reset_env_cache"):
 			player.reset_env_cache()
 		player.set("_ready_for_physics", true)
+
+	if drops_mgr != null:
+		var drops_raw: Variant = state.get("drops", [])
+		var drops_arr: Array = drops_raw if drops_raw is Array else []
+		if drops_mgr.has_method("from_dict"):
+			drops_mgr.from_dict(drops_arr)
+		elif drops_mgr.has_method("reset_all"):
+			drops_mgr.reset_all()
 	return true

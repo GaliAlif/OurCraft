@@ -5,6 +5,7 @@ const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Inventory := preload("res://scripts/player/inventory.gd")
 const _Interactor := preload("res://scripts/player/voxel_interactor.gd")
+const _ChunkManager := preload("res://scripts/world/chunk_manager.gd")
 
 
 class MockChunkManager extends Node3D:
@@ -17,6 +18,21 @@ class MockChunkManager extends Node3D:
 
 	func set_block_world(_wpos: Vector3i, _bid: int, _player_edit: bool = false) -> bool:
 		return true
+
+
+class UnloadableChunkManager extends Node3D:
+	var loaded: bool = true
+	var floor_y: int = 10
+
+	func is_chunk_loaded_at(_wpos: Vector3i) -> bool:
+		return loaded
+
+	func get_block_world(wpos: Vector3i) -> int:
+		if not loaded:
+			return _Blocks.UDARA
+		if wpos.y <= floor_y:
+			return _Blocks.BATU
+		return _Blocks.UDARA
 
 
 func _count_descendants_of_type(root_node: Node, script_type: String) -> int:
@@ -357,4 +373,97 @@ func test_voxel_interactor_routes_break_drops_when_wired() -> String:
 
 	if direct_tanah < 1:
 		return "When dropped_item_manager is null, _complete_break must still add directly to inventory"
+	return "OK"
+
+
+func test_unloaded_chunk_suspends_drops_instead_of_falling_into_void() -> String:
+	var cm := UnloadableChunkManager.new()
+	cm.floor_y = 10
+	cm.loaded = true
+	var mgr := _DropMgr.new()
+	mgr.chunk_manager = cm
+	add_child(cm)
+	add_child(mgr)
+
+	# 1. Land a drop on solid ground, then unload its chunk -> must stay suspended, not fall into void.
+	mgr.spawn_drop(Vector3i(4, 11, 4), _Blocks.BATU, 2)
+	for _i in range(40):
+		mgr.step_drops(0.05)
+
+	var landed_y: float = float(mgr.to_dict()[0].pos[1])
+	if landed_y < 11.10 or landed_y > 11.25:
+		mgr.queue_free(); cm.queue_free()
+		return "Drop failed to land before unload check, got y=%.3f" % landed_y
+
+	cm.loaded = false
+	for _j in range(40):
+		mgr.step_drops(0.05)
+
+	var suspended_y: float = float(mgr.to_dict()[0].pos[1])
+	if absf(suspended_y - landed_y) > 0.05:
+		mgr.queue_free(); cm.queue_free()
+		return "Drop fell when chunk unloaded! landed_y=%.3f after_unload_y=%.3f" % [landed_y, suspended_y]
+
+	# 2. Restore a drop via from_dict while its chunk is still unloaded -> must stay suspended until chunk loads.
+	mgr.from_dict([{"item_id": _Blocks.TANAH, "count": 4, "pos": [4.5, 11.16, 4.5], "age": 1.0}])
+	for _k in range(40):
+		mgr.step_drops(0.05)
+
+	var restored_y: float = float(mgr.to_dict()[0].pos[1])
+	if absf(restored_y - 11.16) > 0.05:
+		mgr.queue_free(); cm.queue_free()
+		return "Restored drop fell in unloaded chunk! expected 11.16, got %.3f" % restored_y
+
+	# Re-load chunk -> remains safely resting on ground.
+	cm.loaded = true
+	for _m in range(15):
+		mgr.step_drops(0.05)
+	var after_reload_y: float = float(mgr.to_dict()[0].pos[1])
+
+	# 3. Verify real ChunkManager exposes is_chunk_loaded_at(wpos).
+	var real_cm := _ChunkManager.new()
+	add_child(real_cm)
+	var has_api: bool = real_cm.has_method("is_chunk_loaded_at")
+	var loaded_before: bool = bool(real_cm.call("is_chunk_loaded_at", Vector3i(4, 12, 4))) if has_api else true
+	real_cm.ensure_chunk_sync(Vector2i.ZERO)
+	var loaded_after: bool = bool(real_cm.call("is_chunk_loaded_at", Vector3i(4, 12, 4))) if has_api else false
+
+	real_cm.queue_free(); mgr.queue_free(); cm.queue_free()
+
+	if absf(after_reload_y - 11.16) > 0.05:
+		return "Drop drifted after chunk reload: got %.3f" % after_reload_y
+	if not has_api or loaded_before or not loaded_after:
+		return "ChunkManager.is_chunk_loaded_at check failed: has_api=%s before=%s after=%s" % [str(has_api), str(loaded_before), str(loaded_after)]
+	return "OK"
+
+
+func test_cutout_and_translucent_block_drops_use_correct_materials() -> String:
+	var mgr := _DropMgr.new()
+	add_child(mgr)
+
+	mgr.spawn_drop(Vector3i(0, 12, 0), _Blocks.DAUN_TROPIS, 1)
+	mgr.spawn_drop(Vector3i(4, 12, 0), _Blocks.OBOR_BAMBU, 1)
+	mgr.spawn_drop(Vector3i(8, 12, 0), _Blocks.KACA, 1)
+	mgr.spawn_drop(Vector3i(12, 12, 0), _Blocks.BATU, 1)
+
+	var mats_by_id: Dictionary = {}
+	for s in mgr._slots:
+		if bool(s.active):
+			var mi: MeshInstance3D = s.mesh as MeshInstance3D
+			mats_by_id[int(s.item_id)] = mi.material_override as StandardMaterial3D
+
+	var daun_mat: StandardMaterial3D = mats_by_id.get(_Blocks.DAUN_TROPIS, null)
+	var obor_mat: StandardMaterial3D = mats_by_id.get(_Blocks.OBOR_BAMBU, null)
+	var kaca_mat: StandardMaterial3D = mats_by_id.get(_Blocks.KACA, null)
+	var batu_mat: StandardMaterial3D = mats_by_id.get(_Blocks.BATU, null)
+	mgr.queue_free()
+
+	if daun_mat == null or daun_mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or daun_mat.cull_mode != BaseMaterial3D.CULL_DISABLED:
+		return "DAUN_TROPIS drop must use TRANSPARENCY_ALPHA_SCISSOR + CULL_DISABLED"
+	if obor_mat == null or obor_mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or obor_mat.cull_mode != BaseMaterial3D.CULL_DISABLED:
+		return "OBOR_BAMBU drop must use TRANSPARENCY_ALPHA_SCISSOR + CULL_DISABLED"
+	if kaca_mat == null or kaca_mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA or kaca_mat.cull_mode != BaseMaterial3D.CULL_DISABLED:
+		return "KACA drop must use TRANSPARENCY_ALPHA + CULL_DISABLED"
+	if batu_mat == null or batu_mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or batu_mat.cull_mode != BaseMaterial3D.CULL_BACK:
+		return "Opaque BATU drop must remain TRANSPARENCY_DISABLED + CULL_BACK"
 	return "OK"

@@ -510,3 +510,46 @@ func test_drops_save_load_roundtrip_and_old_save_compat() -> String:
 	if not cleared_ok:
 		return "Old save lacking 'drops' must apply cleanly and reset DroppedItemManager"
 	return "OK"
+
+
+func test_apply_state_restores_drops_after_chunk_collision_loaded() -> String:
+	var drop_script: GDScript = load("res://scripts/world/dropped_item_manager.gd") as GDScript
+	if drop_script == null:
+		return "Failed to load dropped_item_manager.gd"
+	var cm := _ChunkManager.new()
+	var dm: Node = drop_script.new()
+	dm.chunk_manager = cm
+	var player := CharacterBody3D.new()
+	add_child(cm)
+	add_child(player)
+	add_child(dm)
+	cm.world_seed = 1337
+	cm.ensure_chunk_sync(Vector2i.ZERO)
+	cm.set_block_world(Vector3i(4, 30, 4), _Blocks.BATU)
+	cm.set_block_world(Vector3i(4, 31, 4), _Blocks.UDARA)
+
+	var state: Dictionary = _Save.build_state_dict({
+		"chunk_manager": cm,
+		"player_pos": Vector3(4.5, 32.0, 4.5),
+		"spawn_point": Vector3(4.5, 32.0, 4.5),
+	})
+	state["drops"] = [
+		{"item_id": _Blocks.BATU, "count": 5, "rarity": 0, "passive_id": 0, "pos": [4.5, 31.16, 4.5], "age": 1.0},
+	]
+
+	var applied: bool = _Save.apply_state_dict(state, {
+		"chunk_manager": cm,
+		"player_body": player,
+		"dropped_item_manager": dm,
+	})
+	var resting_immediately: bool = applied and dm.get_active_drop_count_for_test() == 1 and bool(dm._slots[0].resting)
+	dm.step_drops(0.5)
+	var y_after: float = float(dm.to_dict()[0].pos[1]) if dm.get_active_drop_count_for_test() == 1 else -999.0
+
+	dm.queue_free(); player.queue_free(); cm.queue_free()
+
+	if not resting_immediately:
+		return "apply_state_dict must restore drops AFTER ensure_chunk_collision_at so grounded drops start resting"
+	if absf(y_after - 31.16) > 0.05:
+		return "Restored drop fell instead of resting on solid voxel after reload: got y=%.3f" % y_after
+	return "OK"

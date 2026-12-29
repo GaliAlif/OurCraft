@@ -37,6 +37,8 @@ const MAX_PHYS_STEP: float = 2.0
 var _initialized: bool = false
 var _sprite_mat: StandardMaterial3D
 var _block_mat: StandardMaterial3D
+var _block_cutout_mat: StandardMaterial3D
+var _block_translucent_mat: StandardMaterial3D
 var _fallback_mesh: BoxMesh
 var _mesh_cache: Dictionary = {} # int -> Dictionary { "mesh": Mesh, "mat": Material }
 var _slots: Array[Dictionary] = []
@@ -65,6 +67,23 @@ func _ensure_initialized() -> void:
 	_block_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_block_mat.vertex_color_use_as_albedo = true
 	_block_mat.cull_mode = BaseMaterial3D.CULL_BACK
+
+	_block_cutout_mat = StandardMaterial3D.new()
+	_block_cutout_mat.albedo_texture = atlas
+	_block_cutout_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_block_cutout_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_block_cutout_mat.vertex_color_use_as_albedo = true
+	_block_cutout_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	_block_cutout_mat.alpha_scissor_threshold = 0.5
+	_block_cutout_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	_block_translucent_mat = StandardMaterial3D.new()
+	_block_translucent_mat.albedo_texture = atlas
+	_block_translucent_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_block_translucent_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_block_translucent_mat.vertex_color_use_as_albedo = true
+	_block_translucent_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_block_translucent_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	_fallback_mesh = BoxMesh.new()
 	_fallback_mesh.size = Vector3(0.22, 0.22, 0.22)
@@ -120,12 +139,23 @@ func _get_item_visual(item_id: int) -> Dictionary:
 			entry = {"mesh": _fallback_mesh, "mat": _sprite_mat}
 	elif item_id > _Blocks.UDARA and item_id <= _Blocks.MAX_BLOCK_ID and _block_mat.albedo_texture != null:
 		var bmesh: ArrayMesh = _Builder.build_block_mesh(item_id, 0.24)
-		entry = {"mesh": bmesh, "mat": _block_mat}
+		var mat: StandardMaterial3D = _block_mat
+		if _Blocks.is_cutout(item_id) or _Blocks.is_emissive_cutout(item_id):
+			mat = _block_cutout_mat
+		elif _Blocks.is_translucent_surface(item_id):
+			mat = _block_translucent_mat
+		entry = {"mesh": bmesh, "mat": mat}
 	else:
 		entry = {"mesh": _fallback_mesh, "mat": _sprite_mat}
 
 	_mesh_cache[item_id] = entry
 	return entry
+
+
+func _is_chunk_loaded_at(wpos: Vector3i) -> bool:
+	if chunk_manager == null or not chunk_manager.has_method("is_chunk_loaded_at"):
+		return true
+	return bool(chunk_manager.is_chunk_loaded_at(wpos))
 
 
 func _is_solid_at(wpos: Vector3i) -> bool:
@@ -303,42 +333,46 @@ func step_drops(delta: float) -> void:
 				break
 
 			if not magnetizing:
-				if bool(s.resting):
-					if chunk_manager != null:
-						var support_y: int = floori(p.y - GROUND_OFFSET_Y - 0.05)
-						if not _is_solid_at(Vector3i(floori(p.x), support_y, floori(p.z))):
-							s.resting = false
-				if not bool(s.resting):
-					v.y += GRAVITY * sub_dt
-					var next_x: float = p.x + v.x * sub_dt
-					var probe_x: float = next_x + (0.12 if v.x > 0.0 else (-0.12 if v.x < 0.0 else 0.0))
-					if _is_solid_at(Vector3i(floori(probe_x), floori(p.y), floori(p.z))):
-						v.x = 0.0
-					else:
-						p.x = next_x
-					var next_z: float = p.z + v.z * sub_dt
-					var probe_z: float = next_z + (0.12 if v.z > 0.0 else (-0.12 if v.z < 0.0 else 0.0))
-					if _is_solid_at(Vector3i(floori(p.x), floori(p.y), floori(probe_z))):
-						v.z = 0.0
-					else:
-						p.z = next_z
+				var cur_cell := Vector3i(floori(p.x), floori(p.y), floori(p.z))
+				if not _is_chunk_loaded_at(cur_cell):
+					v = Vector3.ZERO
+				else:
+					if bool(s.resting):
+						if chunk_manager != null:
+							var support_y: int = floori(p.y - GROUND_OFFSET_Y - 0.05)
+							if not _is_solid_at(Vector3i(floori(p.x), support_y, floori(p.z))):
+								s.resting = false
+					if not bool(s.resting):
+						v.y += GRAVITY * sub_dt
+						var next_x: float = p.x + v.x * sub_dt
+						var probe_x: float = next_x + (0.12 if v.x > 0.0 else (-0.12 if v.x < 0.0 else 0.0))
+						if _is_solid_at(Vector3i(floori(probe_x), floori(p.y), floori(p.z))):
+							v.x = 0.0
+						else:
+							p.x = next_x
+						var next_z: float = p.z + v.z * sub_dt
+						var probe_z: float = next_z + (0.12 if v.z > 0.0 else (-0.12 if v.z < 0.0 else 0.0))
+						if _is_solid_at(Vector3i(floori(p.x), floori(p.y), floori(probe_z))):
+							v.z = 0.0
+						else:
+							p.z = next_z
 
-					p.y += v.y * sub_dt
-					if v.y > 0.0:
-						if _is_solid_at(Vector3i(floori(p.x), floori(p.y + GROUND_CHECK_BELOW), floori(p.z))):
-							v.y = 0.0
-					else:
-						var below_y: int = floori(p.y - GROUND_CHECK_BELOW)
-						if _is_solid_at(Vector3i(floori(p.x), below_y, floori(p.z))):
-							p.y = float(below_y + 1) + GROUND_OFFSET_Y
-							v.x *= 0.45
-							v.z *= 0.45
-							if not bool(s.bounced) and absf(v.y) >= REST_VY_THRESHOLD:
-								v.y = absf(v.y) * BOUNCE_DAMP
-								s.bounced = true
-							else:
-								v = Vector3.ZERO
-								s.resting = true
+						p.y += v.y * sub_dt
+						if v.y > 0.0:
+							if _is_solid_at(Vector3i(floori(p.x), floori(p.y + GROUND_CHECK_BELOW), floori(p.z))):
+								v.y = 0.0
+						else:
+							var below_y: int = floori(p.y - GROUND_CHECK_BELOW)
+							if _is_solid_at(Vector3i(floori(p.x), below_y, floori(p.z))):
+								p.y = float(below_y + 1) + GROUND_OFFSET_Y
+								v.x *= 0.45
+								v.z *= 0.45
+								if not bool(s.bounced) and absf(v.y) >= REST_VY_THRESHOLD:
+									v.y = absf(v.y) * BOUNCE_DAMP
+									s.bounced = true
+								else:
+									v = Vector3.ZERO
+									s.resting = true
 
 		if not bool(s.active):
 			continue
@@ -438,6 +472,7 @@ func from_dict(entries: Array) -> void:
 		var p_val: int = clampi(int(raw_p), 0, 4) if (is_g and _is_finite_num(raw_p)) else 0
 		var max_stack: int = _Items.get_max_stack(item_id)
 		var pos := Vector3(float(pa[0]), float(pa[1]), float(pa[2]))
+		var cell := Vector3i(floori(pos.x), floori(pos.y), floori(pos.z))
 		var support_y: int = floori(pos.y - GROUND_OFFSET_Y - 0.05)
 
 		var s: Dictionary = _slots[next_slot]
@@ -451,7 +486,7 @@ func from_dict(entries: Array) -> void:
 		s.vel = Vector3.ZERO
 		s.age = clampf(age_val, PICKUP_DELAY, DESPAWN_SEC - 0.1)
 		s.bounced = true
-		s.resting = _is_solid_at(Vector3i(floori(pos.x), support_y, floori(pos.z)))
+		s.resting = _is_chunk_loaded_at(cell) and _is_solid_at(Vector3i(floori(pos.x), support_y, floori(pos.z)))
 		s.spin = _rng.randf_range(0.0, TAU)
 		_apply_slot_visual(s)
 

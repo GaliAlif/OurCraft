@@ -612,6 +612,11 @@ func _mark_dirty(coord: Vector2i, priority: bool) -> void:
 		_priority_dirty[coord] = true
 
 
+func is_chunk_loaded_at(wpos: Vector3i) -> bool:
+	var coord := _Math.world_to_chunk(wpos.x, wpos.z)
+	return _chunks.has(coord)
+
+
 func get_block_world(wpos: Vector3i) -> int:
 	if wpos.y < 0 or wpos.y >= _Math.CHUNK_H:
 		return _Blocks.UDARA
