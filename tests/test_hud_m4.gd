@@ -590,3 +590,69 @@ func test_forge_queue_double_click_guard_and_close_mid_forge() -> String:
 	if pick_while_full != 0 or pick_after_free != 1:
 		return "Zero-loss mid-forge full-bag delivery failed (full=%d, after_free=%d)" % [pick_while_full, pick_after_free]
 	return "OK"
+
+
+func test_pause_save_mid_forge_commits_before_save_and_furnace_live_reuses_styles() -> String:
+	var _Store := preload("res://scripts/world/station_store.gd")
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var store = _Store.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.skill_system = sk
+	hud.station_store = store
+	add_child(inv); add_child(sk); add_child(store); add_child(hud)
+	hud._ready()
+
+	# 1. Pause mid-forge and press "Simpan Dunia (Manual)": forged item MUST be in inventory BEFORE save_requested emits.
+	inv.add_item(_Blocks.BATU, 3)
+	inv.add_item(_Items.TONGKAT, 2)
+	hud.open_forge_panel(Vector3i(4, 12, 6))
+	hud._on_craft_recipe_pressed("beliung_batu")
+	hud._process(0.20)
+	hud.set_pause_open(true)
+
+	var seen_in_save_cb := {"called": false, "picks": -1, "prog": -1.0}
+	hud.save_requested.connect(func() -> void:
+		seen_in_save_cb.called = true
+		seen_in_save_cb.picks = inv.count_item(_Items.BELIUNG_BATU)
+		seen_in_save_cb.prog = hud.get_active_forge_progress_for_test()
+	)
+	var save_btn: Button = null
+	for ch in hud._pause_panel.find_children("*", "Button", true, false):
+		if ch is Button and (ch as Button).text.contains("Simpan Dunia"):
+			save_btn = ch as Button
+			break
+	if save_btn != null:
+		save_btn.pressed.emit()
+	hud.set_pause_open(false)
+
+	# 2. Furnace live _process() must reuse cached rarity StyleBox (no per-frame StyleBoxFlat allocation).
+	inv.clear_all()
+	inv.add_item(_Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	inv.add_item(_Blocks.BIJIH_TEMBAGA, 2)
+	inv.add_item(_Blocks.BATU_BARA, 1)
+	var fwpos := Vector3i(8, 10, 9)
+	hud.open_furnace_panel(fwpos)
+	hud._on_furnace_inv_slot_pressed(1)
+	hud._on_furnace_inv_slot_pressed(2)
+	var style_before: StyleBox = hud._furnace_inv_buttons[0].get_theme_stylebox("normal")
+	store.tick_furnaces(4.0)
+	hud._process(0.05)
+	hud._process(0.05)
+	var style_after: StyleBox = hud._furnace_inv_buttons[0].get_theme_stylebox("normal")
+	var live_prog_mid: float = hud.get_furnace_progress_ratio_for_test()
+	store.tick_furnaces(4.5)
+	hud._process(0.05)
+	var out_icon_ok: bool = hud._furnace_output_btn.icon != null
+
+	hud.queue_free(); inv.free(); sk.free(); store.free()
+	if save_btn == null or not bool(seen_in_save_cb.called):
+		return "Pause save button not found or did not emit save_requested"
+	if int(seen_in_save_cb.picks) != 1 or float(seen_in_save_cb.prog) != 0.0:
+		return "Mid-forge save must commit output BEFORE save_requested (picks=%d, prog=%.2f)" % [int(seen_in_save_cb.picks), float(seen_in_save_cb.prog)]
+	if style_before == null or style_before != style_after:
+		return "Furnace _process() reallocated rarity StyleBoxFlat on inventory slot every frame"
+	if live_prog_mid < 0.45 or live_prog_mid > 0.55 or not out_icon_ok:
+		return "Furnace live UI update failed (prog=%.2f, out_icon=%s)" % [live_prog_mid, str(out_icon_ok)]
+	return "OK"

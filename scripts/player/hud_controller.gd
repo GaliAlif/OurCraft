@@ -139,6 +139,8 @@ var _style_slot_idle: StyleBox
 var _style_slot_active: StyleBox
 var _style_slot_hover: StyleBox
 var _style_slot_flash: StyleBox
+var _style_slot_langka: StyleBox
+var _style_slot_pusaka: StyleBox
 var _style_panel_frame: StyleBox
 var _style_pill: StyleBox
 
@@ -149,6 +151,9 @@ var _furnace_open: bool = false
 var _pause_open: bool = false
 var _chest_pos: Vector3i = Vector3i.ZERO
 var _furnace_pos: Vector3i = Vector3i.ZERO
+var _furnace_last_in: Vector2i = Vector2i(-1, -1)
+var _furnace_last_fuel: Vector2i = Vector2i(-1, -1)
+var _furnace_last_out: Vector2i = Vector2i(-1, -1)
 var _forge_world_pos: Vector3i = Vector3i.ZERO
 var _active_tab: int = 0
 var _forced_forge_mode: bool = false
@@ -321,6 +326,8 @@ func _build_ui() -> void:
 	_style_slot_active = _UiTheme.make_nine_patch_style("slot_active", 4, 4)
 	_style_slot_hover = _UiTheme.make_nine_patch_style("slot_hover", 4, 4)
 	_style_slot_flash = _UiTheme.make_flat_style(Color(0.46, 0.36, 0.14, 0.96), _UiTheme.COLOR_EMAS, 2, 4)
+	_style_slot_langka = _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(_Items.RARITY_LANGKA), 2, 4)
+	_style_slot_pusaka = _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(_Items.RARITY_PUSAKA), 2, 4)
 	_style_panel_frame = _UiTheme.make_nine_patch_style("panel_frame", 4, 10)
 	_style_pill = _UiTheme.make_nine_patch_style("pill_dark", 4, 6)
 
@@ -1398,7 +1405,7 @@ func _build_pause_panel(root: Control) -> void:
 	btn_save.focus_mode = Control.FOCUS_NONE
 	btn_save.custom_minimum_size = Vector2(340, 34)
 	_apply_button_theme(btn_save, false)
-	btn_save.pressed.connect(func() -> void: save_requested.emit())
+	btn_save.pressed.connect(_on_save_button_pressed)
 	pv.add_child(btn_save)
 
 	var btn_load := Button.new()
@@ -2144,12 +2151,19 @@ func _on_chest_changed(wpos: Vector3i) -> void:
 		_refresh_chest_panel()
 
 
+func _on_save_button_pressed() -> void:
+	if bool(_forge_state.active):
+		_complete_active_forge()
+	_flush_pending_forge_deliveries()
+	save_requested.emit()
+
+
 func _on_furnace_output_ready(wpos: Vector3i, _item_id: int) -> void:
 	if _furnace_open and wpos == _furnace_pos:
 		_flash_button(_furnace_output_btn)
 		if audio_manager != null and audio_manager.has_method("play_craft"):
 			audio_manager.play_craft(false)
-		_refresh_furnace_panel()
+		_update_furnace_live_ui(true)
 
 
 func _on_chest_slot_pressed(chest_slot: int) -> void:
@@ -2358,6 +2372,14 @@ func _push_toast_entry(key: String, block_id: int, count: int, text: String) -> 
 			old.panel.queue_free()
 
 
+func _get_rarity_slot_style(rarity: int) -> StyleBox:
+	if rarity >= _Items.RARITY_PUSAKA and _style_slot_pusaka != null:
+		return _style_slot_pusaka
+	if rarity >= _Items.RARITY_LANGKA and _style_slot_langka != null:
+		return _style_slot_langka
+	return _style_slot_idle
+
+
 func _populate_slot_button(
 	btn: Button,
 	clbl: Label,
@@ -2390,7 +2412,7 @@ func _populate_slot_button(
 	if preserve_flash and _is_btn_flashing(btn):
 		return
 	if _Items.is_gear(bid) and cnt > 0 and rv >= _Items.RARITY_LANGKA:
-		btn.add_theme_stylebox_override("normal", _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(rv), 2, 4))
+		btn.add_theme_stylebox_override("normal", _get_rarity_slot_style(rv))
 	else:
 		btn.add_theme_stylebox_override("normal", _style_slot_idle)
 
@@ -2416,14 +2438,22 @@ func _refresh_chest_panel() -> void:
 			)
 
 
-func _refresh_furnace_panel() -> void:
+func _update_furnace_live_ui(force_slots: bool = false) -> void:
 	if not _furnace_open:
 		return
-	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
 	var f: Dictionary = station_store.get_furnace(_furnace_pos) if (station_store != null and station_store.has_method("get_furnace")) else {}
-	_populate_slot_button(_furnace_input_btn, _furnace_input_cnt, int(f.get("input_id", 0)), int(f.get("input_cnt", 0)), 0, false)
-	_populate_slot_button(_furnace_fuel_btn, _furnace_fuel_cnt, int(f.get("fuel_id", 0)), int(f.get("fuel_cnt", 0)), 0, false)
-	_populate_slot_button(_furnace_output_btn, _furnace_output_cnt, int(f.get("output_id", 0)), int(f.get("output_cnt", 0)), 0, false)
+	var in_key := Vector2i(int(f.get("input_id", 0)), int(f.get("input_cnt", 0)))
+	var fuel_key := Vector2i(int(f.get("fuel_id", 0)), int(f.get("fuel_cnt", 0)))
+	var out_key := Vector2i(int(f.get("output_id", 0)), int(f.get("output_cnt", 0)))
+	if force_slots or in_key != _furnace_last_in:
+		_furnace_last_in = in_key
+		_populate_slot_button(_furnace_input_btn, _furnace_input_cnt, in_key.x, in_key.y, 0, false)
+	if force_slots or fuel_key != _furnace_last_fuel:
+		_furnace_last_fuel = fuel_key
+		_populate_slot_button(_furnace_fuel_btn, _furnace_fuel_cnt, fuel_key.x, fuel_key.y, 0, false)
+	if force_slots or out_key != _furnace_last_out:
+		_furnace_last_out = out_key
+		_populate_slot_button(_furnace_output_btn, _furnace_output_cnt, out_key.x, out_key.y, 0, false)
 
 	var fuel_left: float = float(f.get("fuel_left", 0.0))
 	var fuel_max: float = float(f.get("fuel_max", 0.0))
@@ -2442,7 +2472,7 @@ func _refresh_furnace_panel() -> void:
 	var progress: float = float(f.get("progress", 0.0))
 	var smelt_time: float = float(f.get("smelt_time", 0.0))
 	var prog_ratio: float = clampf(progress / smelt_time, 0.0, 1.0) if smelt_time > 0.001 else 0.0
-	var smelting: bool = smelt_time > 0.001 and fuel_left > 0.0 and int(f.get("input_cnt", 0)) > 0
+	var smelting: bool = smelt_time > 0.001 and fuel_left > 0.0 and in_key.y > 0
 	if _furnace_progress_bar != null:
 		_furnace_progress_bar.value = prog_ratio
 	if _furnace_arrow_label != null:
@@ -2460,6 +2490,12 @@ func _refresh_furnace_panel() -> void:
 		else:
 			_furnace_progress_label.text = "0%"
 
+
+func _refresh_furnace_panel() -> void:
+	if not _furnace_open:
+		return
+	_update_furnace_live_ui(true)
+	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
 	if inventory != null:
 		for i in range(mini(32, _furnace_inv_buttons.size())):
 			var s: Dictionary = inventory.get_slot(i)
@@ -2543,7 +2579,7 @@ func _refresh_slots() -> void:
 		if i == _selected_hotbar:
 			_slot_panels[i].add_theme_stylebox_override("panel", _style_slot_active)
 		elif _Items.is_gear(bid) and r_val >= _Items.RARITY_LANGKA:
-			_slot_panels[i].add_theme_stylebox_override("panel", _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(r_val), 2, 4))
+			_slot_panels[i].add_theme_stylebox_override("panel", _get_rarity_slot_style(r_val))
 		else:
 			_slot_panels[i].add_theme_stylebox_override("panel", _style_slot_idle)
 
@@ -2600,7 +2636,7 @@ func _refresh_slots() -> void:
 			if i == _swap_source:
 				btn.add_theme_stylebox_override("normal", _style_slot_hover)
 			elif _Items.is_gear(bid) and rv >= _Items.RARITY_LANGKA:
-				btn.add_theme_stylebox_override("normal", _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(rv), 2, 4))
+				btn.add_theme_stylebox_override("normal", _get_rarity_slot_style(rv))
 			else:
 				btn.add_theme_stylebox_override("normal", _style_slot_idle)
 
@@ -2695,7 +2731,7 @@ func _refresh_equipment_and_skills() -> void:
 				var rcol: Color = _Items.get_rarity_color(rv)
 				btn.add_theme_color_override("font_color", rcol)
 				if rv >= _Items.RARITY_LANGKA:
-					btn.add_theme_stylebox_override("normal", _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, rcol, 2, 4))
+					btn.add_theme_stylebox_override("normal", _get_rarity_slot_style(rv))
 				else:
 					_apply_button_theme(btn, false)
 				var p_txt: String = "%s (%s)" % [_Items.get_passive_name(pv), _Items.get_passive_desc(pv)] if pv != 0 else "Efek Pasif: -"
@@ -2861,7 +2897,7 @@ func _process(delta: float) -> void:
 				_refresh_furnace_panel()
 
 	if _furnace_open and not _pause_open:
-		_refresh_furnace_panel()
+		_update_furnace_live_ui(false)
 
 	var any_modal_open: bool = _bag_open or _chest_open or _furnace_open
 	if _tooltip_panel != null and _tooltip_panel.visible and DisplayServer.get_name() != "headless":
@@ -2986,7 +3022,7 @@ func has_hotbar_and_craft_icons_for_test() -> bool:
 
 
 func trigger_save_button_for_test() -> void:
-	save_requested.emit()
+	_on_save_button_pressed()
 
 
 func trigger_load_button_for_test() -> void:
