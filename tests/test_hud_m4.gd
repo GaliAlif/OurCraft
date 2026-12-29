@@ -157,3 +157,59 @@ func test_hud_renders_pixel_art_icons_in_hotbar_bag_craft_and_equip() -> String:
 	if bag_bottom_at_648 >= 556.0:
 		return "Adding icons pushed Bag panel into hotbar (bottom=%.1f)" % bag_bottom_at_648
 	return "OK"
+
+
+func test_hud_hotbar_empty_slot_clean_and_title_fades() -> String:
+	var inv = _Inventory.new()
+	var inter = preload("res://scripts/player/voxel_interactor.gd").new()
+	var hud = _Hud.new()
+	inter.inventory = inv
+	hud.inventory = inv
+	hud.interactor = inter
+	add_child(inv)
+	add_child(inter)
+	add_child(hud)
+	hud._ready()
+
+	inv.add_item(_Blocks.BATU, 8)
+	hud._on_slot_changed(0, _Blocks.BATU)
+	var a_start: float = hud.get_active_label_alpha_for_test()
+	hud._process(1.0)
+	var a_mid: float = hud.get_active_label_alpha_for_test()
+	hud._process(1.5)
+	var a_end: float = hud.get_active_label_alpha_for_test()
+	var empty_clean: bool = hud.is_empty_hotbar_slot_clean_for_test(5)
+	hud.queue_free(); inter.queue_free(); inv.free()
+
+	if a_start < 0.99 or a_mid < 0.90 or a_end > 0.05:
+		return "Active item title fade curve wrong (start=%.2f, mid=%.2f, end=%.2f)" % [a_start, a_mid, a_end]
+	if not empty_clean:
+		return "Empty hotbar slot 5 must be clean without '-' placeholder"
+	return "OK"
+
+
+func test_hud_interact_prompt_and_phase_icon() -> String:
+	var inv = _Inventory.new()
+	var inter = preload("res://scripts/player/voxel_interactor.gd").new()
+	var dn = preload("res://scripts/survival/day_night_cycle.gd").new()
+	var ws = preload("res://scripts/survival/weather_system.gd").new()
+	var hud = _Hud.new()
+	inter.inventory = inv
+	hud.inventory = inv
+	hud.interactor = inter
+	hud.day_night = dn
+	hud.weather_system = ws
+	add_child(inv); add_child(inter); add_child(dn); add_child(ws); add_child(hud)
+	hud._ready()
+
+	inter._current_hit = {"hit": true, "block_id": _Blocks.MEJA_TEMPA}
+	hud._process(0.05)
+	var prompt: String = hud.get_interact_prompt_text_for_test()
+	var has_clock_icon: bool = hud._clock_icon != null and hud._clock_icon.texture != null
+	hud.queue_free(); inter.queue_free(); dn.queue_free(); ws.queue_free(); inv.free()
+
+	if prompt != "[F] Buka Meja Tempa":
+		return "Expected HUD interact prompt '[F] Buka Meja Tempa', got '%s'" % prompt
+	if not has_clock_icon:
+		return "Expected HUD clock pill to render a phase/weather icon texture"
+	return "OK"

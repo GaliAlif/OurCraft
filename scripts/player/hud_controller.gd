@@ -9,10 +9,14 @@ signal quit_requested()
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Assets := preload("res://scripts/core/item_asset_registry.gd")
+const _UiTheme := preload("res://scripts/core/ui_theme.gd")
 const _Recipes := preload("res://scripts/core/recipe_registry.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
 const _Biomes := preload("res://scripts/world/biome_registry.gd")
+
+const ACTIVE_HOLD_SEC: float = 1.6
+const ACTIVE_FADE_SEC: float = 0.6
 
 @export var player_body: CharacterBody3D
 @export var chunk_manager: Node3D
@@ -28,7 +32,9 @@ var _ui_built: bool = false
 var _signals_wired: bool = false
 
 var _clock_panel: PanelContainer
+var _clock_icon: TextureRect
 var _clock_label: Label
+var _last_clock_icon_key: String = ""
 var _debug_panel: PanelContainer
 var _debug_label: Label
 var _hint_label: Label
@@ -36,7 +42,11 @@ var _warning_banner: PanelContainer
 var _warning_label: Label
 var _creative_badge: PanelContainer
 var _active_block_label: Label
+var _active_label_timer: float = 0.0
+var _last_active_key: String = ""
 var _mining_bar: ProgressBar
+var _interact_prompt_panel: PanelContainer
+var _interact_prompt_label: Label
 var _slot_panels: Array[PanelContainer] = []
 var _slot_icons: Array[TextureRect] = []
 var _slot_labels: Array[Label] = []
@@ -73,8 +83,9 @@ var _temp_fill_style: StyleBoxFlat
 var _temp_label: Label
 var _stamina_bar: ProgressBar
 
-var _style_slot_idle: StyleBoxFlat
-var _style_slot_active: StyleBoxFlat
+var _style_slot_idle: StyleBox
+var _style_slot_active: StyleBox
+var _style_pill: StyleBox
 
 var _debug_visible: bool = false
 var _bag_open: bool = false
@@ -149,64 +160,75 @@ func _wire_signals() -> void:
 		skill_system.skills_changed.connect(_refresh_equipment_and_skills)
 
 
-func _make_bar(parent: GridContainer, label_text: String, fill_color: Color) -> Array:
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(72, 16)
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(lbl)
+func _make_icon_bar(parent: Control, icon_name: String, fill_color: Color, bar_width: float = 148.0) -> Array:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var ico := TextureRect.new()
+	ico.texture = _UiTheme.get_texture(icon_name)
+	ico.custom_minimum_size = Vector2(14, 14)
+	ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(ico)
 
 	var bar := ProgressBar.new()
 	bar.min_value = 0.0
 	bar.max_value = 100.0
 	bar.value = 100.0
 	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(130, 14)
+	bar.custom_minimum_size = Vector2(bar_width, 10)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.12, 0.12, 0.12, 0.85)
-	bg.set_corner_radius_all(3)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = fill_color
-	fg.set_corner_radius_all(3)
+	var bg := _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_BORDER_DARK, 1, 0)
+	var fg := _UiTheme.make_flat_style(fill_color, Color(0, 0, 0, 0), 0, 0)
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fg)
-	parent.add_child(bar)
-	return [lbl, bar, fg]
+	row.add_child(bar)
+
+	parent.add_child(row)
+	return [row, bar, fg]
 
 
 func _build_ui() -> void:
-	_style_slot_idle = StyleBoxFlat.new()
-	_style_slot_idle.bg_color = Color(0.12, 0.14, 0.12, 0.82)
-	_style_slot_idle.border_color = Color(0.45, 0.45, 0.45, 0.7)
-	_style_slot_idle.set_border_width_all(1)
-	_style_slot_idle.set_corner_radius_all(4)
-
-	_style_slot_active = StyleBoxFlat.new()
-	_style_slot_active.bg_color = Color(0.24, 0.28, 0.16, 0.94)
-	_style_slot_active.border_color = Color(0.96, 0.82, 0.34, 1.0)
-	_style_slot_active.set_border_width_all(3)
-	_style_slot_active.set_corner_radius_all(4)
+	_style_slot_idle = _UiTheme.make_nine_patch_style("slot_idle", 4, 4)
+	_style_slot_active = _UiTheme.make_nine_patch_style("slot_active", 4, 4)
+	_style_pill = _UiTheme.make_nine_patch_style("pill_dark", 4, 6)
 
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
-	# Crosshair
+	# Outlined pixel crosshair for high contrast over sand/sky/foliage
+	var cross_bg_h := ColorRect.new()
+	cross_bg_h.color = Color(0.05, 0.04, 0.03, 0.85)
+	cross_bg_h.set_anchors_preset(Control.PRESET_CENTER)
+	cross_bg_h.offset_left = -8; cross_bg_h.offset_top = -2; cross_bg_h.offset_right = 8; cross_bg_h.offset_bottom = 2
+	cross_bg_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(cross_bg_h)
+
+	var cross_bg_v := ColorRect.new()
+	cross_bg_v.color = Color(0.05, 0.04, 0.03, 0.85)
+	cross_bg_v.set_anchors_preset(Control.PRESET_CENTER)
+	cross_bg_v.offset_left = -2; cross_bg_v.offset_top = -8; cross_bg_v.offset_right = 2; cross_bg_v.offset_bottom = 8
+	cross_bg_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(cross_bg_v)
+
 	var cross_h := ColorRect.new()
-	cross_h.color = Color(1, 1, 1, 0.85)
+	cross_h.color = Color(0.98, 0.96, 0.90, 0.96)
 	cross_h.set_anchors_preset(Control.PRESET_CENTER)
-	cross_h.offset_left = -7; cross_h.offset_top = -1; cross_h.offset_right = 7; cross_h.offset_bottom = 1
+	cross_h.offset_left = -6; cross_h.offset_top = -1; cross_h.offset_right = 6; cross_h.offset_bottom = 1
 	cross_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cross_h)
 
 	var cross_v := ColorRect.new()
-	cross_v.color = Color(1, 1, 1, 0.85)
+	cross_v.color = Color(0.98, 0.96, 0.90, 0.96)
 	cross_v.set_anchors_preset(Control.PRESET_CENTER)
-	cross_v.offset_left = -1; cross_v.offset_top = -7; cross_v.offset_right = 1; cross_v.offset_bottom = 7
+	cross_v.offset_left = -1; cross_v.offset_top = -6; cross_v.offset_right = 1; cross_v.offset_bottom = 6
 	cross_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cross_v)
 
@@ -217,33 +239,55 @@ func _build_ui() -> void:
 	_mining_bar.value = 0.0
 	_mining_bar.show_percentage = false
 	_mining_bar.set_anchors_preset(Control.PRESET_CENTER)
-	_mining_bar.offset_left = -28; _mining_bar.offset_top = 14
-	_mining_bar.offset_right = 28; _mining_bar.offset_bottom = 20
+	_mining_bar.offset_left = -30; _mining_bar.offset_top = 14
+	_mining_bar.offset_right = 30; _mining_bar.offset_bottom = 20
 	_mining_bar.visible = false
 	_mining_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var mb_bg := StyleBoxFlat.new()
-	mb_bg.bg_color = Color(0.08, 0.08, 0.08, 0.78)
-	mb_bg.set_corner_radius_all(2)
-	var mb_fg := StyleBoxFlat.new()
-	mb_fg.bg_color = Color(0.96, 0.80, 0.28, 0.95)
-	mb_fg.set_corner_radius_all(2)
-	_mining_bar.add_theme_stylebox_override("background", mb_bg)
-	_mining_bar.add_theme_stylebox_override("fill", mb_fg)
+	_mining_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_BORDER_DARK, 1, 0))
+	_mining_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(_UiTheme.COLOR_EMAS, Color(0, 0, 0, 0), 0, 0))
 	root.add_child(_mining_bar)
+
+	# Contextual [F] interact prompt below crosshair
+	_interact_prompt_panel = PanelContainer.new()
+	_interact_prompt_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_interact_prompt_panel.offset_left = -140; _interact_prompt_panel.offset_top = 28
+	_interact_prompt_panel.offset_right = 140; _interact_prompt_panel.offset_bottom = 54
+	_interact_prompt_panel.visible = false
+	_interact_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interact_prompt_panel.add_theme_stylebox_override("panel", _style_pill)
+	_interact_prompt_label = Label.new()
+	_interact_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interact_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_interact_prompt_label.add_theme_font_size_override("font_size", 12)
+	_interact_prompt_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	_interact_prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interact_prompt_panel.add_child(_interact_prompt_label)
+	root.add_child(_interact_prompt_panel)
 
 	# Clock & Weather pill (top-left)
 	_clock_panel = PanelContainer.new()
 	_clock_panel.position = Vector2(12, 12)
 	_clock_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var cl_style := StyleBoxFlat.new()
-	cl_style.bg_color = Color(0.08, 0.10, 0.12, 0.78)
-	cl_style.set_corner_radius_all(5)
-	cl_style.set_content_margin_all(6)
-	_clock_panel.add_theme_stylebox_override("panel", cl_style)
+	_clock_panel.add_theme_stylebox_override("panel", _style_pill)
+	var cl_row := HBoxContainer.new()
+	cl_row.add_theme_constant_override("separation", 6)
+	cl_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_clock_icon = TextureRect.new()
+	_clock_icon.texture = _UiTheme.get_texture("pagi")
+	_last_clock_icon_key = "pagi"
+	_clock_icon.custom_minimum_size = Vector2(16, 16)
+	_clock_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_clock_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_clock_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_clock_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl_row.add_child(_clock_icon)
 	_clock_label = Label.new()
 	_clock_label.text = "Hari 1 • 06:43 (Pagi) • Cerah"
 	_clock_label.add_theme_font_size_override("font_size", 13)
-	_clock_panel.add_child(_clock_label)
+	_clock_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	_clock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cl_row.add_child(_clock_label)
+	_clock_panel.add_child(cl_row)
 	root.add_child(_clock_panel)
 
 	# Debug overlay (top-left below clock, F3)
@@ -251,109 +295,134 @@ func _build_ui() -> void:
 	_debug_panel.position = Vector2(12, 48)
 	_debug_panel.visible = false
 	_debug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_debug_panel.add_theme_stylebox_override("panel", _style_pill)
 	_debug_label = Label.new()
-	_debug_label.add_theme_font_size_override("font_size", 13)
+	_debug_label.add_theme_font_size_override("font_size", 12)
+	_debug_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 	_debug_panel.add_child(_debug_label)
 	root.add_child(_debug_panel)
 
 	# Creative badge (top-right, F4)
 	_creative_badge = PanelContainer.new()
 	_creative_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_creative_badge.offset_left = -240; _creative_badge.offset_top = 12
-	_creative_badge.offset_right = -12; _creative_badge.offset_bottom = 44
+	_creative_badge.offset_left = -246; _creative_badge.offset_top = 12
+	_creative_badge.offset_right = -12; _creative_badge.offset_bottom = 42
 	_creative_badge.visible = false
 	_creative_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var cb_style := StyleBoxFlat.new()
-	cb_style.bg_color = Color(0.55, 0.38, 0.08, 0.9)
-	cb_style.set_corner_radius_all(4)
-	_creative_badge.add_theme_stylebox_override("panel", cb_style)
+	_creative_badge.add_theme_stylebox_override("panel", _UiTheme.make_flat_style(Color(0.46, 0.31, 0.08, 0.94), _UiTheme.COLOR_EMAS, 2, 4))
 	var cb_lbl := Label.new()
-	cb_lbl.text = "F4: MODE KREATIF (Kebal Survival)"
+	cb_lbl.text = "F4: MODE KREATIF (Kebal)"
 	cb_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cb_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	cb_lbl.add_theme_font_size_override("font_size", 12)
+	cb_lbl.add_theme_color_override("font_color", Color(1.0, 0.93, 0.68, 1.0))
 	_creative_badge.add_child(cb_lbl)
 	root.add_child(_creative_badge)
 
-	# Hint bar (top-center below top bar)
+	# Framed Nusantara hint card (top-center below top bar, visible only while mouse unlocked)
 	_hint_label = Label.new()
-	_hint_label.text = "Klik: Main • E: Tas/Craft/Skill • F: Interaksi/Tempa • Esc: Pause & Simpan • F3/F4/F5/F6"
+	_hint_label.text = "Klik: Main  •  E: Tas & Tempa  •  F: Interaksi  •  Esc: Pause"
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_hint_label.offset_top = 48
+	_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hint_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_hint_label.offset_left = -290; _hint_label.offset_top = 48
+	_hint_label.offset_right = 290; _hint_label.offset_bottom = 74
 	_hint_label.add_theme_font_size_override("font_size", 12)
+	_hint_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	_hint_label.add_theme_stylebox_override("normal", _style_pill)
 	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_hint_label)
 
 	# Unified survival warning banner (top-center below hint)
 	_warning_banner = PanelContainer.new()
 	_warning_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_warning_banner.offset_left = -210; _warning_banner.offset_top = 74
-	_warning_banner.offset_right = 210; _warning_banner.offset_bottom = 108
+	_warning_banner.offset_left = -220; _warning_banner.offset_top = 80
+	_warning_banner.offset_right = 220; _warning_banner.offset_bottom = 112
 	_warning_banner.visible = false
 	_warning_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var wb_style := StyleBoxFlat.new()
-	wb_style.bg_color = Color(0.76, 0.18, 0.06, 0.92)
-	wb_style.set_corner_radius_all(5)
-	_warning_banner.add_theme_stylebox_override("panel", wb_style)
+	_warning_banner.add_theme_stylebox_override("panel", _UiTheme.make_flat_style(Color(0.68, 0.16, 0.08, 0.94), _UiTheme.COLOR_EMAS, 2, 4))
 	_warning_label = Label.new()
 	_warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_warning_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_warning_label.add_theme_font_size_override("font_size", 14)
+	_warning_label.add_theme_font_size_override("font_size", 13)
+	_warning_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 	_warning_banner.add_child(_warning_label)
 	root.add_child(_warning_banner)
 
-	# Survival 5-stat bars (bottom-left strictly above hotbar)
+	# Symmetric 5-stat survival bar strip right above hotbar (offset_bottom = -92 <= -90)
 	_stats_panel = PanelContainer.new()
-	_stats_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_stats_panel.offset_left = 14; _stats_panel.offset_top = -224
-	_stats_panel.offset_right = 240; _stats_panel.offset_bottom = -96
+	_stats_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_stats_panel.offset_left = -238; _stats_panel.offset_top = -150
+	_stats_panel.offset_right = 238; _stats_panel.offset_bottom = -92
 	_stats_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sp_style := StyleBoxFlat.new()
-	sp_style.bg_color = Color(0.08, 0.10, 0.09, 0.78)
-	sp_style.set_corner_radius_all(6)
-	sp_style.set_content_margin_all(8)
-	_stats_panel.add_theme_stylebox_override("panel", sp_style)
+	_stats_panel.add_theme_stylebox_override("panel", _UiTheme.make_nine_patch_style("pill_dark", 4, 5))
 
-	var s_grid := GridContainer.new()
-	s_grid.columns = 2
-	s_grid.add_theme_constant_override("h_separation", 6)
-	s_grid.add_theme_constant_override("v_separation", 4)
-	s_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stats_panel.add_child(s_grid)
+	var s_hbox := HBoxContainer.new()
+	s_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	s_hbox.add_theme_constant_override("separation", 14)
+	s_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stats_panel.add_child(s_hbox)
 
-	_hp_bar = _make_bar(s_grid, "HP", Color(0.86, 0.22, 0.22))[1]
-	_hunger_bar = _make_bar(s_grid, "Lapar", Color(0.84, 0.54, 0.20))[1]
-	_thirst_bar = _make_bar(s_grid, "Haus", Color(0.22, 0.68, 0.88))[1]
-	var temp_triple := _make_bar(s_grid, "Suhu", Color(0.36, 0.78, 0.44))
-	_temp_label = temp_triple[0]
+	var left_col := VBoxContainer.new()
+	left_col.add_theme_constant_override("separation", 3)
+	left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	s_hbox.add_child(left_col)
+
+	_hp_bar = _make_icon_bar(left_col, "hp", Color(0.86, 0.22, 0.22), 160.0)[1]
+	_hunger_bar = _make_icon_bar(left_col, "lapar", Color(0.86, 0.56, 0.20), 160.0)[1]
+	_thirst_bar = _make_icon_bar(left_col, "haus", Color(0.22, 0.68, 0.88), 160.0)[1]
+
+	var right_col := VBoxContainer.new()
+	right_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	right_col.add_theme_constant_override("separation", 6)
+	right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	s_hbox.add_child(right_col)
+
+	var temp_triple := _make_icon_bar(right_col, "suhu", Color(0.36, 0.78, 0.44), 108.0)
+	var temp_row: HBoxContainer = temp_triple[0]
 	_temp_bar = temp_triple[1]
 	_temp_fill_style = temp_triple[2]
-	_stamina_bar = _make_bar(s_grid, "Stamina", Color(0.76, 0.84, 0.26))[1]
+	_temp_label = Label.new()
+	_temp_label.text = "Nyaman"
+	_temp_label.custom_minimum_size = Vector2(56, 14)
+	_temp_label.add_theme_font_size_override("font_size", 11)
+	_temp_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	_temp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	temp_row.add_child(_temp_label)
+
+	_stamina_bar = _make_icon_bar(right_col, "stamina", Color(0.82, 0.88, 0.28), 169.0)[1]
 	root.add_child(_stats_panel)
 
-	# Aggregated toast feed (bottom-right)
+	# Aggregated toast pill feed (bottom-right)
 	_toast_box = VBoxContainer.new()
 	_toast_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_toast_box.offset_left = -330; _toast_box.offset_top = -250
+	_toast_box.offset_left = -310; _toast_box.offset_top = -260
 	_toast_box.offset_right = -14; _toast_box.offset_bottom = -94
 	_toast_box.alignment = BoxContainer.ALIGNMENT_END
+	_toast_box.add_theme_constant_override("separation", 4)
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_toast_box)
 
-	# Bottom hotbar container
+	# Fading active item title above survival bars
+	_active_block_label = Label.new()
+	_active_block_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_active_block_label.offset_top = -176; _active_block_label.offset_bottom = -152
+	_active_block_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_active_block_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_active_block_label.add_theme_font_size_override("font_size", 15)
+	_active_block_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	_active_block_label.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+	_active_block_label.add_theme_constant_override("outline_size", 3)
+	_active_block_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_active_block_label)
+
+	# Minecraft-style square 52x52 hotbar (bottom center)
 	var bottom_box := VBoxContainer.new()
 	bottom_box.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom_box.offset_top = -84; bottom_box.offset_bottom = -12
+	bottom_box.offset_top = -80; bottom_box.offset_bottom = -14
 	bottom_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bottom_box)
-
-	_active_block_label = Label.new()
-	_active_block_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_active_block_label.add_theme_font_size_override("font_size", 15)
-	_active_block_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_box.add_child(_active_block_label)
 
 	var hbox := HBoxContainer.new()
 	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -363,32 +432,47 @@ func _build_ui() -> void:
 
 	for i in range(8):
 		var panel := PanelContainer.new()
-		panel.custom_minimum_size = Vector2(116, 46)
+		panel.custom_minimum_size = Vector2(52, 52)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var sbox := HBoxContainer.new()
-		sbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		sbox.add_theme_constant_override("separation", 3)
-		sbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.add_child(sbox)
+
+		var cell := Control.new()
+		cell.custom_minimum_size = Vector2(44, 44)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(cell)
 
 		var icon := TextureRect.new()
-		icon.custom_minimum_size = Vector2(20, 20)
+		icon.position = Vector2(6, 6)
+		icon.size = Vector2(32, 32)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		icon.visible = false
-		sbox.add_child(icon)
+		cell.add_child(icon)
+
+		var hk := Label.new()
+		hk.text = str(i + 1)
+		hk.position = Vector2(1, -1)
+		hk.add_theme_font_size_override("font_size", 10)
+		hk.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS_DIM)
+		hk.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+		hk.add_theme_constant_override("outline_size", 2)
+		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_child(hk)
 
 		var lbl := Label.new()
-		lbl.custom_minimum_size = Vector2(82, 38)
+		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		lbl.offset_right = -1; lbl.offset_bottom = 1
 		lbl.clip_text = true
 		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+		lbl.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+		lbl.add_theme_constant_override("outline_size", 3)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		sbox.add_child(lbl)
+		cell.add_child(lbl)
 
 		hbox.add_child(panel)
 		_slot_panels.append(panel)
@@ -922,7 +1006,14 @@ func _on_creative_pick(block_id: int) -> void:
 
 func _on_slot_changed(slot_index: int, _block_id: int) -> void:
 	_selected_hotbar = slot_index
+	_trigger_active_label_fade()
 	_refresh_slots()
+
+
+func _trigger_active_label_fade() -> void:
+	_active_label_timer = ACTIVE_HOLD_SEC + ACTIVE_FADE_SEC
+	if _active_block_label != null:
+		_active_block_label.modulate.a = 1.0
 
 
 func _on_creative_toggled(enabled: bool) -> void:
@@ -970,18 +1061,42 @@ func _push_text_toast(key: String, msg: String) -> void:
 func _push_toast_entry(key: String, block_id: int, count: int, text: String) -> void:
 	if _toast_box == null:
 		return
+	var pill := PanelContainer.new()
+	pill.size_flags_horizontal = Control.SIZE_SHRINK_END
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_theme_stylebox_override("panel", _style_pill if _style_pill != null else _UiTheme.make_nine_patch_style("pill_dark", 4, 6))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.add_child(row)
+
+	if block_id != 0:
+		var ico_tex: Texture2D = _Assets.get_item_icon(block_id)
+		if ico_tex != null:
+			var ico := TextureRect.new()
+			ico.texture = ico_tex
+			ico.custom_minimum_size = Vector2(16, 16)
+			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(ico)
+
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lbl.add_theme_font_size_override("font_size", 14)
-	lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.72, 1.0))
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_toast_box.add_child(lbl)
-	_toasts.append({"key": key, "block_id": block_id, "count": count, "ttl": 2.4, "label": lbl})
+	row.add_child(lbl)
+
+	_toast_box.add_child(pill)
+	_toasts.append({"key": key, "block_id": block_id, "count": count, "ttl": 2.4, "label": lbl, "panel": pill})
 	while _toasts.size() > 6:
 		var old: Dictionary = _toasts.pop_front()
-		if is_instance_valid(old.label):
-			old.label.queue_free()
+		if is_instance_valid(old.panel):
+			old.panel.queue_free()
 
 
 func _refresh_all_panels() -> void:
@@ -1006,7 +1121,7 @@ func _refresh_survival_bars() -> void:
 		_temp_fill_style.bg_color = compute_temp_bar_color(temp_val)
 	_stamina_bar.value = float(survival_stats.stamina)
 	if _temp_label != null:
-		_temp_label.text = "Suhu: %s" % survival_stats.get_temp_status_id()
+		_temp_label.text = survival_stats.get_temp_status_id()
 
 
 func _refresh_slots() -> void:
@@ -1037,29 +1152,43 @@ func _refresh_slots() -> void:
 			_slot_icons[i].visible = (slot_tex != null)
 
 		if bid == _Blocks.UDARA:
-			_slot_labels[i].text = "%d. -" % (i + 1)
-			_slot_labels[i].remove_theme_color_override("font_color")
+			_slot_labels[i].text = ""
+			_slot_labels[i].add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 		elif _Items.is_gear(bid):
-			_slot_labels[i].text = "%d.%s\n%s" % [i + 1, _Items.get_rarity_badge(r_val), _Items.get_item_name(bid)]
+			_slot_labels[i].text = ""
 			_slot_labels[i].add_theme_color_override("font_color", _Items.get_rarity_color(r_val))
 		elif is_creative:
-			_slot_labels[i].text = "%d. %s\n(∞)" % [i + 1, _Blocks.get_name_id(bid)]
-			_slot_labels[i].remove_theme_color_override("font_color")
+			_slot_labels[i].text = "∞"
+			_slot_labels[i].add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
 		else:
-			_slot_labels[i].text = "%d. %s\n(%d)" % [i + 1, _Blocks.get_name_id(bid), cnt]
-			_slot_labels[i].remove_theme_color_override("font_color")
+			_slot_labels[i].text = str(cnt) if cnt > 1 else ""
+			_slot_labels[i].add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 
-		_slot_panels[i].add_theme_stylebox_override("panel", _style_slot_active if i == _selected_hotbar else _style_slot_idle)
+		if i == _selected_hotbar:
+			_slot_panels[i].add_theme_stylebox_override("panel", _style_slot_active)
+		elif _Items.is_gear(bid) and r_val >= _Items.RARITY_LANGKA:
+			_slot_panels[i].add_theme_stylebox_override("panel", _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(r_val), 2, 4))
+		else:
+			_slot_panels[i].add_theme_stylebox_override("panel", _style_slot_idle)
 
 	if _active_block_label != null:
 		var active_bid: int = interactor.get_selected_block() if interactor != null else _Blocks.UDARA
-		if active_bid == _Blocks.UDARA:
-			_active_block_label.text = "(Tangan Kosong — Gali blok atau tekan E untuk Craft)"
-		elif _Items.is_gear(active_bid) and inventory != null:
+		var active_rarity: int = 0
+		if active_bid != _Blocks.UDARA and _Items.is_gear(active_bid) and inventory != null:
 			var act_s: Dictionary = inventory.get_slot(_selected_hotbar)
-			_active_block_label.text = "%s (Buka E > Tas untuk pasang)" % _Items.get_display_name(active_bid, int(act_s.get("rarity", 0)))
-		else:
+			active_rarity = int(act_s.get("rarity", 0))
+			_active_block_label.text = _Items.get_display_name(active_bid, active_rarity)
+			_active_block_label.add_theme_color_override("font_color", _Items.get_rarity_color(active_rarity))
+		elif active_bid != _Blocks.UDARA:
 			_active_block_label.text = _Blocks.get_name_id(active_bid)
+			_active_block_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+		else:
+			_active_block_label.text = ""
+		var cur_key: String = "%d:%d:%d" % [_selected_hotbar, active_bid, active_rarity]
+		if cur_key != _last_active_key:
+			_last_active_key = cur_key
+			if active_bid != _Blocks.UDARA:
+				_trigger_active_label_fade()
 
 	if _bag_open and _active_tab == 0 and inventory != null:
 		for i in range(32):
@@ -1202,19 +1331,46 @@ func _process(delta: float) -> void:
 		_mining_bar.visible = (mp > 0.001) and (not _bag_open) and (not _pause_open)
 		_mining_bar.value = mp
 
+	if _interact_prompt_panel != null and _interact_prompt_label != null:
+		var prompt_txt: String = ""
+		if (not _bag_open) and (not _pause_open) and interactor != null and interactor.has_method("get_interact_prompt"):
+			prompt_txt = str(interactor.get_interact_prompt())
+		_interact_prompt_label.text = prompt_txt
+		_interact_prompt_panel.visible = not prompt_txt.is_empty()
+
+	if _active_block_label != null:
+		if _active_label_timer > 0.0:
+			_active_label_timer = maxf(0.0, _active_label_timer - delta)
+			if _active_label_timer > ACTIVE_FADE_SEC:
+				_active_block_label.modulate.a = 1.0
+			else:
+				_active_block_label.modulate.a = clampf(_active_label_timer / ACTIVE_FADE_SEC, 0.0, 1.0)
+		else:
+			_active_block_label.modulate.a = 0.0
+
 	if _clock_label != null and day_night != null:
+		var phase_str: String = str(day_night.get_phase_name_id())
+		var raining: bool = weather_system != null and weather_system.has_method("is_raining") and bool(weather_system.is_raining())
 		var w_str: String = weather_system.get_weather_name_id() if weather_system != null else "Cerah"
 		_clock_label.text = "Hari %d • %s (%s) • %s" % [
-			int(day_night.day_count), day_night.get_clock_string(), day_night.get_phase_name_id(), w_str
+			int(day_night.day_count), day_night.get_clock_string(), phase_str, w_str
 		]
+		var ico_key: String = _UiTheme.get_phase_icon_name(phase_str, raining)
+		if _clock_icon != null and ico_key != _last_clock_icon_key:
+			_last_clock_icon_key = ico_key
+			_clock_icon.texture = _UiTheme.get_texture(ico_key)
 
 	var ti: int = _toasts.size() - 1
 	while ti >= 0:
-		_toasts[ti].ttl = float(_toasts[ti].ttl) - delta
-		if float(_toasts[ti].ttl) <= 0.0:
-			if is_instance_valid(_toasts[ti].label):
-				_toasts[ti].label.queue_free()
+		var next_ttl: float = float(_toasts[ti].ttl) - delta
+		_toasts[ti].ttl = next_ttl
+		var pnl: Control = _toasts[ti].get("panel", null)
+		if next_ttl <= 0.0:
+			if is_instance_valid(pnl):
+				pnl.queue_free()
 			_toasts.remove_at(ti)
+		elif is_instance_valid(pnl):
+			pnl.modulate.a = clampf(next_ttl / 0.4, 0.0, 1.0) if next_ttl < 0.4 else 1.0
 		ti -= 1
 
 	if not _debug_visible or _debug_label == null:
@@ -1285,3 +1441,19 @@ func trigger_load_button_for_test() -> void:
 
 func trigger_new_world_button_for_test() -> void:
 	new_world_requested.emit()
+
+
+func get_active_label_alpha_for_test() -> float:
+	return _active_block_label.modulate.a if _active_block_label != null else 0.0
+
+
+func get_interact_prompt_text_for_test() -> String:
+	if _interact_prompt_panel == null or not _interact_prompt_panel.visible or _interact_prompt_label == null:
+		return ""
+	return _interact_prompt_label.text
+
+
+func is_empty_hotbar_slot_clean_for_test(slot_idx: int) -> bool:
+	if slot_idx < 0 or slot_idx >= _slot_labels.size():
+		return false
+	return _slot_labels[slot_idx].text == "" and not _slot_icons[slot_idx].visible
