@@ -27,6 +27,7 @@ const TEST_FILES: Array[String] = [
 	"res://tests/test_effects_manager.gd",
 	"res://tests/test_dropped_item_manager.gd",
 	"res://tests/test_v1_3_assets_and_catalog.gd",
+	"res://tests/test_mob_manager.gd",
 ]
 
 
