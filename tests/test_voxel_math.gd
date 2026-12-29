@@ -80,12 +80,21 @@ func test_block_registry_udara_vs_air() -> String:
 func test_tile_uv_rect_inside_padded_slot() -> String:
 	var r: Rect2 = BlockRegistryScript.tile_uv_rect(0)
 	var eps: float = 0.00001
-	var exp_pos: float = 1.0 / 144.0
-	var exp_size: float = 16.0 / 144.0
-	if absf(r.position.x - exp_pos) > eps or absf(r.position.y - exp_pos) > eps:
-		return "expected pos %f, got %s" % [exp_pos, r.position]
-	if absf(r.size.x - exp_size) > eps or absf(r.size.y - exp_size) > eps:
-		return "expected size %f, got %s" % [exp_size, r.size]
+	var exp_px: float = 1.0 / 144.0
+	var exp_py: float = 1.0 / 288.0
+	var exp_sw: float = 16.0 / 144.0
+	var exp_sh: float = 16.0 / 288.0
+	if absf(r.position.x - exp_px) > eps or absf(r.position.y - exp_py) > eps:
+		return "expected pos (%f, %f), got %s" % [exp_px, exp_py, r.position]
+	if absf(r.size.x - exp_sw) > eps or absf(r.size.y - exp_sh) > eps:
+		return "expected size (%f, %f), got %s" % [exp_sw, exp_sh, r.size]
+	var r54: Rect2 = BlockRegistryScript.tile_uv_rect(54)
+	if r54.position.x < 0.0 or r54.position.y < 0.0 or r54.end.x > 1.0 or r54.end.y > 1.0:
+		return "tile 54 UV rect out of [0,1] bounds: %s" % [r54]
+	if absf(r54.position.x - (109.0 / 144.0)) > eps or absf(r54.position.y - (109.0 / 288.0)) > eps:
+		return "unexpected tile 54 UV pos: %s" % [r54.position]
+	if absf(r54.size.x - exp_sw) > eps or absf(r54.size.y - exp_sh) > eps:
+		return "unexpected tile 54 UV size: %s" % [r54.size]
 	return "OK"
 
 

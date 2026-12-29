@@ -11,20 +11,37 @@ static var _icon_cache: Dictionary = {} # int -> Texture2D
 
 static func get_sprite_path(item_id: int) -> String:
 	match item_id:
+		_Items.BELIUNG_KASAR: return "res://assets/textures/items/beliung_kasar.png"
+		_Items.BELIUNG_KAYU: return "res://assets/textures/items/beliung_kayu.png"
 		_Items.BELIUNG_BAMBU: return "res://assets/textures/items/beliung_bambu.png"
 		_Items.BELIUNG_BATU: return "res://assets/textures/items/beliung_batu.png"
 		_Items.BELIUNG_TEMBAGA: return "res://assets/textures/items/beliung_tembaga.png"
 		_Items.BELIUNG_BESI: return "res://assets/textures/items/beliung_besi.png"
 		_Items.BELIUNG_PUSAKA: return "res://assets/textures/items/beliung_pusaka.png"
+		_Items.KAPAK_KASAR: return "res://assets/textures/items/kapak_kasar.png"
+		_Items.KAPAK_KAYU: return "res://assets/textures/items/kapak_kayu.png"
 		_Items.KAPAK_BAMBU: return "res://assets/textures/items/kapak_bambu.png"
 		_Items.KAPAK_BATU: return "res://assets/textures/items/kapak_batu.png"
 		_Items.KAPAK_TEMBAGA: return "res://assets/textures/items/kapak_tembaga.png"
 		_Items.KAPAK_BESI: return "res://assets/textures/items/kapak_besi.png"
 		_Items.KAPAK_PUSAKA: return "res://assets/textures/items/kapak_pusaka.png"
+		_Items.SEKOP_KAYU: return "res://assets/textures/items/sekop_kayu.png"
+		_Items.SEKOP_BAMBU: return "res://assets/textures/items/sekop_bambu.png"
+		_Items.SEKOP_BATU: return "res://assets/textures/items/sekop_batu.png"
+		_Items.SEKOP_TEMBAGA: return "res://assets/textures/items/sekop_tembaga.png"
+		_Items.SEKOP_BESI: return "res://assets/textures/items/sekop_besi.png"
+		_Items.SEKOP_PUSAKA: return "res://assets/textures/items/sekop_pusaka.png"
 		_Items.CAPING: return "res://assets/textures/items/caping.png"
 		_Items.TOPI_VULKANIK: return "res://assets/textures/items/topi_vulkanik.png"
 		_Items.BAJU_TENUN: return "res://assets/textures/items/baju_tenun.png"
 		_Items.ZIRAH_VULKANIK: return "res://assets/textures/items/zirah_vulkanik.png"
+		_Items.TONGKAT: return "res://assets/textures/items/tongkat.png"
+		_Items.SERAT_ALAM: return "res://assets/textures/items/serat_alam.png"
+		_Items.TALI_SERAT: return "res://assets/textures/items/tali_serat.png"
+		_Items.BATANGAN_TEMBAGA: return "res://assets/textures/items/batangan_tembaga.png"
+		_Items.BATANGAN_BESI: return "res://assets/textures/items/batangan_besi.png"
+		_Items.TABUNG_AIR: return "res://assets/textures/items/tabung_air.png"
+		_Items.TABUNG_AIR_ISI: return "res://assets/textures/items/tabung_air_isi.png"
 		_Blocks.NASI_PANGGANG: return "res://assets/textures/items/nasi_panggang.png"
 		_Blocks.BAMBU: return "res://assets/textures/items/bambu.png"
 		_Blocks.PADI_LIAR: return "res://assets/textures/items/padi_liar.png"
@@ -98,8 +115,8 @@ static func get_item_icon(item_id: int) -> Texture2D:
 		if atlas == null:
 			return null
 		var tile_idx: int = _Blocks.get_face_tile(item_id, Vector3i.RIGHT)
-		if item_id == _Blocks.API_UNGGUN or item_id == _Blocks.MEJA_TEMPA:
-			tile_idx = _Blocks.get_face_tile(item_id, Vector3i.RIGHT)
+		if item_id == _Blocks.PETI_KAYU or item_id == _Blocks.TUNGKU:
+			tile_idx = _Blocks.get_face_tile(item_id, Vector3i.BACK)
 		var col: int = tile_idx % _Blocks.GRID_COLS
 		var row: int = int(tile_idx / _Blocks.GRID_COLS)
 		var region := Rect2(

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate padded 16x16 procedural pixel-art atlas for OurCraft M1-M2.
+"""Generate padded 16x16 procedural pixel-art atlas for OurCraft v1.1.
 
 Atlas layout matches BlockRegistry:
-  8x8 slots, each slot 18x18 px (16x16 inner art + 1px extruded border) -> 144x144 RGBA PNG.
+  8x16 slots, each slot 18x18 px (16x16 inner art + 1px extruded border) -> 144x288 RGBA PNG.
 """
 from __future__ import annotations
 
@@ -13,14 +13,16 @@ from pathlib import Path
 from PIL import Image
 
 GRID_COLS = 8
+GRID_ROWS = 16
 TILE_INNER = 16
 TILE_PAD = 1
 SLOT_SIZE = TILE_INNER + 2 * TILE_PAD  # 18
-ATLAS_PX = GRID_COLS * SLOT_SIZE  # 144
+ATLAS_W = GRID_COLS * SLOT_SIZE  # 144
+ATLAS_H = GRID_ROWS * SLOT_SIZE  # 288
 
-CUTOUT_TILES = {9, 14, 20, 32, 34}
-TRANSLUCENT_TILES = {6}
-ALL_TILES = list(range(40))
+CUTOUT_TILES = {9, 14, 20, 32, 34, 40, 54}
+TRANSLUCENT_TILES = {6, 51}
+ALL_TILES = list(range(55))
 OPAQUE_TILES = set(ALL_TILES) - CUTOUT_TILES - TRANSLUCENT_TILES
 
 
@@ -395,6 +397,228 @@ def make_tile(tile_id: int) -> Image.Image:
                 else:
                     base = (56, 44, 34) if (x + y) % 4 != 0 else (76, 62, 48)  # recessed hearth
                 px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 40:  # obor_bambu (cutout emissive torch)
+        for y in range(16):
+            for x in range(16):
+                if 7 <= x <= 8 and 6 <= y <= 15:
+                    if y == 6:
+                        base = (164, 134, 82)  # twine wrap
+                    elif y in (10, 14):
+                        base = (146, 178, 76)  # bamboo node
+                    else:
+                        base = (96, 154, 56) if x == 7 else (72, 124, 44)
+                    px[x, y] = jitter(rng, base, 5)
+                elif 7 <= x <= 8 and y == 5:
+                    px[x, y] = jitter(rng, (62, 42, 28), 6)  # charred collar
+                elif (x in (6, 7, 8, 9) and y in (3, 4)) or (x in (7, 8) and y in (1, 2)):
+                    if x in (7, 8) and y == 3:
+                        base = (255, 240, 132)
+                    elif y == 1 or x in (6, 9):
+                        base = (238, 94, 24)
+                    else:
+                        base = (255, 168, 42)
+                    px[x, y] = jitter(rng, base, 7)
+                elif x == 8 and y == 0:
+                    px[x, y] = jitter(rng, (250, 118, 28), 6)
+                else:
+                    px[x, y] = (0, 0, 0, 0)
+    elif tile_id == 41:  # peti_kayu_depan (jati chest front + brass clasp)
+        for y in range(16):
+            for x in range(16):
+                border = x in (0, 1, 14, 15) or y in (0, 1, 14, 15)
+                if 6 <= x <= 9 and 5 <= y <= 8:
+                    if x in (7, 8) and y == 7:
+                        base = (58, 42, 24)  # keyhole
+                    elif y == 5 or x == 6:
+                        base = (242, 204, 92)  # brass highlight
+                    else:
+                        base = (198, 154, 54)  # brass clasp
+                elif border:
+                    corner = (x in (0, 1, 14, 15) and y in (0, 1, 14, 15))
+                    base = (68, 70, 74) if corner else (92, 60, 34)
+                elif y == 6:
+                    base = (52, 34, 20)  # lid seam
+                elif y % 3 == 0:
+                    base = (126, 86, 48)
+                else:
+                    base = (158, 112, 62)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 42:  # peti_kayu_samping_atas
+        for y in range(16):
+            for x in range(16):
+                border = x in (0, 1, 14, 15) or y in (0, 1, 14, 15)
+                corner = (x in (0, 1, 14, 15) and y in (0, 1, 14, 15))
+                if border:
+                    base = (68, 70, 74) if corner else (92, 60, 34)
+                elif y == 6:
+                    base = (64, 42, 24)
+                elif y % 3 == 0:
+                    base = (124, 84, 46)
+                else:
+                    base = (156, 110, 62)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id in (43, 44):  # tungku_depan_mati / tungku_depan_nyala
+        lit = (tile_id == 44)
+        for y in range(16):
+            for x in range(16):
+                in_mouth = (4 <= x <= 11 and 9 <= y <= 13) or (5 <= x <= 10 and y == 8)
+                if in_mouth:
+                    if lit:
+                        dist_c = abs(x - 7.5)
+                        if y >= 12 and dist_c <= 2.5:
+                            base = (255, 232, 108)
+                        elif y >= 10 and dist_c <= 3.2:
+                            base = (250, 142, 30)
+                        elif y == 8 and dist_c <= 1.6:
+                            base = (242, 104, 24)
+                        else:
+                            base = (182, 48, 18)
+                    else:
+                        base = (52, 46, 44) if (x + y) % 4 == 0 else (30, 28, 30)
+                    px[x, y] = jitter(rng, base, 7)
+                else:
+                    brick_seam = (y % 4 == 0) or ((y // 4 % 2 == 0 and x in (0, 8)) or (y // 4 % 2 == 1 and x in (4, 12)))
+                    if y in (6, 7) and 3 <= x <= 12:
+                        base = (156, 126, 98) if (lit and y == 7) else (98, 94, 92)
+                    elif lit and y in (8, 9, 10, 11, 12, 13, 14) and 3 <= x <= 12:
+                        base = (138, 112, 92) if not brick_seam else (96, 76, 66)
+                    elif brick_seam:
+                        base = (84, 80, 78)
+                    else:
+                        base = (128, 124, 118) if rng.random() > 0.2 else (112, 108, 102)
+                    px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 45:  # tungku_samping
+        for y in range(16):
+            for x in range(16):
+                seam = (y % 4 == 0) or ((y // 4 % 2 == 0 and x in (0, 8)) or (y // 4 % 2 == 1 and x in (4, 12)))
+                if seam:
+                    base = (82, 78, 76)
+                elif y <= 2:
+                    base = (114, 110, 104)
+                else:
+                    base = (128, 124, 118) if rng.random() > 0.2 else (108, 104, 100)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 46:  # tungku_atas
+        for y in range(16):
+            for x in range(16):
+                if 5 <= x <= 10 and 5 <= y <= 10:
+                    base = (42, 38, 38) if (x + y) % 3 != 0 else (58, 52, 50)
+                elif x in (4, 11) or y in (4, 11):
+                    base = (86, 82, 78)
+                elif x in (0, 15) or y in (0, 15):
+                    base = (94, 90, 86)
+                else:
+                    base = (132, 128, 122) if (x + y) % 2 == 0 else (118, 114, 108)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 47:  # bata_tanah_liat
+        for y in range(16):
+            for x in range(16):
+                row_b = y // 4
+                off = 0 if row_b % 2 == 0 else 4
+                mortar = (y % 4 == 0) or ((x + off) % 8 == 0)
+                if mortar:
+                    base = (192, 174, 148)
+                elif y % 4 == 1:
+                    base = (198, 108, 72)
+                elif y % 4 == 3:
+                    base = (144, 66, 44)
+                else:
+                    base = (176, 86, 56)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 48:  # batu_candi (carved dark andesite temple stone)
+        for y in range(16):
+            for x in range(16):
+                if y in (0, 15) or x in (0, 15):
+                    base = (52, 50, 50)
+                elif y in (6, 9):
+                    base = (118, 114, 108)
+                elif y in (7, 8):
+                    motif = (x % 4 in (1, 2))
+                    base = (58, 54, 54) if motif else (98, 94, 90)
+                elif y % 4 == 0 or (y < 6 and x == 8) or (y > 9 and x == 8):
+                    base = (62, 58, 58)
+                else:
+                    base = (88, 84, 82)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 49:  # dinding_bilik (woven bamboo mat)
+        for y in range(16):
+            for x in range(16):
+                bx = (x // 2)
+                by = (y // 2)
+                horiz = ((bx + by) % 2 == 0)
+                if horiz:
+                    if y % 2 == 1:
+                        base = (146, 120, 72)
+                    else:
+                        base = (198, 172, 108)
+                else:
+                    if x % 2 == 1:
+                        base = (118, 94, 54)
+                    else:
+                        base = (174, 148, 88)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 50:  # atap_rumbia (layered palm thatch)
+        for y in range(16):
+            for x in range(16):
+                row_t = y % 4
+                strand = (x + (y // 4) * 3) % 3
+                if row_t == 3:
+                    base = (92, 66, 36)
+                elif row_t == 0:
+                    base = (178, 142, 82) if strand != 0 else (154, 118, 64)
+                else:
+                    base = (156, 120, 64) if strand == 1 else (132, 98, 50)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 51:  # kaca (translucent glass frame + sheen)
+        for y in range(16):
+            for x in range(16):
+                if x in (0, 15) or y in (0, 15):
+                    px[x, y] = (206, 238, 248, 228)
+                elif x in (1, 14) or y in (1, 14):
+                    px[x, y] = (148, 204, 220, 156)
+                elif (x + y in (6, 7)) or (x + y == 11 and 3 <= x <= 5):
+                    px[x, y] = (242, 252, 255, 196)
+                else:
+                    px[x, y] = (176, 228, 242, 68)
+    elif tile_id == 52:  # papan_kelapa (warm pale honey planks)
+        for y in range(16):
+            for x in range(16):
+                if y % 4 == 0 or (y // 4 % 2 == 0 and x == 8) or (y // 4 % 2 == 1 and x == 0):
+                    base = (128, 98, 64)
+                else:
+                    base = (198, 168, 118) if (y % 4 != 3) else (174, 144, 96)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 53:  # papan_akasia (rich reddish-terracotta planks)
+        for y in range(16):
+            for x in range(16):
+                if y % 4 == 0 or (y // 4 % 2 == 0 and x == 8) or (y // 4 % 2 == 1 and x == 0):
+                    base = (108, 58, 36)
+                else:
+                    base = (182, 108, 70) if (y % 4 != 3) else (154, 88, 54)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 54:  # semak_kering (cutout dry shrub twigs)
+        twig_px = {
+            (7, 15), (8, 15), (7, 14), (8, 14), (7, 13), (8, 13),
+            (6, 12), (7, 12), (8, 12), (9, 12),
+            (5, 11), (6, 11), (8, 11), (9, 11), (10, 11),
+            (4, 10), (5, 10), (7, 10), (10, 10), (11, 10),
+            (3, 9), (4, 9), (6, 9), (7, 9), (9, 9), (11, 9), (12, 9),
+            (3, 8), (5, 8), (7, 8), (8, 8), (10, 8), (12, 8),
+            (2, 7), (4, 7), (6, 7), (9, 7), (11, 7), (13, 7),
+            (4, 6), (6, 6), (8, 6), (10, 6), (12, 6),
+            (5, 5), (7, 5), (9, 5), (11, 5),
+            (6, 4), (10, 4),
+        }
+        tuft_px = {(2, 7), (3, 8), (5, 5), (6, 4), (9, 5), (10, 4), (12, 6), (13, 7), (4, 6)}
+        for y in range(16):
+            for x in range(16):
+                if (x, y) in tuft_px:
+                    px[x, y] = jitter(rng, (176, 148, 78), 8)
+                elif (x, y) in twig_px:
+                    base = (92, 66, 38) if y >= 11 else (126, 94, 56)
+                    px[x, y] = jitter(rng, base, 7)
+                else:
+                    px[x, y] = (0, 0, 0, 0)
     return img
 
 
@@ -422,7 +646,7 @@ def blit_padded(atlas: Image.Image, tile_id: int, tile: Image.Image) -> None:
 
 def verify_atlas(path: Path) -> None:
     img = Image.open(path)
-    assert img.size == (ATLAS_PX, ATLAS_PX), f"Expected {(ATLAS_PX, ATLAS_PX)}, got {img.size}"
+    assert img.size == (ATLAS_W, ATLAS_H), f"Expected {(ATLAS_W, ATLAS_H)}, got {img.size}"
     assert img.mode == "RGBA", f"Expected RGBA, got {img.mode}"
     px = img.load()
 
@@ -462,7 +686,7 @@ def main() -> None:
     out_path = repo_root / "assets" / "textures" / "atlas_padded.png"
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    atlas = Image.new("RGBA", (ATLAS_PX, ATLAS_PX), (0, 0, 0, 0))
+    atlas = Image.new("RGBA", (ATLAS_W, ATLAS_H), (0, 0, 0, 0))
     for tid in ALL_TILES:
         blit_padded(atlas, tid, make_tile(tid))
 
@@ -472,7 +696,7 @@ def main() -> None:
 
     if args.self_check:
         verify_atlas(out_path)
-        print(f"OK: {out_path.name} ({ATLAS_PX}x{ATLAS_PX}, {len(ALL_TILES)} tiles verified)")
+        print(f"OK: {out_path.name} ({ATLAS_W}x{ATLAS_H}, {len(ALL_TILES)} tiles verified)")
     else:
         print(f"Generated {out_path}")
 

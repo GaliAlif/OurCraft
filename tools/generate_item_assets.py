@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 18 crisp 16x16 RGBA pixel-art item assets for OurCraft v1.
+"""Generate 35 crisp 16x16 RGBA pixel-art item assets for OurCraft v1.1.
 
 Uses Pillow only. Output directory: assets/textures/items/*.png
 """
@@ -215,6 +215,177 @@ BUAH_KELAPA_GRID = [
     "................",
 ]
 
+PICKAXE_ROUGH_GRID = [
+    "................",
+    ".......OOOO.....",
+    ".....OOHHHHO....",
+    "...OOHHMMMMHO...",
+    "..OHMDDDDMFFMO..",
+    "..OMD...OFFFMO..",
+    "..OO.....OFGFO..",
+    ".........OGGDO..",
+    "........OGGDO...",
+    ".......OGGDO....",
+    "......OGGDO.....",
+    ".....OGGDO......",
+    "....OGGDO.......",
+    "...OGGDO........",
+    "..OGGDO.........",
+    "..OOOO..........",
+]
+
+AXE_ROUGH_GRID = [
+    "................",
+    ".......OOOOO....",
+    "......OHHHMMO...",
+    ".....OHMMMMMHO..",
+    "....OHMDDDFFMFO.",
+    "....OMMDDGFFFMO.",
+    "....OOMDDGGFFO..",
+    ".....OOGFFOOO...",
+    "......OGGDO.....",
+    ".....OGGDO......",
+    "....OGGDO.......",
+    "...OGGDO........",
+    "..OGGDO.........",
+    ".OGGDO..........",
+    ".OGDO...........",
+    "..OO............",
+]
+
+SHOVEL_GRID = [
+    "................",
+    "..........OOOO..",
+    ".........OHHHHO.",
+    "........OHHMMHMO",
+    "........OHMMDDMO",
+    "........OMMDDMOO",
+    ".........OOGMOO.",
+    "........OGGDO...",
+    ".......OGGDO....",
+    "......OGGDO.....",
+    ".....OGGDO......",
+    "....OGGDO.......",
+    "...OGGDO........",
+    "..OGGDO.........",
+    "..OGDO..........",
+    "..OOO...........",
+]
+
+TONGKAT_GRID = [
+    "................",
+    "............OO..",
+    "...........OHMO.",
+    "..........OHMDO.",
+    ".........OHMDO..",
+    "........OHMDO...",
+    ".......OHMDOO...",
+    "......OHMDOMO...",
+    ".....OHMDO.OO...",
+    "....OHMDO.......",
+    "...OHMDO........",
+    "..OHMDO.........",
+    ".OHMDO..........",
+    ".OMDO...........",
+    "..OO............",
+    "................",
+]
+
+SERAT_ALAM_GRID = [
+    "................",
+    "................",
+    "......OO..OO....",
+    ".....OLOO.OLO...",
+    "...OO.OLOOLLO...",
+    "..OLLO.OLLLLOO..",
+    "..OLLOOLLLLLDO..",
+    "...OLLLGGLLDDO..",
+    "...OGGGDDGGDO...",
+    "....ODGDDGDO....",
+    "...OLLGDDGGDO...",
+    "..OLLOGDOOLLDO..",
+    "..OOO..OO..OOO..",
+    "................",
+    "................",
+    "................",
+]
+
+TALI_SERAT_GRID = [
+    "................",
+    "................",
+    ".....OOOOOO.....",
+    "...OOHLLLLHOO...",
+    "..OHLDDDDDDMMO..",
+    ".OHMDDOOOODDMMO.",
+    ".OLMDO....ODMDO.",
+    ".OLMDDOOOODLMDO.",
+    ".OOMLLLLLLLLMO..",
+    "..OOHLLLLDDMMO..",
+    "...ODDDMMMMDDO..",
+    "..OMMOOOOOODDMO.",
+    "..OMMO.....OMMO.",
+    "...OO.......OO..",
+    "................",
+    "................",
+]
+
+INGOT_GRID = [
+    "................",
+    "................",
+    "................",
+    "................",
+    ".....OOOOOOO....",
+    "....OHHHHHHHO...",
+    "...OHHMMMMMMHO..",
+    "..OHHMMMMMMMDMO.",
+    ".OHHMMMMMMDDMMMO",
+    ".OMMMDDDDDDMMMDO",
+    ".OMMDDDDDDDDMDDO",
+    "..OODDDDDDDDOO..",
+    "....OOOOOOOO....",
+    "................",
+    "................",
+    "................",
+]
+
+TABUNG_AIR_GRID = [
+    "................",
+    "................",
+    "......OOOOOO....",
+    ".....OCCCCCCOO..",
+    "....OCDDDDDDCCO.",
+    "....OLLMMMMMLLO.",
+    "....OHLMMGGMLHO.",
+    "....OTTTTTTTTTO.",
+    "....OHLMMGGMLHO.",
+    "....OHLMMGGMLHO.",
+    "....OTTTTTTTTTO.",
+    "....OHLMMMMMDHO.",
+    "....ODDDDDDDDDO.",
+    ".....OOOOOOOOO..",
+    "................",
+    "................",
+]
+
+TABUNG_AIR_ISI_GRID = [
+    "................",
+    ".........O......",
+    "......OOOOOO....",
+    ".....OOWWWWOO...",
+    "....OWWBBBBWWOO.",
+    "....OLLMMMMMLLO.",
+    "....OHLMMGGMLHO.",
+    "....OTTTTTTTTTO.",
+    "....OHLMMBBMLHO.",
+    "....OHLMMBBMLHO.",
+    "....OTTTTTTTTTO.",
+    "....OHLMMMMMDHO.",
+    "....ODDDDDDDDDO.",
+    ".....OOOOOOOOO..",
+    "................",
+    "................",
+]
+
 OUTLINE = (24, 20, 18, 255)
 HANDLE_WOOD = (146, 98, 54, 255)
 HANDLE_DARK = (104, 68, 36, 255)
@@ -245,6 +416,17 @@ def build_all_sprites() -> dict[str, Image.Image]:
         pal = make_tool_palette(hi, mid, dark, grip)
         sprites[f"beliung_{tier}.png"] = render_grid(PICKAXE_GRID, pal)
         sprites[f"kapak_{tier}.png"] = render_grid(AXE_GRID, pal)
+        sprites[f"sekop_{tier}.png"] = render_grid(SHOVEL_GRID, pal)
+
+    wood_pal = make_tool_palette((196, 152, 92), (164, 118, 68), (112, 76, 42), HANDLE_DARK)
+    sprites["beliung_kayu.png"] = render_grid(PICKAXE_GRID, wood_pal)
+    sprites["kapak_kayu.png"] = render_grid(AXE_GRID, wood_pal)
+    sprites["sekop_kayu.png"] = render_grid(SHOVEL_GRID, wood_pal)
+
+    rough_pal = make_tool_palette((164, 158, 148), (122, 116, 108), (82, 78, 74), HANDLE_WOOD)
+    rough_pal["F"] = (192, 168, 104, 255)
+    sprites["beliung_kasar.png"] = render_grid(PICKAXE_ROUGH_GRID, rough_pal)
+    sprites["kapak_kasar.png"] = render_grid(AXE_ROUGH_GRID, rough_pal)
 
     sprites["caping.png"] = render_grid(CAPING_GRID, {
         "O": OUTLINE,
@@ -314,6 +496,65 @@ def build_all_sprites() -> dict[str, Image.Image]:
         "B": (118, 76, 44, 255),
         "W": (242, 238, 224, 255),
         "C": (182, 216, 228, 255),
+    })
+
+    sprites["tongkat.png"] = render_grid(TONGKAT_GRID, {
+        "O": OUTLINE,
+        "H": (176, 128, 76, 255),
+        "M": (138, 92, 50, 255),
+        "D": (96, 62, 34, 255),
+    })
+
+    sprites["serat_alam.png"] = render_grid(SERAT_ALAM_GRID, {
+        "O": OUTLINE,
+        "L": (164, 184, 92, 255),
+        "G": (118, 146, 68, 255),
+        "D": (82, 102, 48, 255),
+    })
+
+    sprites["tali_serat.png"] = render_grid(TALI_SERAT_GRID, {
+        "O": OUTLINE,
+        "H": (218, 192, 122, 255),
+        "L": (188, 158, 92, 255),
+        "M": (146, 118, 66, 255),
+        "D": (104, 82, 46, 255),
+    })
+
+    sprites["batangan_tembaga.png"] = render_grid(INGOT_GRID, {
+        "O": OUTLINE,
+        "H": (244, 178, 112, 255),
+        "M": (202, 116, 62, 255),
+        "D": (138, 72, 38, 255),
+    })
+
+    sprites["batangan_besi.png"] = render_grid(INGOT_GRID, {
+        "O": OUTLINE,
+        "H": (232, 238, 244, 255),
+        "M": (172, 182, 192, 255),
+        "D": (108, 118, 128, 255),
+    })
+
+    sprites["tabung_air.png"] = render_grid(TABUNG_AIR_GRID, {
+        "O": OUTLINE,
+        "C": (138, 168, 78, 255),
+        "H": (162, 198, 92, 255),
+        "L": (134, 174, 72, 255),
+        "M": (104, 142, 54, 255),
+        "G": (78, 112, 42, 255),
+        "D": (48, 42, 34, 255),
+        "T": (188, 158, 96, 255),
+    })
+
+    sprites["tabung_air_isi.png"] = render_grid(TABUNG_AIR_ISI_GRID, {
+        "O": OUTLINE,
+        "W": (142, 224, 244, 255),
+        "B": (48, 164, 208, 255),
+        "H": (162, 198, 92, 255),
+        "L": (134, 174, 72, 255),
+        "M": (104, 142, 54, 255),
+        "G": (78, 112, 42, 255),
+        "D": (58, 92, 38, 255),
+        "T": (188, 158, 96, 255),
     })
 
     return sprites

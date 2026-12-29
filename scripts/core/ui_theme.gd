@@ -114,7 +114,8 @@ static func build_item_tooltip_text(
 	rarity: int = 0,
 	passive_id: int = 0,
 	count: int = 1,
-	is_creative: bool = false
+	is_creative: bool = false,
+	is_equipped: bool = false
 ) -> String:
 	if item_id == _Blocks.UDARA:
 		return ""
@@ -123,8 +124,12 @@ static func build_item_tooltip_text(
 		lines.append(_Items.get_display_name(item_id, rarity))
 		var eq_slot: String = _Items.get_equip_slot(item_id)
 		var tier: int = _Items.get_tier(item_id)
-		if eq_slot == "pickaxe" or eq_slot == "axe":
-			var kind_lbl: String = "Beliung (Tambang)" if eq_slot == "pickaxe" else "Kapak (Tebang)"
+		if eq_slot == "pickaxe" or eq_slot == "axe" or eq_slot == "shovel":
+			var kind_lbl: String = "Beliung (Tambang)"
+			if eq_slot == "axe":
+				kind_lbl = "Kapak (Tebang)"
+			elif eq_slot == "shovel":
+				kind_lbl = "Sekop (Gali)"
 			var eff_spd: float = _Items.get_base_speed_mult(item_id) * _Items.get_rarity_mult(rarity)
 			lines.append("%s • Tier %d • %.2fx cepat" % [kind_lbl, tier, eff_spd])
 		else:
@@ -144,10 +149,11 @@ static func build_item_tooltip_text(
 				lines.append(" • ".join(parts))
 		if passive_id != _Items.PASSIVE_NONE:
 			lines.append("Pasif: %s (%s)" % [_Items.get_passive_name(passive_id), _Items.get_passive_desc(passive_id)])
-		lines.append("Klik di Tas untuk langsung pasang")
+		if not is_equipped:
+			lines.append("Klik di Tas untuk langsung pasang")
 	else:
 		var qty_suffix: String = " (∞)" if is_creative else (" x%d" % count if count > 1 else "")
-		lines.append("%s%s" % [_Blocks.get_name_id(item_id), qty_suffix])
+		lines.append("%s%s" % [_Items.get_item_name(item_id), qty_suffix])
 		if _Blocks.is_edible(item_id):
 			var hun: int = int(_Blocks.get_food_hunger(item_id))
 			var thi: int = int(_Blocks.get_food_thirst(item_id))
@@ -159,6 +165,22 @@ static func build_item_tooltip_text(
 			lines.append("Meja Tempa: arahkan & tekan F untuk menempa gear")
 		elif item_id == _Blocks.API_UNGGUN:
 			lines.append("Api Unggun: hangat, panggang Padi Liar, titik respawn")
+		elif item_id == _Blocks.PETI_KAYU:
+			lines.append("Peti Kayu: 16 slot penyimpanan, tekan F untuk buka")
+		elif item_id == _Blocks.TUNGKU:
+			lines.append("Tungku: lebur bijih, pasir, tanah liat & masak (tekan F)")
+		elif item_id == _Blocks.OBOR_BAMBU:
+			lines.append("Obor Bambu: sumber cahaya hangat & penanda jalur")
+		elif item_id == _Blocks.KACA:
+			lines.append("Kaca: blok tembus pandang & solid")
+		elif item_id == _Blocks.SEMAK_KERING:
+			lines.append("Semak Kering: hancurkan untuk Tongkat & Serat Alam")
+		elif item_id == _Items.TABUNG_AIR:
+			lines.append("Tabung Air kosong: tekan F di air untuk mengisi")
+		elif item_id == _Items.TABUNG_AIR_ISI:
+			lines.append("Tabung Air isi: tekan F atau klik kanan untuk +35 Haus")
+		elif item_id == _Items.BATANGAN_TEMBAGA or item_id == _Items.BATANGAN_BESI:
+			lines.append("Hasil peleburan Tungku — bahan tempa")
 		elif _Blocks.is_placeable(item_id):
 			lines.append("Blok bangunan Nusantara")
 		else:
