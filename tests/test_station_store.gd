@@ -436,3 +436,65 @@ func test_chunk_manager_station_lights_torches_dirty_and_proxy_popin() -> String
 	if rebuilt_torches.size() != 1 or rebuilt_torches[0] != Vector3i(6, 35, 6):
 		return "reset_world must rebuild _torches from delta_snapshot, got %s" % [rebuilt_torches]
 	return "OK"
+
+
+func test_furnace_withdraw_input_and_fuel_full_partial_and_empty() -> String:
+	var store := _StationStore.new()
+	var inv := _Inventory.new()
+	add_child(store)
+	add_child(inv)
+
+	var pos := Vector3i(10, 30, 10)
+	inv.add_item(_Blocks.BIJIH_TEMBAGA, 10)
+	inv.add_item(_Blocks.BATU_BARA, 4)
+	if not store.insert_furnace_input(pos, inv, 0):
+		store.queue_free(); inv.queue_free()
+		return "Failed inserting furnace input"
+	if not store.insert_furnace_fuel(pos, inv, 1):
+		store.queue_free(); inv.queue_free()
+		return "Failed inserting furnace fuel"
+	store.tick_furnaces(3.0) # ignites 1 coal -> 3 left, progress=3.0
+
+	# Partial withdrawal: fill all 32 slots except slot 0 has 60 BIJIH_TEMBAGA (space for 4).
+	inv.add_item(_Blocks.BIJIH_TEMBAGA, 60)
+	for i in range(1, 32):
+		inv.add_item(_Items.TABUNG_AIR, 1)
+	var partial_in: int = store.take_furnace_input(pos, inv)
+	var f_mid: Dictionary = store.get_furnace(pos)
+	var full_in: int = store.take_furnace_input(pos, inv)
+	var full_fuel: int = store.take_furnace_fuel(pos, inv)
+
+	# Clear bag -> withdraw remaining input (6) and fuel (3).
+	inv.clear_all()
+	var rest_in: int = store.take_furnace_input(pos, inv)
+	var rest_fuel: int = store.take_furnace_fuel(pos, inv)
+	var f_after: Dictionary = store.get_furnace(pos)
+	var nonempty_after: bool = store.is_furnace_nonempty(pos)
+	var got_ore: int = inv.count_item(_Blocks.BIJIH_TEMBAGA)
+	var got_coal: int = inv.count_item(_Blocks.BATU_BARA)
+
+	# Unlit furnace should prune completely once input & fuel are withdrawn.
+	var pos2 := Vector3i(11, 30, 11)
+	inv.clear_all()
+	inv.add_item(_Blocks.PASIR, 2)
+	inv.add_item(_Blocks.BAMBU, 1)
+	store.insert_furnace_input(pos2, inv, 0)
+	store.insert_furnace_fuel(pos2, inv, 1)
+	var taken_sand: int = store.take_furnace_input(pos2, inv)
+	var taken_bamboo: int = store.take_furnace_fuel(pos2, inv)
+	var pruned_ok: bool = (not store.is_furnace_nonempty(pos2)) and (not store._furnaces.has(pos2))
+
+	store.queue_free(); inv.queue_free()
+	if partial_in != 4 or int(f_mid.input_cnt) != 6 or int(f_mid.input_id) != _Blocks.BIJIH_TEMBAGA or not is_equal_approx(float(f_mid.progress), 3.0):
+		return "Partial input withdrawal mismatch: partial=%d f_mid=%s" % [partial_in, f_mid]
+	if full_in != 0 or full_fuel != 0:
+		return "Full inventory must return 0 on input/fuel withdraw, got in=%d fuel=%d" % [full_in, full_fuel]
+	if rest_in != 6 or rest_fuel != 3 or got_ore != 6 or got_coal != 3:
+		return "Remaining withdrawal mismatch: in=%d fuel=%d ore=%d coal=%d" % [rest_in, rest_fuel, got_ore, got_coal]
+	if int(f_after.input_id) != 0 or int(f_after.input_cnt) != 0 or float(f_after.progress) != 0.0 or float(f_after.smelt_time) != 0.0:
+		return "Emptying input must reset input_id/progress/smelt_time: %s" % [f_after]
+	if int(f_after.fuel_id) != 0 or int(f_after.fuel_cnt) != 0 or nonempty_after:
+		return "Emptying fuel must clear fuel_id and allow breaking Tungku: %s nonempty=%s" % [f_after, str(nonempty_after)]
+	if taken_sand != 2 or taken_bamboo != 1 or not pruned_ok:
+		return "Unlit furnace withdrawal/pruning failed (sand=%d, bamboo=%d, pruned=%s)" % [taken_sand, taken_bamboo, str(pruned_ok)]
+	return "OK"

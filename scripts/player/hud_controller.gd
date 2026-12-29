@@ -25,6 +25,7 @@ const FORGE_DURATION: float = 0.45
 const FORGE_CARD_DURATION: float = 2.2
 const PANEL_ANIM_DURATION: float = 0.14
 const SLOT_FLASH_SEC: float = 0.18
+const _INVALID_FORGE_POS := Vector3i(0, -9999, 0)
 
 @export var player_body: CharacterBody3D
 @export var chunk_manager: Node3D
@@ -155,6 +156,7 @@ var _furnace_last_in: Vector2i = Vector2i(-1, -1)
 var _furnace_last_fuel: Vector2i = Vector2i(-1, -1)
 var _furnace_last_out: Vector2i = Vector2i(-1, -1)
 var _forge_world_pos: Vector3i = Vector3i.ZERO
+var _has_forge_world_pos: bool = false
 var _active_tab: int = 0
 var _forced_forge_mode: bool = false
 var _selected_hotbar: int = 0
@@ -1188,7 +1190,7 @@ func _build_furnace_panel(root: Control) -> void:
 	var in_center := CenterContainer.new()
 	var in_cell := _make_station_slot_cell(
 		in_center, 46.0, 28, -1,
-		func() -> void: _push_text_toast("furnace_hint", "Klik bahan lebur di Tas untuk memasukkan."),
+		_on_furnace_input_pressed,
 		_on_furnace_slot_hover.bind("input")
 	)
 	_furnace_input_btn = in_cell.btn
@@ -1222,7 +1224,7 @@ func _build_furnace_panel(root: Control) -> void:
 	var fuel_center := CenterContainer.new()
 	var fuel_cell := _make_station_slot_cell(
 		fuel_center, 46.0, 28, -1,
-		func() -> void: _push_text_toast("furnace_hint", "Klik bahan bakar di Tas untuk memasukkan."),
+		_on_furnace_fuel_pressed,
 		_on_furnace_slot_hover.bind("fuel")
 	)
 	_furnace_fuel_btn = fuel_cell.btn
@@ -1714,12 +1716,47 @@ func _animate_panel(panel: Control, open: bool, use_pause_process: bool = false)
 	_panel_tweens[pkey] = tw
 
 
-func open_forge_panel(wpos: Vector3i = Vector3i.ZERO) -> void:
-	if wpos == Vector3i.ZERO and interactor != null:
+func _close_bag_implicitly() -> void:
+	if not _bag_open:
+		return
+	_bag_open = false
+	_forced_forge_mode = false
+	_forge_world_pos = Vector3i.ZERO
+	_has_forge_world_pos = false
+	_swap_source = -1
+	_animate_panel(_bag_panel, false)
+
+
+func _resolve_forge_world_pos() -> Dictionary:
+	if _has_forge_world_pos:
+		return {"found": true, "pos": _forge_world_pos}
+	if interactor != null:
 		var hit: Variant = interactor.get("_current_hit")
 		if hit is Dictionary and bool(hit.get("hit", false)) and int(hit.get("block_id", 0)) == _Blocks.MEJA_TEMPA:
-			wpos = hit.get("block", Vector3i.ZERO)
-	_forge_world_pos = wpos
+			return {"found": true, "pos": hit.get("block", Vector3i.ZERO)}
+		if interactor.has_method("find_nearest_forge_pos"):
+			var near_res: Dictionary = interactor.find_nearest_forge_pos()
+			if bool(near_res.get("found", false)):
+				return near_res
+	if chunk_manager != null and player_body != null and chunk_manager.has_method("find_nearest_block_in_radius"):
+		var ppos: Vector3 = player_body.global_position if player_body.is_inside_tree() else player_body.position
+		var cm_res: Dictionary = chunk_manager.find_nearest_block_in_radius(ppos, _Blocks.MEJA_TEMPA, 4.0)
+		if bool(cm_res.get("found", false)):
+			return cm_res
+	return {"found": false, "pos": Vector3i.ZERO}
+
+
+func open_forge_panel(wpos: Vector3i = _INVALID_FORGE_POS) -> void:
+	_has_forge_world_pos = false
+	_forge_world_pos = Vector3i.ZERO
+	if wpos != _INVALID_FORGE_POS:
+		_forge_world_pos = wpos
+		_has_forge_world_pos = true
+	else:
+		var resolved: Dictionary = _resolve_forge_world_pos()
+		if bool(resolved.get("found", false)):
+			_forge_world_pos = resolved.get("pos", Vector3i.ZERO)
+			_has_forge_world_pos = true
 	_forced_forge_mode = true
 	if _pause_open:
 		_pause_open = false
@@ -1736,10 +1773,7 @@ func open_chest_panel(wpos: Vector3i) -> void:
 		_pause_open = false
 		_animate_panel(_pause_panel, false)
 		_set_tree_paused(false)
-	if _bag_open:
-		_bag_open = false
-		_forced_forge_mode = false
-		_animate_panel(_bag_panel, false)
+	_close_bag_implicitly()
 	if _furnace_open:
 		_furnace_open = false
 		_animate_panel(_furnace_panel, false)
@@ -1776,10 +1810,7 @@ func open_furnace_panel(wpos: Vector3i) -> void:
 		_pause_open = false
 		_animate_panel(_pause_panel, false)
 		_set_tree_paused(false)
-	if _bag_open:
-		_bag_open = false
-		_forced_forge_mode = false
-		_animate_panel(_bag_panel, false)
+	_close_bag_implicitly()
 	if _chest_open:
 		var prev_pos: Vector3i = _chest_pos
 		_chest_open = false
@@ -1809,10 +1840,7 @@ func _set_furnace_open(open: bool) -> void:
 func set_pause_open(open: bool) -> void:
 	if open:
 		_hide_tooltip()
-	if open and _bag_open:
-		_bag_open = false
-		_forced_forge_mode = false
-		_animate_panel(_bag_panel, false)
+		_close_bag_implicitly()
 	if open and _chest_open:
 		var prev_pos: Vector3i = _chest_pos
 		_chest_open = false
@@ -1846,6 +1874,7 @@ func _set_bag_open(open: bool) -> void:
 	if not open:
 		_forced_forge_mode = false
 		_forge_world_pos = Vector3i.ZERO
+		_has_forge_world_pos = false
 		_hide_tooltip()
 	_swap_source = -1
 	_animate_panel(_bag_panel, open)
@@ -1934,6 +1963,23 @@ func _reset_all_forge_state() -> void:
 	_pending_forge_deliveries.clear()
 
 
+func reset_session_ui() -> void:
+	_reset_all_forge_state()
+	_forge_card_timer = 0.0
+	_forge_card_age = 0.0
+	if _forge_result_card != null:
+		_forge_result_card.visible = false
+	_set_chest_open(false)
+	_set_furnace_open(false)
+	_set_bag_open(false)
+	_forge_world_pos = Vector3i.ZERO
+	_has_forge_world_pos = false
+	_forced_forge_mode = false
+	_swap_source = -1
+	_hide_tooltip()
+	_refresh_slots()
+
+
 func _flush_pending_forge_deliveries() -> void:
 	if _flushing_forge_deliveries or _pending_forge_deliveries.is_empty() or inventory == null:
 		return
@@ -2014,11 +2060,10 @@ func _on_craft_recipe_pressed(recipe_id: String) -> void:
 	var rarity: int = _Recipes.roll_rarity(rec, skill_lv, use_cat, local_rng)
 	var passive_id: int = _Recipes.roll_passive(out_id, rarity, local_rng)
 
-	var target_wpos: Vector3i = _forge_world_pos
-	if target_wpos == Vector3i.ZERO and interactor != null:
-		var hit: Variant = interactor.get("_current_hit")
-		if hit is Dictionary and bool(hit.get("hit", false)) and int(hit.get("block_id", 0)) == _Blocks.MEJA_TEMPA:
-			target_wpos = hit.get("block", Vector3i.ZERO)
+	var resolved: Dictionary = _resolve_forge_world_pos()
+	var has_world_pos: bool = bool(resolved.get("found", false))
+	var target_wpos: Vector3i = resolved.get("pos", Vector3i.ZERO) if has_world_pos else Vector3i.ZERO
+	var has_world_ctx: bool = chunk_manager != null or (interactor != null and interactor.get("chunk_manager") != null)
 
 	_forge_state = {
 		"active": true,
@@ -2034,7 +2079,8 @@ func _on_craft_recipe_pressed(recipe_id: String) -> void:
 		"strikes_played": 0,
 	}
 	_update_forge_progress_ui()
-	forge_started.emit(target_wpos, out_id, rarity)
+	if has_world_pos or not has_world_ctx:
+		forge_started.emit(target_wpos, out_id, rarity)
 	_refresh_all_panels()
 
 
@@ -2218,6 +2264,41 @@ func _on_furnace_inv_slot_pressed(inv_slot: int) -> void:
 			_push_text_toast("furnace", "Slot Bahan Bakar tidak cocok atau penuh.")
 	else:
 		_push_text_toast("furnace", "Item tidak bisa dilebur atau dijadikan bahan bakar.")
+
+
+func _withdraw_furnace_slot(is_fuel: bool) -> void:
+	if not _furnace_open or station_store == null or inventory == null:
+		return
+	var f: Dictionary = station_store.get_furnace(_furnace_pos) if station_store.has_method("get_furnace") else {}
+	var item_id: int = int(f.get("fuel_id", 0) if is_fuel else f.get("input_id", 0))
+	var item_cnt: int = int(f.get("fuel_cnt", 0) if is_fuel else f.get("input_cnt", 0))
+	if item_id == 0 or item_cnt <= 0:
+		var hint: String = "Klik bahan bakar di Tas untuk memasukkan." if is_fuel else "Klik bahan lebur di Tas untuk memasukkan."
+		_push_text_toast("furnace_hint", hint)
+		return
+	_hide_tooltip()
+	var before: Array[Dictionary] = _snapshot_inv_slots()
+	var taken: int = int(
+		station_store.take_furnace_fuel(_furnace_pos, inventory) if is_fuel
+		else station_store.take_furnace_input(_furnace_pos, inventory)
+	)
+	if taken > 0:
+		_refresh_furnace_panel()
+		for i in range(mini(before.size(), _furnace_inv_buttons.size())):
+			var after_s: Dictionary = inventory.get_slot(i)
+			if int(after_s.get("block_id", 0)) != int(before[i].get("block_id", 0)) or int(after_s.get("count", 0)) != int(before[i].get("count", 0)):
+				_flash_button(_furnace_inv_buttons[i])
+		_push_text_toast("furnace", "Diambil: %s x%d" % [_Items.get_item_name(item_id), taken])
+	else:
+		_push_text_toast("furnace", "Tas penuh!")
+
+
+func _on_furnace_input_pressed() -> void:
+	_withdraw_furnace_slot(false)
+
+
+func _on_furnace_fuel_pressed() -> void:
+	_withdraw_furnace_slot(true)
 
 
 func _on_furnace_output_pressed() -> void:
@@ -2472,7 +2553,7 @@ func _update_furnace_live_ui(force_slots: bool = false) -> void:
 	var progress: float = float(f.get("progress", 0.0))
 	var smelt_time: float = float(f.get("smelt_time", 0.0))
 	var prog_ratio: float = clampf(progress / smelt_time, 0.0, 1.0) if smelt_time > 0.001 else 0.0
-	var smelting: bool = smelt_time > 0.001 and fuel_left > 0.0 and in_key.y > 0
+	var smelting: bool = smelt_time > 0.001 and fuel_left > 0.0 and in_key.y > 0 and progress > 0.0
 	if _furnace_progress_bar != null:
 		_furnace_progress_bar.value = prog_ratio
 	if _furnace_arrow_label != null:

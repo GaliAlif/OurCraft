@@ -656,3 +656,160 @@ func test_pause_save_mid_forge_commits_before_save_and_furnace_live_reuses_style
 	if live_prog_mid < 0.45 or live_prog_mid > 0.55 or not out_icon_ok:
 		return "Furnace live UI update failed (prog=%.2f, out_icon=%s)" % [live_prog_mid, str(out_icon_ok)]
 	return "OK"
+
+
+func test_furnace_slot_click_withdraws_and_blocked_arrow_stays_idle() -> String:
+	var _Store := preload("res://scripts/world/station_store.gd")
+	var _UiTheme := preload("res://scripts/core/ui_theme.gd")
+	var inv = _Inventory.new()
+	var store = _Store.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.station_store = store
+	add_child(inv); add_child(store); add_child(hud)
+	hud._ready()
+
+	var wpos := Vector3i(6, 12, 8)
+	hud.open_furnace_panel(wpos)
+
+	# Empty clicks fall back to hint toasts.
+	hud._furnace_input_btn.pressed.emit()
+	var in_hint_ok: bool = not hud._toasts.is_empty() and str(hud._toasts.back().label.text).contains("bahan lebur")
+	hud._furnace_fuel_btn.pressed.emit()
+	var fuel_hint_ok: bool = not hud._toasts.is_empty() and str(hud._toasts.back().label.text).contains("bahan bakar")
+
+	# Populate input & fuel, hover to open tooltip, then click to withdraw back to Tas.
+	inv.add_item(_Blocks.BIJIH_TEMBAGA, 3)
+	inv.add_item(_Blocks.BATU_BARA, 2)
+	hud._on_furnace_inv_slot_pressed(0)
+	hud._on_furnace_inv_slot_pressed(1)
+	hud._on_furnace_slot_hover("input")
+	var tip_before: String = hud.get_tooltip_text_for_test()
+	hud._furnace_input_btn.pressed.emit()
+	var tip_after: String = hud.get_tooltip_text_for_test()
+	var ore_back: int = inv.count_item(_Blocks.BIJIH_TEMBAGA)
+	var in_flash_ok: bool = hud._is_btn_flashing(hud._furnace_inv_buttons[0])
+	hud._furnace_fuel_btn.pressed.emit()
+	var coal_back: int = inv.count_item(_Blocks.BATU_BARA)
+	var furnace_empty: bool = not store.is_furnace_nonempty(wpos)
+
+	# Blocked furnace (fuel burning, clay input present, output=63 bricks so progress==0.0) must NOT animate arrow.
+	store.from_dict({
+		"chests": {},
+		"furnaces": {
+			"6,12,8": {
+				"input_id": _Blocks.TANAH_LIAT,
+				"input_cnt": 2,
+				"fuel_id": 0,
+				"fuel_cnt": 0,
+				"output_id": _Blocks.BATA_TANAH_LIAT,
+				"output_cnt": 63,
+				"fuel_left": 20.0,
+				"fuel_max": 60.0,
+				"progress": 0.0,
+				"smelt_time": 6.0,
+			},
+		},
+	})
+	hud._ui_anim_time = 0.0
+	hud._process(0.35) # floor(0.35*4)=1 -> would show "→→" if animating
+	var blocked_arrow_txt: String = hud._furnace_arrow_label.text
+	var blocked_arrow_col: Color = hud._furnace_arrow_label.get_theme_color("font_color")
+
+	hud.queue_free(); inv.free(); store.free()
+	if not in_hint_ok or not fuel_hint_ok:
+		return "Empty furnace input/fuel click must show existing hint toast"
+	if tip_before.is_empty() or not tip_after.is_empty():
+		return "Withdrawing furnace input must hide tooltip (before='%s', after='%s')" % [tip_before, tip_after]
+	if ore_back != 3 or coal_back != 2 or not furnace_empty or not in_flash_ok:
+		return "Furnace input/fuel click withdrawal failed (ore=%d, coal=%d, empty=%s, flash=%s)" % [ore_back, coal_back, str(furnace_empty), str(in_flash_ok)]
+	if blocked_arrow_txt != "→" or not blocked_arrow_col.is_equal_approx(_UiTheme.COLOR_TEXT_MUTED):
+		return "Blocked furnace at progress=0 must keep arrow idle, got '%s' col=%s" % [blocked_arrow_txt, str(blocked_arrow_col)]
+	return "OK"
+
+
+func test_implicit_bag_close_resets_forge_pos_and_nearest_forge_fallback() -> String:
+	var _CM := preload("res://scripts/world/chunk_manager.gd")
+	var _Inter := preload("res://scripts/player/voxel_interactor.gd")
+	var _Store := preload("res://scripts/world/station_store.gd")
+	var cm = _CM.new()
+	cm.world_seed = 1337
+	cm.render_distance = 3
+	var p = _Player.new()
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var store = _Store.new()
+	var inter = _Inter.new()
+	var hud = _Hud.new()
+	inter.chunk_manager = cm
+	inter.player_body = p
+	inter.inventory = inv
+	inter.station_store = store
+	hud.chunk_manager = cm
+	hud.player_body = p
+	hud.interactor = inter
+	hud.inventory = inv
+	hud.skill_system = sk
+	hud.station_store = store
+	add_child(cm); add_child(p); add_child(inv); add_child(sk); add_child(store); add_child(inter); add_child(hud)
+	cm.initialize_spawn()
+	hud._ready()
+
+	var forge_a := Vector3i(3, 40, 3)
+	var forge_b := Vector3i(12, 40, 12)
+	cm.set_block_world(forge_a, _Blocks.MEJA_TEMPA)
+	cm.set_block_world(forge_b, _Blocks.MEJA_TEMPA)
+
+	# 1. Implicit bag closes via open_chest_panel, open_furnace_panel, and set_pause_open(true) must reset _forge_world_pos & _swap_source.
+	hud.open_forge_panel(forge_a)
+	hud._swap_source = 2
+	hud.open_chest_panel(Vector3i(4, 40, 3))
+	var chest_reset_ok: bool = hud._forge_world_pos == Vector3i.ZERO and (not bool(hud.get("_has_forge_world_pos"))) and hud._swap_source == -1
+
+	hud.open_forge_panel(forge_a)
+	hud._swap_source = 4
+	hud.open_furnace_panel(Vector3i(5, 40, 3))
+	var furn_reset_ok: bool = hud._forge_world_pos == Vector3i.ZERO and (not bool(hud.get("_has_forge_world_pos"))) and hud._swap_source == -1
+
+	hud.open_forge_panel(forge_a)
+	hud._swap_source = 5
+	hud.set_pause_open(true)
+	var pause_reset_ok: bool = hud._forge_world_pos == Vector3i.ZERO and (not bool(hud.get("_has_forge_world_pos"))) and hud._swap_source == -1
+	hud.set_pause_open(false)
+
+	# 2. Player stands near Forge B without aiming at it and opens Menu E -> forge_started resolves Forge B, never Vector3i.ZERO or stale Forge A.
+	p.position = Vector3(11.2, 40.0, 11.2)
+	inter._current_hit = {"hit": false}
+	var cm_near: Dictionary = cm.find_nearest_block_in_radius(p.position, _Blocks.MEJA_TEMPA, 4.0)
+	var inter_near: Dictionary = inter.find_nearest_forge_pos()
+
+	var started_positions: Array[Vector3i] = []
+	hud.forge_started.connect(func(wp: Vector3i, _oid: int, _r: int) -> void:
+		started_positions.append(wp)
+	)
+	inv.add_item(_Blocks.BATU, 3)
+	inv.add_item(_Items.TONGKAT, 2)
+	hud._set_bag_open(true)
+	hud._on_craft_recipe_pressed("beliung_batu")
+	hud._process(0.50)
+
+	# 3. If no MEJA_TEMPA is in radius (even with forced forge panel), forge_started must NOT fire at Vector3i.ZERO.
+	p.position = Vector3(24.0, 40.0, 24.0)
+	inter._current_hit = {"hit": false}
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 3)
+	inv.add_item(_Items.TONGKAT, 2)
+	hud.open_forge_panel()
+	hud._on_craft_recipe_pressed("beliung_batu")
+	hud._process(0.50)
+
+	hud.queue_free(); inter.queue_free(); store.free(); sk.free(); inv.free(); p.queue_free(); cm.queue_free()
+	if not chest_reset_ok or not furn_reset_ok or not pause_reset_ok:
+		return "Implicit bag close did not reset forge pos / swap source (chest=%s, furn=%s, pause=%s)" % [str(chest_reset_ok), str(furn_reset_ok), str(pause_reset_ok)]
+	if not bool(cm_near.get("found", false)) or cm_near.get("pos", Vector3i.ZERO) != forge_b:
+		return "ChunkManager.find_nearest_block_in_radius mismatch: %s" % [cm_near]
+	if not bool(inter_near.get("found", false)) or inter_near.get("pos", Vector3i.ZERO) != forge_b:
+		return "VoxelInteractor.find_nearest_forge_pos mismatch: %s" % [inter_near]
+	if started_positions.size() != 1 or started_positions[0] != forge_b:
+		return "Expected forge_started once at %s (none when no forge nearby), got %s" % [str(forge_b), str(started_positions)]
+	return "OK"

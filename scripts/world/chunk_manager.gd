@@ -936,6 +936,32 @@ func has_block_near(world_pos: Vector3, block_id: int, radius: int = 4) -> bool:
 	return false
 
 
+func find_nearest_block_in_radius(center_world: Vector3, block_id: int, radius: float = 4.0) -> Dictionary:
+	var r_int: int = maxi(0, ceili(radius))
+	var cx: int = floori(center_world.x)
+	var cy: int = floori(center_world.y)
+	var cz: int = floori(center_world.z)
+	var found: bool = false
+	var best_pos := Vector3i.ZERO
+	var best_dist_sq: float = INF
+	for dy in range(-2, 4):
+		var wy: int = cy + dy
+		if wy < 0 or wy >= _Math.CHUNK_H:
+			continue
+		for dz in range(-r_int, r_int + 1):
+			for dx in range(-r_int, r_int + 1):
+				var p := Vector3i(cx + dx, wy, cz + dz)
+				if get_block_world(p) != block_id:
+					continue
+				var block_center := Vector3(float(p.x) + 0.5, float(p.y) + 0.5, float(p.z) + 0.5)
+				var d2: float = center_world.distance_squared_to(block_center)
+				if d2 < best_dist_sq:
+					best_dist_sq = d2
+					best_pos = p
+					found = true
+	return {"found": found, "pos": best_pos}
+
+
 func get_campfire_snapshot() -> Array:
 	var out: Array = []
 	for cpos in _campfires.keys():

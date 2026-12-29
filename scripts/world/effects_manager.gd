@@ -382,6 +382,39 @@ func set_chest_lid_open(wpos: Vector3i, open: bool) -> void:
 		if _chest_lid_has_target and _chest_lid_wpos != wpos:
 			return
 		_chest_lid_target_open = false
+		if is_zero_approx(_chest_lid_angle):
+			_chest_lid_angle = 0.0
+			_chest_lid_pivot.rotation.x = 0.0
+			_chest_lid_pivot.visible = false
+			_chest_lid_has_target = false
+
+
+func reset_all() -> void:
+	_ensure_initialized()
+	_forge_active = false
+	_forge_elapsed = 0.0
+	_forge_wpos = Vector3i.ZERO
+	_forge_rarity = 0
+	if _forge_root != null:
+		_forge_root.visible = false
+
+	_chest_lid_target_open = false
+	_chest_lid_has_target = false
+	_chest_lid_wpos = Vector3i.ZERO
+	_chest_lid_angle = 0.0
+	if _chest_lid_pivot != null:
+		_chest_lid_pivot.rotation.x = 0.0
+		_chest_lid_pivot.visible = false
+
+	for e in _burst_pool:
+		if is_instance_valid(e):
+			e.emitting = false
+			e.visible = false
+	for e in _station_pool:
+		if is_instance_valid(e):
+			e.emitting = false
+			e.visible = false
+	_burst_cursor = 0
 
 
 func _append_station_candidates(

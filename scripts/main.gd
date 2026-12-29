@@ -351,12 +351,13 @@ func load_saved_world(path: String = "") -> bool:
 		if hud != null:
 			hud.show_toast_message("Gagal memuat: %s" % str(loaded.error))
 		return false
+	if int(loaded.data.get("version", -1)) == _Save.SAVE_VERSION and hud != null:
+		# Reset UI & pending forge deliveries before inventory.from_dict() emits inventory_changed.
+		if hud.has_method("reset_session_ui"):
+			hud.reset_session_ui()
 	var applied: bool = _Save.apply_state_dict(loaded.data, _world_refs())
-	if applied and hud != null:
-		if hud.has_method("_set_chest_open"):
-			hud._set_chest_open(false)
-		if hud.has_method("_set_furnace_open"):
-			hud._set_furnace_open(false)
+	if applied and effects_manager != null and effects_manager.has_method("reset_all"):
+		effects_manager.reset_all()
 	if applied and held_viewmodel != null and held_viewmodel.has_method("reset_state"):
 		held_viewmodel.reset_state()
 	if applied and hud != null:
@@ -366,11 +367,10 @@ func load_saved_world(path: String = "") -> bool:
 
 func start_new_world(custom_seed: int = -1) -> void:
 	var next_seed: int = custom_seed if custom_seed >= 0 else _seed_rng.randi_range(100, 999999)
-	if hud != null:
-		if hud.has_method("_set_chest_open"):
-			hud._set_chest_open(false)
-		if hud.has_method("_set_furnace_open"):
-			hud._set_furnace_open(false)
+	if hud != null and hud.has_method("reset_session_ui"):
+		hud.reset_session_ui()
+	if effects_manager != null and effects_manager.has_method("reset_all"):
+		effects_manager.reset_all()
 	if block_physics != null and block_physics.has_method("clear_queues"):
 		block_physics.clear_queues()
 	if station_store != null and station_store.has_method("clear_all"):

@@ -353,6 +353,48 @@ func insert_furnace_fuel(wpos: Vector3i, inv: Node, inv_slot: int) -> bool:
 	return true
 
 
+func take_furnace_input(wpos: Vector3i, inv: Node) -> int:
+	if inv == null or not inv.has_method("add_item") or not _furnaces.has(wpos):
+		return 0
+	var f: Dictionary = _furnaces[wpos]
+	var in_id: int = int(f.input_id)
+	var in_cnt: int = int(f.input_cnt)
+	if not _Items.is_valid_item_id(in_id) or in_cnt <= 0:
+		return 0
+
+	var remaining: int = int(inv.add_item(in_id, in_cnt, 0, 0))
+	var taken: int = in_cnt - remaining
+	if taken <= 0:
+		return 0
+	f.input_cnt = remaining
+	if remaining <= 0:
+		f.input_id = 0
+		f.progress = 0.0
+		f.smelt_time = 0.0
+	_prune_furnace_if_idle(wpos)
+	return taken
+
+
+func take_furnace_fuel(wpos: Vector3i, inv: Node) -> int:
+	if inv == null or not inv.has_method("add_item") or not _furnaces.has(wpos):
+		return 0
+	var f: Dictionary = _furnaces[wpos]
+	var fuel_id: int = int(f.fuel_id)
+	var fuel_cnt: int = int(f.fuel_cnt)
+	if not _Items.is_valid_item_id(fuel_id) or fuel_cnt <= 0:
+		return 0
+
+	var remaining: int = int(inv.add_item(fuel_id, fuel_cnt, 0, 0))
+	var taken: int = fuel_cnt - remaining
+	if taken <= 0:
+		return 0
+	f.fuel_cnt = remaining
+	if remaining <= 0:
+		f.fuel_id = 0
+	_prune_furnace_if_idle(wpos)
+	return taken
+
+
 func take_furnace_output(wpos: Vector3i, inv: Node) -> int:
 	if inv == null or not inv.has_method("add_item") or not _furnaces.has(wpos):
 		return 0

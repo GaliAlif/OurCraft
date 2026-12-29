@@ -262,3 +262,45 @@ func test_mini_item_fallback_without_sprite() -> String:
 
 	fx.queue_free()
 	return "OK"
+
+
+func test_reset_all_and_same_frame_chest_close() -> String:
+	var fx := _Effects.new()
+	add_child(fx)
+
+	# Dirty forge anim, chest lid, burst pool, and station pool.
+	fx.trigger_forge_anim(Vector3i(3, 10, 4), _Items.BELIUNG_BATU, _Items.RARITY_LANGKA)
+	fx.set_chest_lid_open(Vector3i(5, 10, 6), true)
+	fx._process(0.10)
+	fx.spawn_block_burst(Vector3i(1, 2, 3), Color.WHITE, 8)
+	fx.update_station_emitters(Vector3.ZERO, [Vector3i(2, 0, 2)], [], [])
+
+	fx.reset_all()
+	var forge_active: bool = fx.is_forge_anim_active_for_test()
+	var forge_root := fx.get_node_or_null("ForgeAnimRoot") as Node3D
+	var lid_pivot := fx.get_node_or_null("ChestLidPivot") as Node3D
+	var lid_angle: float = fx.get_chest_lid_angle_for_test()
+	var lid_has_target: bool = bool(fx.get("_chest_lid_has_target"))
+	var any_emitter_active: bool = false
+	for e in _get_cpu_emitters(fx):
+		if e.emitting or e.visible:
+			any_emitter_active = true
+			break
+
+	# Same-frame open-then-close (no _process in between) must hide ChestLidPivot immediately.
+	var cpos := Vector3i(8, 12, 9)
+	fx.set_chest_lid_open(cpos, true)
+	fx.set_chest_lid_open(cpos, false)
+	var same_frame_lid_visible: bool = lid_pivot != null and lid_pivot.visible
+	var same_frame_has_target: bool = bool(fx.get("_chest_lid_has_target"))
+
+	fx.queue_free()
+	if forge_active or (forge_root != null and forge_root.visible):
+		return "reset_all must clear active forge anim and hide ForgeAnimRoot"
+	if not is_zero_approx(lid_angle) or (lid_pivot != null and lid_pivot.visible) or lid_has_target:
+		return "reset_all must reset chest lid angle/target and hide ChestLidPivot (angle=%.3f)" % lid_angle
+	if any_emitter_active:
+		return "reset_all must stop and hide all burst & station CPUParticles3D emitters"
+	if same_frame_lid_visible or same_frame_has_target:
+		return "Same-frame chest open-then-close must hide ChestLidPivot and clear target immediately"
+	return "OK"

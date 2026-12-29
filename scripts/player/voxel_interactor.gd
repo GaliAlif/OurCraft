@@ -199,8 +199,18 @@ func is_near_forge(radius: int = 4) -> bool:
 	if chunk_manager == null or player_body == null:
 		return false
 	if chunk_manager.has_method("has_block_near"):
-		return bool(chunk_manager.has_block_near(player_body.global_position, _Blocks.MEJA_TEMPA, radius))
+		var ppos: Vector3 = player_body.global_position if player_body.is_inside_tree() else player_body.position
+		return bool(chunk_manager.has_block_near(ppos, _Blocks.MEJA_TEMPA, radius))
 	return false
+
+
+func find_nearest_forge_pos(radius: int = 4) -> Dictionary:
+	if chunk_manager == null or player_body == null:
+		return {"found": false, "pos": Vector3i.ZERO}
+	if chunk_manager.has_method("find_nearest_block_in_radius"):
+		var ppos: Vector3 = player_body.global_position if player_body.is_inside_tree() else player_body.position
+		return chunk_manager.find_nearest_block_in_radius(ppos, _Blocks.MEJA_TEMPA, float(radius))
+	return {"found": false, "pos": Vector3i.ZERO}
 
 
 func compute_break_duration(block_id: int) -> float:

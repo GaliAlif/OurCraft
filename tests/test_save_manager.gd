@@ -376,3 +376,79 @@ func test_main_scene_v11_station_effects_and_collapse_wiring() -> String:
 	if lid_angle >= -0.5:
 		return "hud.chest_panel_toggled must open EffectsManager chest lid, got %.3f" % lid_angle
 	return "OK"
+
+
+func test_main_world_load_and_new_world_reset_fx_and_hud_state() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	if packed == null:
+		return "Failed to load main.tscn"
+	var main_node: Node = packed.instantiate()
+	main_node.set("auto_load_on_ready", false)
+	add_child(main_node)
+	if not main_node.is_node_ready():
+		main_node._ready()
+
+	var fx: Node = main_node.get_node_or_null("EffectsManager")
+	var hud: Node = main_node.get_node_or_null("Hud")
+	var inv: Node = main_node.get_node_or_null("Player/Inventory")
+	if hud != null and not hud.is_node_ready():
+		hud._ready()
+
+	var tmp_path: String = "user://worlds/test_v11_reset_fx_hud.json"
+	inv.clear_all()
+	var saved_ok: bool = main_node.save_current_world(tmp_path)
+
+	# Dirty HUD & FX state before start_new_world().
+	inv.add_item(_Blocks.BATU, 3)
+	inv.add_item(_Items.TONGKAT, 2)
+	hud.open_forge_panel(Vector3i(2, 30, 2))
+	hud._swap_source = 3
+	hud._on_craft_recipe_pressed("beliung_batu")
+	hud._process(0.10)
+	hud._pending_forge_deliveries.append({"id": _Items.BELIUNG_PUSAKA, "count": 1, "rarity": _Items.RARITY_PUSAKA, "passive_id": 0})
+	fx.set_chest_lid_open(Vector3i(4, 30, 5), true)
+	fx._process(0.10)
+
+	main_node.start_new_world(9001)
+	var new_ok: bool = (
+		not hud.is_bag_open()
+		and hud.get_active_forge_progress_for_test() == 0.0
+		and hud._pending_forge_deliveries.is_empty()
+		and inv.count_item(_Items.BELIUNG_PUSAKA) == 0
+		and not fx.is_forge_anim_active_for_test()
+		and is_zero_approx(fx.get_chest_lid_angle_for_test())
+		and not (fx.get_node("ChestLidPivot") as Node3D).visible
+	)
+
+	# Dirty HUD & FX state again before load_saved_world().
+	inv.add_item(_Blocks.BATU, 3)
+	inv.add_item(_Items.TONGKAT, 2)
+	hud.open_forge_panel(Vector3i(3, 30, 3))
+	hud._swap_source = 2
+	hud._on_craft_recipe_pressed("beliung_batu")
+	hud._process(0.10)
+	hud._pending_forge_deliveries.append({"id": _Items.BELIUNG_PUSAKA, "count": 1, "rarity": _Items.RARITY_PUSAKA, "passive_id": 0})
+	fx.set_chest_lid_open(Vector3i(4, 30, 5), true)
+	fx._process(0.10)
+
+	var loaded_ok: bool = main_node.load_saved_world(tmp_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+	var load_ok: bool = (
+		loaded_ok
+		and not hud.is_bag_open()
+		and hud.get_active_forge_progress_for_test() == 0.0
+		and hud._pending_forge_deliveries.is_empty()
+		and inv.count_item(_Items.BELIUNG_PUSAKA) == 0
+		and not fx.is_forge_anim_active_for_test()
+		and is_zero_approx(fx.get_chest_lid_angle_for_test())
+		and not (fx.get_node("ChestLidPivot") as Node3D).visible
+	)
+
+	main_node.queue_free()
+	if not saved_ok:
+		return "save_current_world failed"
+	if not new_ok:
+		return "start_new_world failed to reset EffectsManager / HudController bag & forge state"
+	if not load_ok:
+		return "load_saved_world failed to reset EffectsManager / HudController bag & forge state"
+	return "OK"
