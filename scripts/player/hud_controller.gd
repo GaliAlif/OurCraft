@@ -5,6 +5,9 @@ signal save_requested()
 signal load_requested()
 signal new_world_requested()
 signal quit_requested()
+signal forge_started(world_pos: Vector3i, output_id: int, rarity: int)
+signal forge_completed(world_pos: Vector3i, output_id: int, rarity: int, passive_id: int)
+signal chest_panel_toggled(wpos: Vector3i, open: bool)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
@@ -14,9 +17,14 @@ const _Recipes := preload("res://scripts/core/recipe_registry.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
 const _Biomes := preload("res://scripts/world/biome_registry.gd")
+const _StationStore := preload("res://scripts/world/station_store.gd")
 
 const ACTIVE_HOLD_SEC: float = 1.6
 const ACTIVE_FADE_SEC: float = 0.6
+const FORGE_DURATION: float = 0.45
+const FORGE_CARD_DURATION: float = 2.2
+const PANEL_ANIM_DURATION: float = 0.14
+const SLOT_FLASH_SEC: float = 0.18
 
 @export var player_body: CharacterBody3D
 @export var chunk_manager: Node3D
@@ -27,6 +35,7 @@ const ACTIVE_FADE_SEC: float = 0.6
 @export var weather_system: Node
 @export var skill_system: Node
 @export var audio_manager: Node
+@export var station_store: Node
 
 var _ui_built: bool = false
 var _signals_wired: bool = false
@@ -58,12 +67,47 @@ var _tab_contents: Array[Control] = []
 var _bag_buttons: Array[Button] = []
 var _bag_count_labels: Array[Label] = []
 var _creative_section: VBoxContainer
+var _creative_catalog_count: int = 0
 
 var _forge_status_label: Label
 var _catalyst_check: CheckBox
+var _forge_progress_row: HBoxContainer
+var _forge_progress_bar: ProgressBar
+var _forge_progress_label: Label
 var _craft_filter: String = "all"
 var _craft_filter_buttons: Dictionary = {}
 var _recipe_rows: Array[Dictionary] = []
+
+var _forge_result_card: PanelContainer
+var _forge_card_style: StyleBoxFlat
+var _forge_card_icon: TextureRect
+var _forge_card_title: Label
+var _forge_card_detail: Label
+var _forge_card_timer: float = 0.0
+var _forge_card_age: float = 0.0
+var _forge_card_rarity: int = 0
+
+var _chest_panel: PanelContainer
+var _chest_slot_buttons: Array[Button] = []
+var _chest_slot_counts: Array[Label] = []
+var _chest_inv_buttons: Array[Button] = []
+var _chest_inv_counts: Array[Label] = []
+
+var _furnace_panel: PanelContainer
+var _furnace_input_btn: Button
+var _furnace_input_cnt: Label
+var _furnace_fuel_btn: Button
+var _furnace_fuel_cnt: Label
+var _furnace_output_btn: Button
+var _furnace_output_cnt: Label
+var _furnace_fuel_bar: ProgressBar
+var _furnace_fuel_fill: StyleBoxFlat
+var _furnace_fuel_label: Label
+var _furnace_progress_bar: ProgressBar
+var _furnace_arrow_label: Label
+var _furnace_progress_label: Label
+var _furnace_inv_buttons: Array[Button] = []
+var _furnace_inv_counts: Array[Label] = []
 
 var _equip_buttons: Dictionary = {}
 var _equip_desc_labels: Dictionary = {}
@@ -94,18 +138,42 @@ var _stamina_bar: ProgressBar
 var _style_slot_idle: StyleBox
 var _style_slot_active: StyleBox
 var _style_slot_hover: StyleBox
+var _style_slot_flash: StyleBox
 var _style_panel_frame: StyleBox
 var _style_pill: StyleBox
 
 var _debug_visible: bool = false
 var _bag_open: bool = false
+var _chest_open: bool = false
+var _furnace_open: bool = false
 var _pause_open: bool = false
+var _chest_pos: Vector3i = Vector3i.ZERO
+var _furnace_pos: Vector3i = Vector3i.ZERO
+var _forge_world_pos: Vector3i = Vector3i.ZERO
 var _active_tab: int = 0
 var _forced_forge_mode: bool = false
 var _selected_hotbar: int = 0
 var _swap_source: int = -1
 var _toasts: Array[Dictionary] = []
+var _slot_flashes: Array[Dictionary] = []
+var _panel_tweens: Dictionary = {}
+var _ui_anim_time: float = 0.0
 var _test_mouse_mode: int = -1
+var _pending_forge_deliveries: Array[Dictionary] = []
+var _flushing_forge_deliveries: bool = false
+var _forge_state: Dictionary = {
+	"active": false,
+	"elapsed": 0.0,
+	"duration": FORGE_DURATION,
+	"world_pos": Vector3i.ZERO,
+	"output_id": 0,
+	"output_count": 0,
+	"rarity": 0,
+	"passive_id": 0,
+	"recipe_id": "",
+	"recipe_name": "",
+	"strikes_played": 0,
+}
 
 
 static func compute_temp_bar_color(temp: float) -> Color:
@@ -151,6 +219,15 @@ func _wire_signals() -> void:
 			_selected_hotbar = interactor.get_selected_slot()
 		if interactor.has_signal("forge_opened"):
 			interactor.forge_opened.connect(open_forge_panel)
+		if interactor.has_signal("chest_opened"):
+			interactor.chest_opened.connect(open_chest_panel)
+		if interactor.has_signal("furnace_opened"):
+			interactor.furnace_opened.connect(open_furnace_panel)
+	if station_store != null:
+		if station_store.has_signal("chest_changed"):
+			station_store.chest_changed.connect(_on_chest_changed)
+		if station_store.has_signal("furnace_output_ready"):
+			station_store.furnace_output_ready.connect(_on_furnace_output_ready)
 	if inventory != null:
 		if inventory.has_signal("inventory_changed"):
 			inventory.inventory_changed.connect(_refresh_all_panels)
@@ -243,6 +320,7 @@ func _build_ui() -> void:
 	_style_slot_idle = _UiTheme.make_nine_patch_style("slot_idle", 4, 4)
 	_style_slot_active = _UiTheme.make_nine_patch_style("slot_active", 4, 4)
 	_style_slot_hover = _UiTheme.make_nine_patch_style("slot_hover", 4, 4)
+	_style_slot_flash = _UiTheme.make_flat_style(Color(0.46, 0.36, 0.14, 0.96), _UiTheme.COLOR_EMAS, 2, 4)
 	_style_panel_frame = _UiTheme.make_nine_patch_style("panel_frame", 4, 10)
 	_style_pill = _UiTheme.make_nine_patch_style("pill_dark", 4, 6)
 
@@ -528,6 +606,9 @@ func _build_ui() -> void:
 		_slot_labels.append(lbl)
 
 	_build_unified_bag_panel(root)
+	_build_chest_panel(root)
+	_build_furnace_panel(root)
+	_build_forge_result_card(root)
 	_build_pause_panel(root)
 
 
@@ -618,7 +699,14 @@ func _build_unified_bag_panel(root: Control) -> void:
 	cat_grid.columns = 8
 	cat_grid.add_theme_constant_override("h_separation", 4)
 	cat_grid.add_theme_constant_override("v_separation", 4)
+	var catalog_ids: Array[int] = []
 	for bid in _Blocks.all_creative_items():
+		catalog_ids.append(bid)
+	for iid in _Items.all_non_block_items():
+		if not catalog_ids.has(iid):
+			catalog_ids.append(iid)
+	_creative_catalog_count = catalog_ids.size()
+	for bid in catalog_ids:
 		var cbtn := Button.new()
 		cbtn.custom_minimum_size = Vector2(92, 28)
 		cbtn.clip_text = true
@@ -628,7 +716,7 @@ func _build_unified_bag_panel(root: Control) -> void:
 		cbtn.add_theme_constant_override("icon_max_width", 16)
 		cbtn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		cbtn.focus_mode = Control.FOCUS_NONE
-		cbtn.text = _Blocks.get_name_id(bid)
+		cbtn.text = _Items.get_item_name(bid)
 		cbtn.add_theme_font_size_override("font_size", 10)
 		_apply_button_theme(cbtn, false)
 		cbtn.pressed.connect(_on_creative_pick.bind(bid))
@@ -683,8 +771,30 @@ func _build_unified_bag_panel(root: Control) -> void:
 		_craft_filter_buttons[fkey] = fbtn
 	tab_craft.add_child(filter_bar)
 
+	_forge_progress_row = HBoxContainer.new()
+	_forge_progress_row.add_theme_constant_override("separation", 8)
+	_forge_progress_row.custom_minimum_size = Vector2(785, 20)
+	_forge_progress_bar = ProgressBar.new()
+	_forge_progress_bar.min_value = 0.0
+	_forge_progress_bar.max_value = 1.0
+	_forge_progress_bar.value = 0.0
+	_forge_progress_bar.show_percentage = false
+	_forge_progress_bar.custom_minimum_size = Vector2(260, 12)
+	_forge_progress_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_forge_progress_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_EMAS_DIM, 1, 0))
+	_forge_progress_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(_UiTheme.COLOR_EMAS, Color(0, 0, 0, 0), 0, 0))
+	_forge_progress_bar.visible = false
+	_forge_progress_row.add_child(_forge_progress_bar)
+	_forge_progress_label = Label.new()
+	_forge_progress_label.text = ""
+	_forge_progress_label.add_theme_font_size_override("font_size", 11)
+	_forge_progress_label.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	_forge_progress_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_forge_progress_row.add_child(_forge_progress_label)
+	tab_craft.add_child(_forge_progress_row)
+
 	var r_scroll := ScrollContainer.new()
-	r_scroll.custom_minimum_size = Vector2(785, 304)
+	r_scroll.custom_minimum_size = Vector2(785, 276)
 	var r_vbox := VBoxContainer.new()
 	r_vbox.add_theme_constant_override("separation", 4)
 	r_scroll.add_child(r_vbox)
@@ -745,35 +855,38 @@ func _build_unified_bag_panel(root: Control) -> void:
 	tab_eq.add_child(eq_title)
 
 	var eq_grid := GridContainer.new()
-	eq_grid.columns = 2
-	eq_grid.add_theme_constant_override("h_separation", 12)
-	eq_grid.add_theme_constant_override("v_separation", 8)
+	eq_grid.columns = 3
+	eq_grid.add_theme_constant_override("h_separation", 10)
+	eq_grid.add_theme_constant_override("v_separation", 6)
 	var eq_meta: Array = [
 		["pickaxe", "Beliung (Tambang)"],
 		["axe", "Kapak (Tebang)"],
+		["shovel", "Sekop (Gali)"],
 		["head", "Kepala"],
 		["body", "Badan"],
 	]
 	for pair in eq_meta:
 		var key: String = pair[0]
 		var box := VBoxContainer.new()
-		box.custom_minimum_size = Vector2(375, 58)
+		box.custom_minimum_size = Vector2(248, 54)
 		var btn := Button.new()
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(370, 34)
+		btn.custom_minimum_size = Vector2(244, 32)
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.expand_icon = true
-		btn.add_theme_constant_override("icon_max_width", 22)
+		btn.add_theme_constant_override("icon_max_width", 20)
 		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		btn.add_theme_font_size_override("font_size", 12)
+		btn.add_theme_font_size_override("font_size", 11)
 		_apply_button_theme(btn, false)
 		btn.pressed.connect(_on_unequip_pressed.bind(key))
 		btn.mouse_entered.connect(_on_equip_slot_hover.bind(key))
 		btn.mouse_exited.connect(_hide_tooltip)
 		box.add_child(btn)
 		var dlbl := Label.new()
-		dlbl.add_theme_font_size_override("font_size", 11)
+		dlbl.clip_text = true
+		dlbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		dlbl.add_theme_font_size_override("font_size", 10)
 		dlbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
 		box.add_child(dlbl)
 		eq_grid.add_child(box)
@@ -784,7 +897,7 @@ func _build_unified_bag_panel(root: Control) -> void:
 	var sum_panel := PanelContainer.new()
 	sum_panel.add_theme_stylebox_override("panel", _style_pill)
 	_equip_summary_label = Label.new()
-	_equip_summary_label.text = "Stat Aktif: Tambang 1.0x • Tebang 1.0x • Tahan Panas +0 • Tahan Dingin +0 • Hujan 0%"
+	_equip_summary_label.text = "Stat Aktif: Tambang 1.00x • Tebang 1.00x • Gali 1.00x • Panas +0 • Dingin +0 • Hujan 0%"
 	_equip_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_equip_summary_label.add_theme_font_size_override("font_size", 11)
 	_equip_summary_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
@@ -885,6 +998,374 @@ func _create_bag_slot_button(parent: GridContainer, s_idx: int) -> void:
 	_bag_count_labels[s_idx] = cnt_lbl
 
 
+func _make_station_slot_cell(
+	parent: Control,
+	slot_size: float,
+	icon_px: int,
+	hotkey_idx: int,
+	on_press: Callable,
+	on_hover: Callable
+) -> Dictionary:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(slot_size, slot_size)
+	btn.clip_text = true
+	btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	btn.expand_icon = true
+	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+	btn.add_theme_constant_override("icon_max_width", icon_px)
+	btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.text = ""
+	btn.add_theme_stylebox_override("normal", _style_slot_idle)
+	btn.add_theme_stylebox_override("hover", _style_slot_hover)
+	btn.add_theme_stylebox_override("pressed", _style_slot_active)
+	btn.pressed.connect(on_press)
+	if on_hover.is_valid():
+		btn.mouse_entered.connect(on_hover)
+	btn.mouse_exited.connect(_hide_tooltip)
+
+	if hotkey_idx >= 0 and hotkey_idx < 8:
+		var hk := Label.new()
+		hk.text = str(hotkey_idx + 1)
+		hk.position = Vector2(3, 0)
+		hk.add_theme_font_size_override("font_size", 9)
+		hk.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS_DIM)
+		hk.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+		hk.add_theme_constant_override("outline_size", 2)
+		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(hk)
+
+	var cnt_lbl := Label.new()
+	cnt_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cnt_lbl.offset_right = -2; cnt_lbl.offset_bottom = -1
+	cnt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cnt_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	cnt_lbl.add_theme_font_size_override("font_size", 10)
+	cnt_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	cnt_lbl.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+	cnt_lbl.add_theme_constant_override("outline_size", 3)
+	cnt_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(cnt_lbl)
+
+	parent.add_child(btn)
+	return {"btn": btn, "cnt": cnt_lbl}
+
+
+func _build_panel_header(parent: VBoxContainer, title_text: String, close_cb: Callable) -> void:
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	var title := Label.new()
+	title.text = title_text
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	header.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "X"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.custom_minimum_size = Vector2(28, 24)
+	close_btn.add_theme_font_size_override("font_size", 11)
+	_apply_button_theme(close_btn, false)
+	close_btn.pressed.connect(close_cb)
+	header.add_child(close_btn)
+	parent.add_child(header)
+
+
+func _build_chest_panel(root: Control) -> void:
+	_chest_panel = PanelContainer.new()
+	_chest_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_chest_panel.offset_left = -260; _chest_panel.offset_top = -262
+	_chest_panel.offset_right = 260; _chest_panel.offset_bottom = 200
+	_chest_panel.visible = false
+	_chest_panel.add_theme_stylebox_override("panel", _style_panel_frame)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 5)
+	_chest_panel.add_child(v)
+	_build_panel_header(v, "Peti Kayu (16 Slot)", func() -> void: _set_chest_open(false))
+
+	var chest_center := CenterContainer.new()
+	var chest_grid := GridContainer.new()
+	chest_grid.columns = 4
+	chest_grid.add_theme_constant_override("h_separation", 5)
+	chest_grid.add_theme_constant_override("v_separation", 4)
+	chest_center.add_child(chest_grid)
+	v.add_child(chest_center)
+
+	_chest_slot_buttons.resize(_StationStore.CHEST_SLOTS)
+	_chest_slot_counts.resize(_StationStore.CHEST_SLOTS)
+	for i in range(_StationStore.CHEST_SLOTS):
+		var cell := _make_station_slot_cell(
+			chest_grid, 40.0, 25, -1,
+			_on_chest_slot_pressed.bind(i),
+			_on_chest_slot_hover.bind(i)
+		)
+		_chest_slot_buttons[i] = cell.btn
+		_chest_slot_counts[i] = cell.cnt
+
+	var sep := ColorRect.new()
+	sep.custom_minimum_size = Vector2(360, 2)
+	sep.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	sep.color = _UiTheme.COLOR_EMAS_DIM
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(sep)
+
+	var inv_lbl := Label.new()
+	inv_lbl.text = "Tas Pemain (Klik untuk simpan ke Peti)"
+	inv_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inv_lbl.add_theme_font_size_override("font_size", 11)
+	inv_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	v.add_child(inv_lbl)
+
+	var inv_center := CenterContainer.new()
+	var inv_grid := GridContainer.new()
+	inv_grid.columns = 8
+	inv_grid.add_theme_constant_override("h_separation", 5)
+	inv_grid.add_theme_constant_override("v_separation", 4)
+	inv_center.add_child(inv_grid)
+	v.add_child(inv_center)
+
+	_chest_inv_buttons.resize(32)
+	_chest_inv_counts.resize(32)
+	for s_idx in range(8, 32):
+		var cell := _make_station_slot_cell(
+			inv_grid, 40.0, 24, -1,
+			_on_chest_inv_slot_pressed.bind(s_idx),
+			_on_station_inv_slot_hover.bind(s_idx, true)
+		)
+		_chest_inv_buttons[s_idx] = cell.btn
+		_chest_inv_counts[s_idx] = cell.cnt
+	for s_idx in range(0, 8):
+		var cell := _make_station_slot_cell(
+			inv_grid, 40.0, 24, s_idx,
+			_on_chest_inv_slot_pressed.bind(s_idx),
+			_on_station_inv_slot_hover.bind(s_idx, true)
+		)
+		_chest_inv_buttons[s_idx] = cell.btn
+		_chest_inv_counts[s_idx] = cell.cnt
+
+	root.add_child(_chest_panel)
+
+
+func _build_furnace_panel(root: Control) -> void:
+	_furnace_panel = PanelContainer.new()
+	_furnace_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_furnace_panel.offset_left = -260; _furnace_panel.offset_top = -258
+	_furnace_panel.offset_right = 260; _furnace_panel.offset_bottom = 200
+	_furnace_panel.visible = false
+	_furnace_panel.add_theme_stylebox_override("panel", _style_panel_frame)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	_furnace_panel.add_child(v)
+	_build_panel_header(v, "Tungku Peleburan", func() -> void: _set_furnace_open(false))
+
+	var stage_center := CenterContainer.new()
+	var stage := HBoxContainer.new()
+	stage.alignment = BoxContainer.ALIGNMENT_CENTER
+	stage.add_theme_constant_override("separation", 20)
+	stage_center.add_child(stage)
+	v.add_child(stage_center)
+
+	# Left column: Bahan -> Flame -> Bahan Bakar
+	var left := VBoxContainer.new()
+	left.alignment = BoxContainer.ALIGNMENT_CENTER
+	left.add_theme_constant_override("separation", 3)
+	var in_lbl := Label.new()
+	in_lbl.text = "Bahan"
+	in_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	in_lbl.add_theme_font_size_override("font_size", 11)
+	in_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	left.add_child(in_lbl)
+	var in_center := CenterContainer.new()
+	var in_cell := _make_station_slot_cell(
+		in_center, 46.0, 28, -1,
+		func() -> void: _push_text_toast("furnace_hint", "Klik bahan lebur di Tas untuk memasukkan."),
+		_on_furnace_slot_hover.bind("input")
+	)
+	_furnace_input_btn = in_cell.btn
+	_furnace_input_cnt = in_cell.cnt
+	left.add_child(in_center)
+
+	_furnace_fuel_bar = ProgressBar.new()
+	_furnace_fuel_bar.min_value = 0.0
+	_furnace_fuel_bar.max_value = 1.0
+	_furnace_fuel_bar.value = 0.0
+	_furnace_fuel_bar.show_percentage = false
+	_furnace_fuel_bar.custom_minimum_size = Vector2(98, 12)
+	_furnace_fuel_fill = _UiTheme.make_flat_style(Color(0.98, 0.56, 0.14, 1.0), Color(0, 0, 0, 0), 0, 0)
+	_furnace_fuel_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_EMAS_DIM, 1, 0))
+	_furnace_fuel_bar.add_theme_stylebox_override("fill", _furnace_fuel_fill)
+	left.add_child(_furnace_fuel_bar)
+
+	_furnace_fuel_label = Label.new()
+	_furnace_fuel_label.text = "Api: Padam"
+	_furnace_fuel_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_furnace_fuel_label.add_theme_font_size_override("font_size", 10)
+	_furnace_fuel_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	left.add_child(_furnace_fuel_label)
+
+	var fuel_lbl := Label.new()
+	fuel_lbl.text = "Bahan Bakar"
+	fuel_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fuel_lbl.add_theme_font_size_override("font_size", 11)
+	fuel_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	left.add_child(fuel_lbl)
+	var fuel_center := CenterContainer.new()
+	var fuel_cell := _make_station_slot_cell(
+		fuel_center, 46.0, 28, -1,
+		func() -> void: _push_text_toast("furnace_hint", "Klik bahan bakar di Tas untuk memasukkan."),
+		_on_furnace_slot_hover.bind("fuel")
+	)
+	_furnace_fuel_btn = fuel_cell.btn
+	_furnace_fuel_cnt = fuel_cell.cnt
+	left.add_child(fuel_center)
+	stage.add_child(left)
+
+	# Middle column: animated arrow + progress bar + %/s
+	var mid := VBoxContainer.new()
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.add_theme_constant_override("separation", 5)
+	_furnace_arrow_label = Label.new()
+	_furnace_arrow_label.text = "→"
+	_furnace_arrow_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_furnace_arrow_label.add_theme_font_size_override("font_size", 22)
+	_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	mid.add_child(_furnace_arrow_label)
+
+	_furnace_progress_bar = ProgressBar.new()
+	_furnace_progress_bar.min_value = 0.0
+	_furnace_progress_bar.max_value = 1.0
+	_furnace_progress_bar.value = 0.0
+	_furnace_progress_bar.show_percentage = false
+	_furnace_progress_bar.custom_minimum_size = Vector2(120, 14)
+	_furnace_progress_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_EMAS_DIM, 1, 0))
+	_furnace_progress_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(Color(0.95, 0.72, 0.22, 1.0), Color(0, 0, 0, 0), 0, 0))
+	mid.add_child(_furnace_progress_bar)
+
+	_furnace_progress_label = Label.new()
+	_furnace_progress_label.text = "0%"
+	_furnace_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_furnace_progress_label.add_theme_font_size_override("font_size", 11)
+	_furnace_progress_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	mid.add_child(_furnace_progress_label)
+	stage.add_child(mid)
+
+	# Right column: Hasil
+	var right := VBoxContainer.new()
+	right.alignment = BoxContainer.ALIGNMENT_CENTER
+	right.add_theme_constant_override("separation", 4)
+	var out_lbl := Label.new()
+	out_lbl.text = "Hasil (Klik Ambil)"
+	out_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	out_lbl.add_theme_font_size_override("font_size", 11)
+	out_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	right.add_child(out_lbl)
+	var out_center := CenterContainer.new()
+	var out_cell := _make_station_slot_cell(
+		out_center, 54.0, 32, -1,
+		_on_furnace_output_pressed,
+		_on_furnace_slot_hover.bind("output")
+	)
+	_furnace_output_btn = out_cell.btn
+	_furnace_output_cnt = out_cell.cnt
+	right.add_child(out_center)
+	stage.add_child(right)
+
+	var sep := ColorRect.new()
+	sep.custom_minimum_size = Vector2(360, 2)
+	sep.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	sep.color = _UiTheme.COLOR_EMAS_DIM
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(sep)
+
+	var inv_lbl := Label.new()
+	inv_lbl.text = "Tas Pemain (Klik item lebur/bahan bakar untuk masukkan)"
+	inv_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inv_lbl.add_theme_font_size_override("font_size", 11)
+	inv_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	v.add_child(inv_lbl)
+
+	var inv_center := CenterContainer.new()
+	var inv_grid := GridContainer.new()
+	inv_grid.columns = 8
+	inv_grid.add_theme_constant_override("h_separation", 5)
+	inv_grid.add_theme_constant_override("v_separation", 4)
+	inv_center.add_child(inv_grid)
+	v.add_child(inv_center)
+
+	_furnace_inv_buttons.resize(32)
+	_furnace_inv_counts.resize(32)
+	for s_idx in range(8, 32):
+		var cell := _make_station_slot_cell(
+			inv_grid, 40.0, 24, -1,
+			_on_furnace_inv_slot_pressed.bind(s_idx),
+			_on_station_inv_slot_hover.bind(s_idx, false)
+		)
+		_furnace_inv_buttons[s_idx] = cell.btn
+		_furnace_inv_counts[s_idx] = cell.cnt
+	for s_idx in range(0, 8):
+		var cell := _make_station_slot_cell(
+			inv_grid, 40.0, 24, s_idx,
+			_on_furnace_inv_slot_pressed.bind(s_idx),
+			_on_station_inv_slot_hover.bind(s_idx, false)
+		)
+		_furnace_inv_buttons[s_idx] = cell.btn
+		_furnace_inv_counts[s_idx] = cell.cnt
+
+	root.add_child(_furnace_panel)
+
+
+func _build_forge_result_card(root: Control) -> void:
+	_forge_result_card = PanelContainer.new()
+	_forge_result_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_forge_result_card.offset_left = -165; _forge_result_card.offset_top = -256
+	_forge_result_card.offset_right = 165; _forge_result_card.offset_bottom = -184
+	_forge_result_card.visible = false
+	_forge_result_card.z_index = 40
+	_forge_result_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_forge_card_style = _UiTheme.make_flat_style(_UiTheme.COLOR_JATI, _UiTheme.COLOR_EMAS, 2, 8)
+	_forge_result_card.add_theme_stylebox_override("panel", _forge_card_style)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_forge_result_card.add_child(row)
+
+	_forge_card_icon = TextureRect.new()
+	_forge_card_icon.custom_minimum_size = Vector2(32, 32)
+	_forge_card_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_forge_card_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_forge_card_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_forge_card_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_forge_card_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_forge_card_icon)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 2)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_forge_card_title = Label.new()
+	_forge_card_title.clip_text = true
+	_forge_card_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_forge_card_title.add_theme_font_size_override("font_size", 13)
+	_forge_card_title.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	_forge_card_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_forge_card_title)
+	_forge_card_detail = Label.new()
+	_forge_card_detail.clip_text = true
+	_forge_card_detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_forge_card_detail.add_theme_font_size_override("font_size", 11)
+	_forge_card_detail.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	_forge_card_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(_forge_card_detail)
+	row.add_child(col)
+
+	root.add_child(_forge_result_card)
+
+
 func _build_pause_panel(root: Control) -> void:
 	_pause_panel = PanelContainer.new()
 	_pause_panel.set_anchors_preset(Control.PRESET_CENTER)
@@ -926,6 +1407,7 @@ func _build_pause_panel(root: Control) -> void:
 	btn_load.custom_minimum_size = Vector2(340, 34)
 	_apply_button_theme(btn_load, false)
 	btn_load.pressed.connect(func() -> void:
+		_reset_all_forge_state()
 		load_requested.emit()
 		set_pause_open(false)
 	)
@@ -937,6 +1419,7 @@ func _build_pause_panel(root: Control) -> void:
 	btn_new.custom_minimum_size = Vector2(340, 34)
 	_apply_button_theme(btn_new, false)
 	btn_new.pressed.connect(func() -> void:
+		_reset_all_forge_state()
 		new_world_requested.emit()
 		set_pause_open(false)
 	)
@@ -998,6 +1481,14 @@ func show_toast_message(msg: String) -> void:
 
 func is_bag_open() -> bool:
 	return _bag_open
+
+
+func is_chest_open() -> bool:
+	return _chest_open
+
+
+func is_furnace_open() -> bool:
+	return _furnace_open
 
 
 func is_pause_open() -> bool:
@@ -1070,12 +1561,19 @@ func _position_tooltip(anchor_pos: Vector2) -> void:
 	_tooltip_panel.size = sz
 
 
-func _show_tooltip_item(item_id: int, rarity: int, passive_id: int, count: int, anchor_pos: Vector2) -> void:
+func _show_tooltip_item(
+	item_id: int,
+	rarity: int,
+	passive_id: int,
+	count: int,
+	anchor_pos: Vector2,
+	is_equipped: bool = false
+) -> void:
 	if _tooltip_panel == null or _tooltip_label == null or item_id == _Blocks.UDARA:
 		_hide_tooltip()
 		return
 	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
-	var txt: String = _UiTheme.build_item_tooltip_text(item_id, rarity, passive_id, count, is_creative)
+	var txt: String = _UiTheme.build_item_tooltip_text(item_id, rarity, passive_id, count, is_creative, is_equipped)
 	if txt.is_empty():
 		_hide_tooltip()
 		return
@@ -1097,6 +1595,57 @@ func _on_bag_slot_hover(slot_idx: int) -> void:
 	_show_tooltip_item(bid, int(s.get("rarity", 0)), int(s.get("passive_id", 0)), int(s.get("count", 1)), mpos)
 
 
+func _on_station_inv_slot_hover(slot_idx: int, is_chest: bool) -> void:
+	if (is_chest and not _chest_open) or (not is_chest and not _furnace_open) or inventory == null:
+		return
+	var s: Dictionary = inventory.get_slot(slot_idx)
+	var bid: int = int(s.get("block_id", _Blocks.UDARA))
+	if bid == _Blocks.UDARA:
+		_hide_tooltip()
+		return
+	var vp := get_viewport()
+	var mpos: Vector2 = vp.get_mouse_position() if vp != null else Vector2(200.0, 200.0)
+	_show_tooltip_item(bid, int(s.get("rarity", 0)), int(s.get("passive_id", 0)), int(s.get("count", 1)), mpos, true)
+
+
+func _on_chest_slot_hover(chest_slot: int) -> void:
+	if not _chest_open or station_store == null or not station_store.has_method("get_chest_slots"):
+		return
+	var slots: Array[Dictionary] = station_store.get_chest_slots(_chest_pos)
+	if chest_slot < 0 or chest_slot >= slots.size():
+		_hide_tooltip()
+		return
+	var s: Dictionary = slots[chest_slot]
+	var bid: int = int(s.get("id", 0))
+	if bid == _Blocks.UDARA:
+		_hide_tooltip()
+		return
+	var vp := get_viewport()
+	var mpos: Vector2 = vp.get_mouse_position() if vp != null else Vector2(200.0, 200.0)
+	_show_tooltip_item(bid, int(s.get("rarity", 0)), int(s.get("passive", 0)), int(s.get("count", 1)), mpos, true)
+
+
+func _on_furnace_slot_hover(kind: String) -> void:
+	if not _furnace_open or station_store == null or not station_store.has_method("get_furnace"):
+		return
+	var f: Dictionary = station_store.get_furnace(_furnace_pos)
+	var bid: int = 0
+	var cnt: int = 0
+	match kind:
+		"input":
+			bid = int(f.get("input_id", 0)); cnt = int(f.get("input_cnt", 0))
+		"fuel":
+			bid = int(f.get("fuel_id", 0)); cnt = int(f.get("fuel_cnt", 0))
+		"output":
+			bid = int(f.get("output_id", 0)); cnt = int(f.get("output_cnt", 0))
+	if bid == _Blocks.UDARA or cnt <= 0:
+		_hide_tooltip()
+		return
+	var vp := get_viewport()
+	var mpos: Vector2 = vp.get_mouse_position() if vp != null else Vector2(200.0, 200.0)
+	_show_tooltip_item(bid, 0, 0, cnt, mpos, true)
+
+
 func _on_creative_item_hover(block_id: int) -> void:
 	if not _bag_open:
 		return
@@ -1115,17 +1664,139 @@ func _on_equip_slot_hover(equip_key: String) -> void:
 		return
 	var vp := get_viewport()
 	var mpos: Vector2 = vp.get_mouse_position() if vp != null else Vector2(200.0, 200.0)
-	_show_tooltip_item(bid, int(eq.get("rarity", 0)), int(eq.get("passive_id", 0)), 1, mpos)
+	_show_tooltip_item(bid, int(eq.get("rarity", 0)), int(eq.get("passive_id", 0)), 1, mpos, true)
 
 
-func open_forge_panel() -> void:
+func _animate_panel(panel: Control, open: bool, use_pause_process: bool = false) -> void:
+	if panel == null:
+		return
+	var pkey: int = panel.get_instance_id()
+	if _panel_tweens.has(pkey):
+		var old_tw: Tween = _panel_tweens[pkey]
+		if old_tw != null and old_tw.is_valid():
+			old_tw.kill()
+		_panel_tweens.erase(pkey)
+	if not open:
+		panel.visible = false
+		panel.modulate.a = 1.0
+		panel.scale = Vector2.ONE
+		return
+	var sz: Vector2 = panel.size
+	if sz.x < 1.0 or sz.y < 1.0:
+		sz = Vector2(panel.offset_right - panel.offset_left, panel.offset_bottom - panel.offset_top)
+	panel.pivot_offset = sz * 0.5
+	panel.visible = true
+	panel.modulate.a = 0.0
+	panel.scale = Vector2(0.95, 0.95)
+	if not is_inside_tree():
+		panel.modulate.a = 1.0
+		panel.scale = Vector2.ONE
+		return
+	var tw: Tween = create_tween()
+	if tw == null:
+		panel.modulate.a = 1.0
+		panel.scale = Vector2.ONE
+		return
+	if use_pause_process:
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_parallel(true)
+	tw.set_trans(Tween.TRANS_CUBIC)
+	tw.set_ease(Tween.EASE_OUT)
+	tw.tween_property(panel, "modulate:a", 1.0, PANEL_ANIM_DURATION)
+	tw.tween_property(panel, "scale", Vector2.ONE, PANEL_ANIM_DURATION)
+	_panel_tweens[pkey] = tw
+
+
+func open_forge_panel(wpos: Vector3i = Vector3i.ZERO) -> void:
+	if wpos == Vector3i.ZERO and interactor != null:
+		var hit: Variant = interactor.get("_current_hit")
+		if hit is Dictionary and bool(hit.get("hit", false)) and int(hit.get("block_id", 0)) == _Blocks.MEJA_TEMPA:
+			wpos = hit.get("block", Vector3i.ZERO)
+	_forge_world_pos = wpos
 	_forced_forge_mode = true
 	if _pause_open:
 		_pause_open = false
-		if _pause_panel != null:
-			_pause_panel.visible = false
+		_animate_panel(_pause_panel, false)
+		_set_tree_paused(false)
+	_set_chest_open(false)
+	_set_furnace_open(false)
 	_set_bag_open(true)
 	set_bag_tab(1)
+
+
+func open_chest_panel(wpos: Vector3i) -> void:
+	if _pause_open:
+		_pause_open = false
+		_animate_panel(_pause_panel, false)
+		_set_tree_paused(false)
+	if _bag_open:
+		_bag_open = false
+		_forced_forge_mode = false
+		_animate_panel(_bag_panel, false)
+	if _furnace_open:
+		_furnace_open = false
+		_animate_panel(_furnace_panel, false)
+	var should_emit_open: bool = (not _chest_open) or (_chest_pos != wpos)
+	if _chest_open and _chest_pos != wpos:
+		chest_panel_toggled.emit(_chest_pos, false)
+	_chest_pos = wpos
+	_chest_open = true
+	_hide_tooltip()
+	_sync_ui_cursor_state()
+	_refresh_chest_panel()
+	_animate_panel(_chest_panel, true)
+	if should_emit_open:
+		chest_panel_toggled.emit(wpos, true)
+
+
+func _set_chest_open(open: bool) -> void:
+	if not open:
+		if not _chest_open:
+			return
+		var prev_pos: Vector3i = _chest_pos
+		_chest_open = false
+		_hide_tooltip()
+		_animate_panel(_chest_panel, false)
+		_sync_ui_cursor_state()
+		_refresh_slots()
+		chest_panel_toggled.emit(prev_pos, false)
+	else:
+		open_chest_panel(_chest_pos)
+
+
+func open_furnace_panel(wpos: Vector3i) -> void:
+	if _pause_open:
+		_pause_open = false
+		_animate_panel(_pause_panel, false)
+		_set_tree_paused(false)
+	if _bag_open:
+		_bag_open = false
+		_forced_forge_mode = false
+		_animate_panel(_bag_panel, false)
+	if _chest_open:
+		var prev_pos: Vector3i = _chest_pos
+		_chest_open = false
+		_animate_panel(_chest_panel, false)
+		chest_panel_toggled.emit(prev_pos, false)
+	_furnace_pos = wpos
+	_furnace_open = true
+	_hide_tooltip()
+	_sync_ui_cursor_state()
+	_refresh_furnace_panel()
+	_animate_panel(_furnace_panel, true)
+
+
+func _set_furnace_open(open: bool) -> void:
+	if not open:
+		if not _furnace_open:
+			return
+		_furnace_open = false
+		_hide_tooltip()
+		_animate_panel(_furnace_panel, false)
+		_sync_ui_cursor_state()
+		_refresh_slots()
+	else:
+		open_furnace_panel(_furnace_pos)
 
 
 func set_pause_open(open: bool) -> void:
@@ -1134,11 +1805,17 @@ func set_pause_open(open: bool) -> void:
 	if open and _bag_open:
 		_bag_open = false
 		_forced_forge_mode = false
-		if _bag_panel != null:
-			_bag_panel.visible = false
+		_animate_panel(_bag_panel, false)
+	if open and _chest_open:
+		var prev_pos: Vector3i = _chest_pos
+		_chest_open = false
+		_animate_panel(_chest_panel, false)
+		chest_panel_toggled.emit(prev_pos, false)
+	if open and _furnace_open:
+		_furnace_open = false
+		_animate_panel(_furnace_panel, false)
 	_pause_open = open
-	if _pause_panel != null:
-		_pause_panel.visible = open
+	_animate_panel(_pause_panel, open, true)
 	_set_tree_paused(open)
 	if open:
 		_refresh_pause_controls()
@@ -1148,15 +1825,23 @@ func set_pause_open(open: bool) -> void:
 func _set_bag_open(open: bool) -> void:
 	if open and _pause_open:
 		_pause_open = false
-		if _pause_panel != null:
-			_pause_panel.visible = false
+		_animate_panel(_pause_panel, false)
+		_set_tree_paused(false)
+	if open and _chest_open:
+		var prev_pos: Vector3i = _chest_pos
+		_chest_open = false
+		_animate_panel(_chest_panel, false)
+		chest_panel_toggled.emit(prev_pos, false)
+	if open and _furnace_open:
+		_furnace_open = false
+		_animate_panel(_furnace_panel, false)
 	_bag_open = open
 	if not open:
 		_forced_forge_mode = false
+		_forge_world_pos = Vector3i.ZERO
 		_hide_tooltip()
 	_swap_source = -1
-	if _bag_panel != null:
-		_bag_panel.visible = open
+	_animate_panel(_bag_panel, open)
 	_sync_ui_cursor_state()
 	if open:
 		set_bag_tab(_active_tab)
@@ -1165,7 +1850,7 @@ func _set_bag_open(open: bool) -> void:
 
 
 func _sync_ui_cursor_state() -> void:
-	var any_open: bool = _bag_open or _pause_open
+	var any_open: bool = _bag_open or _chest_open or _furnace_open or _pause_open
 	if player_body != null:
 		player_body.ui_open = any_open
 	if DisplayServer.get_name() != "headless":
@@ -1173,7 +1858,11 @@ func _sync_ui_cursor_state() -> void:
 
 
 func handle_escape_key() -> void:
-	if _bag_open:
+	if _chest_open:
+		_set_chest_open(false)
+	elif _furnace_open:
+		_set_furnace_open(false)
+	elif _bag_open:
 		_set_bag_open(false)
 	else:
 		set_pause_open(not _pause_open)
@@ -1212,16 +1901,325 @@ func _on_mute_toggled(pressed: bool) -> void:
 		audio_manager.set_muted(pressed)
 
 
+func _clear_forge_state() -> void:
+	_forge_state = {
+		"active": false,
+		"elapsed": 0.0,
+		"duration": FORGE_DURATION,
+		"world_pos": Vector3i.ZERO,
+		"output_id": 0,
+		"output_count": 0,
+		"rarity": 0,
+		"passive_id": 0,
+		"recipe_id": "",
+		"recipe_name": "",
+		"strikes_played": 0,
+	}
+	if _forge_progress_bar != null:
+		_forge_progress_bar.visible = false
+		_forge_progress_bar.value = 0.0
+	if _forge_progress_label != null:
+		_forge_progress_label.text = ""
+
+
+func _reset_all_forge_state() -> void:
+	_clear_forge_state()
+	_pending_forge_deliveries.clear()
+
+
+func _flush_pending_forge_deliveries() -> void:
+	if _flushing_forge_deliveries or _pending_forge_deliveries.is_empty() or inventory == null:
+		return
+	_flushing_forge_deliveries = true
+	var i: int = 0
+	while i < _pending_forge_deliveries.size():
+		var entry: Dictionary = _pending_forge_deliveries[i]
+		var iid: int = int(entry.id)
+		var cnt: int = int(entry.count)
+		var rv: int = int(entry.rarity)
+		var pv: int = int(entry.passive_id)
+		if not inventory.has_space_for_item(iid, 1):
+			i += 1
+			continue
+		var rem: int = int(inventory.add_item(iid, cnt, rv, pv))
+		if rem <= 0:
+			_pending_forge_deliveries.remove_at(i)
+		else:
+			entry.count = rem
+			i += 1
+	_flushing_forge_deliveries = false
+
+
 func _on_craft_recipe_pressed(recipe_id: String) -> void:
 	if inventory == null:
 		return
+	var rec: Dictionary = _Recipes.get_recipe(recipe_id)
+	if rec.is_empty():
+		_push_text_toast("craft", "Resep tidak dikenal.")
+		return
 	var at_forge: bool = is_forge_mode()
 	var use_cat: bool = at_forge and _catalyst_check != null and _catalyst_check.button_pressed
-	var res: Dictionary = _Recipes.craft(recipe_id, inventory, skill_system, at_forge, use_cat)
-	_push_text_toast("craft", str(res.message))
-	if bool(res.ok) and audio_manager != null and audio_manager.has_method("play_craft"):
-		audio_manager.play_craft(int(res.rarity) >= _Items.RARITY_LANGKA)
+
+	# Hand recipes remain instant.
+	if not bool(rec.requires_forge):
+		var res: Dictionary = _Recipes.craft(recipe_id, inventory, skill_system, at_forge, use_cat)
+		_push_text_toast("craft", str(res.message))
+		if bool(res.ok) and audio_manager != null and audio_manager.has_method("play_craft"):
+			audio_manager.play_craft(int(res.rarity) >= _Items.RARITY_LANGKA)
+		_refresh_all_panels()
+		return
+
+	# Forge recipes run a 0.45s queue; ignore duplicate clicks while active.
+	if bool(_forge_state.active):
+		return
+	if not at_forge:
+		_push_text_toast("craft", "Butuh Meja Tempa!")
+		return
+	if not _Recipes.can_craft(recipe_id, inventory, at_forge, use_cat):
+		_push_text_toast("craft", "Bahan belum cukup.")
+		return
+
+	var out_id: int = int(rec.output_id)
+	var out_cnt: int = int(rec.output_count)
+	var is_creative: bool = bool(inventory.creative_mode)
+	var reqs: Array[Dictionary] = _Recipes.get_effective_ingredients(rec, use_cat)
+	var has_space: bool = inventory.has_space_for_item(out_id, out_cnt)
+	if not has_space and not is_creative:
+		for ing in reqs:
+			if inventory.will_consume_free_a_slot(_Recipes._ingredient_pred(ing), int(ing.count)):
+				has_space = true
+				break
+	if not has_space:
+		inventory.inventory_full.emit(out_id, out_cnt)
+		_push_text_toast("craft", "Tas penuh!")
+		return
+
+	# Consume ingredients atomically on start so closing Menu E mid-strike never loses or duplicates items.
+	if not is_creative:
+		for ing in reqs:
+			inventory.consume_matching(_Recipes._ingredient_pred(ing), int(ing.count))
+
+	var local_rng := RandomNumberGenerator.new()
+	local_rng.randomize()
+	var skill_lv: int = 1
+	if skill_system != null and skill_system.has_method("get_level"):
+		skill_lv = int(skill_system.get_level(int(rec.skill_id)))
+	var rarity: int = _Recipes.roll_rarity(rec, skill_lv, use_cat, local_rng)
+	var passive_id: int = _Recipes.roll_passive(out_id, rarity, local_rng)
+
+	var target_wpos: Vector3i = _forge_world_pos
+	if target_wpos == Vector3i.ZERO and interactor != null:
+		var hit: Variant = interactor.get("_current_hit")
+		if hit is Dictionary and bool(hit.get("hit", false)) and int(hit.get("block_id", 0)) == _Blocks.MEJA_TEMPA:
+			target_wpos = hit.get("block", Vector3i.ZERO)
+
+	_forge_state = {
+		"active": true,
+		"elapsed": 0.0,
+		"duration": FORGE_DURATION,
+		"world_pos": target_wpos,
+		"output_id": out_id,
+		"output_count": out_cnt,
+		"rarity": rarity,
+		"passive_id": passive_id,
+		"recipe_id": recipe_id,
+		"recipe_name": str(rec.name),
+		"strikes_played": 0,
+	}
+	_update_forge_progress_ui()
+	forge_started.emit(target_wpos, out_id, rarity)
 	_refresh_all_panels()
+
+
+func _complete_active_forge() -> void:
+	if not bool(_forge_state.active):
+		return
+	var wpos: Vector3i = _forge_state.world_pos
+	var out_id: int = int(_forge_state.output_id)
+	var out_cnt: int = int(_forge_state.output_count)
+	var rarity: int = int(_forge_state.rarity)
+	var passive_id: int = int(_forge_state.passive_id)
+	_clear_forge_state()
+
+	var undelivered: int = 0
+	if inventory != null:
+		undelivered = int(inventory.add_item(out_id, out_cnt, rarity, passive_id))
+		if undelivered > 0:
+			_pending_forge_deliveries.append({
+				"id": out_id,
+				"count": undelivered,
+				"rarity": rarity,
+				"passive_id": passive_id,
+			})
+	var msg: String = "Dibuat: %s" % _Items.get_display_name(out_id, rarity)
+	if out_cnt > 1:
+		msg = "Dibuat: %s x%d" % [_Items.get_item_name(out_id), out_cnt]
+	elif passive_id != _Items.PASSIVE_NONE:
+		msg += " [%s]" % _Items.get_passive_name(passive_id)
+	if undelivered > 0:
+		msg = "Tas penuh! Hasil tempa (%s) menunggu slot kosong." % _Items.get_item_name(out_id)
+	_push_text_toast("craft", msg)
+	if audio_manager != null and audio_manager.has_method("play_craft"):
+		audio_manager.play_craft(rarity >= _Items.RARITY_LANGKA)
+	_show_forge_result_card(out_id, out_cnt, rarity, passive_id)
+	forge_completed.emit(wpos, out_id, rarity, passive_id)
+	_refresh_all_panels()
+
+
+func _update_forge_progress_ui() -> void:
+	if _forge_progress_bar == null or _forge_progress_label == null:
+		return
+	if not bool(_forge_state.active):
+		_forge_progress_bar.visible = false
+		_forge_progress_bar.value = 0.0
+		_forge_progress_label.text = ""
+		return
+	var ratio: float = clampf(float(_forge_state.elapsed) / maxf(0.01, float(_forge_state.duration)), 0.0, 1.0)
+	_forge_progress_bar.visible = true
+	_forge_progress_bar.value = ratio
+	_forge_progress_label.text = "Menempa %s... %d%%" % [str(_forge_state.recipe_name), int(round(ratio * 100.0))]
+
+
+func _show_forge_result_card(item_id: int, count: int, rarity: int, passive_id: int) -> void:
+	if _forge_result_card == null:
+		return
+	_forge_card_timer = FORGE_CARD_DURATION
+	_forge_card_age = 0.0
+	_forge_card_rarity = rarity
+	if _forge_card_icon != null:
+		_forge_card_icon.texture = _Assets.get_item_icon(item_id)
+	if _forge_card_title != null:
+		_forge_card_title.text = (
+			"%s x%d" % [_Items.get_item_name(item_id), count] if count > 1
+			else _Items.get_display_name(item_id, rarity)
+		)
+		_forge_card_title.add_theme_color_override("font_color", _Items.get_rarity_color(rarity))
+	if _forge_card_detail != null:
+		if passive_id != _Items.PASSIVE_NONE:
+			_forge_card_detail.text = "%s: %s" % [_Items.get_passive_name(passive_id), _Items.get_passive_desc(passive_id)]
+		elif _Items.is_gear(item_id):
+			_forge_card_detail.text = "Hasil Tempa • %s" % _Items.get_rarity_name(rarity)
+		else:
+			_forge_card_detail.text = "Berhasil ditempa!"
+	if _forge_card_style != null:
+		_forge_card_style.border_color = _Items.get_rarity_color(rarity) if rarity >= _Items.RARITY_LANGKA else _UiTheme.COLOR_EMAS
+	_forge_result_card.visible = true
+	_forge_result_card.modulate.a = 1.0
+	_forge_result_card.offset_top = -238.0
+	_forge_result_card.offset_bottom = -166.0
+	_forge_result_card.scale = Vector2.ONE
+
+
+func _snapshot_inv_slots() -> Array[Dictionary]:
+	var snap: Array[Dictionary] = []
+	if inventory == null or not inventory.has_method("get_slot"):
+		return snap
+	for i in range(32):
+		snap.append(inventory.get_slot(i).duplicate())
+	return snap
+
+
+func _is_btn_flashing(btn: Button) -> bool:
+	for fl in _slot_flashes:
+		if fl.btn == btn:
+			return true
+	return false
+
+
+func _flash_button(btn: Button, duration: float = SLOT_FLASH_SEC) -> void:
+	if btn == null:
+		return
+	for i in range(_slot_flashes.size() - 1, -1, -1):
+		if _slot_flashes[i].btn == btn:
+			_slot_flashes.remove_at(i)
+	var sz: Vector2 = btn.size if btn.size.x > 1.0 else btn.custom_minimum_size
+	btn.pivot_offset = sz * 0.5
+	btn.scale = Vector2(1.12, 1.12)
+	btn.add_theme_stylebox_override("normal", _style_slot_flash)
+	_slot_flashes.append({"btn": btn, "remaining": duration, "duration": duration})
+
+
+func _on_chest_changed(wpos: Vector3i) -> void:
+	if _chest_open and wpos == _chest_pos:
+		_refresh_chest_panel()
+
+
+func _on_furnace_output_ready(wpos: Vector3i, _item_id: int) -> void:
+	if _furnace_open and wpos == _furnace_pos:
+		_flash_button(_furnace_output_btn)
+		if audio_manager != null and audio_manager.has_method("play_craft"):
+			audio_manager.play_craft(false)
+		_refresh_furnace_panel()
+
+
+func _on_chest_slot_pressed(chest_slot: int) -> void:
+	if not _chest_open or station_store == null or inventory == null:
+		return
+	_hide_tooltip()
+	var before: Array[Dictionary] = _snapshot_inv_slots()
+	if station_store.transfer_chest_to_inv(_chest_pos, chest_slot, inventory):
+		_refresh_chest_panel()
+		for i in range(mini(before.size(), _chest_inv_buttons.size())):
+			var after_s: Dictionary = inventory.get_slot(i)
+			if int(after_s.get("block_id", 0)) != int(before[i].get("block_id", 0)) or int(after_s.get("count", 0)) != int(before[i].get("count", 0)):
+				_flash_button(_chest_inv_buttons[i])
+	else:
+		_push_text_toast("chest", "Tas penuh atau slot kosong.")
+
+
+func _on_chest_inv_slot_pressed(inv_slot: int) -> void:
+	if not _chest_open or station_store == null or inventory == null:
+		return
+	_hide_tooltip()
+	var before: Array[Dictionary] = station_store.get_chest_slots(_chest_pos)
+	if station_store.transfer_inv_to_chest(_chest_pos, inventory, inv_slot):
+		_refresh_chest_panel()
+		var after: Array[Dictionary] = station_store.get_chest_slots(_chest_pos)
+		for i in range(mini(before.size(), after.size())):
+			if int(after[i].get("id", 0)) != int(before[i].get("id", 0)) or int(after[i].get("count", 0)) != int(before[i].get("count", 0)):
+				_flash_button(_chest_slot_buttons[i])
+	else:
+		_push_text_toast("chest", "Peti penuh atau slot kosong.")
+
+
+func _on_furnace_inv_slot_pressed(inv_slot: int) -> void:
+	if not _furnace_open or station_store == null or inventory == null:
+		return
+	_hide_tooltip()
+	var s: Dictionary = inventory.get_slot(inv_slot)
+	var bid: int = int(s.get("block_id", 0))
+	if bid == _Blocks.UDARA or int(s.get("count", 0)) <= 0:
+		return
+	if not _StationStore.get_smelt_recipe(bid).is_empty():
+		if station_store.insert_furnace_input(_furnace_pos, inventory, inv_slot):
+			_flash_button(_furnace_input_btn)
+			_refresh_furnace_panel()
+		else:
+			_push_text_toast("furnace", "Slot Bahan tidak cocok atau penuh.")
+	elif _StationStore.get_fuel_duration(bid) > 0.0:
+		if station_store.insert_furnace_fuel(_furnace_pos, inventory, inv_slot):
+			_flash_button(_furnace_fuel_btn)
+			_refresh_furnace_panel()
+		else:
+			_push_text_toast("furnace", "Slot Bahan Bakar tidak cocok atau penuh.")
+	else:
+		_push_text_toast("furnace", "Item tidak bisa dilebur atau dijadikan bahan bakar.")
+
+
+func _on_furnace_output_pressed() -> void:
+	if not _furnace_open or station_store == null or inventory == null:
+		return
+	_hide_tooltip()
+	var before: Array[Dictionary] = _snapshot_inv_slots()
+	var taken: int = int(station_store.take_furnace_output(_furnace_pos, inventory))
+	if taken > 0:
+		_refresh_furnace_panel()
+		for i in range(mini(before.size(), _furnace_inv_buttons.size())):
+			var after_s: Dictionary = inventory.get_slot(i)
+			if int(after_s.get("block_id", 0)) != int(before[i].get("block_id", 0)) or int(after_s.get("count", 0)) != int(before[i].get("count", 0)):
+				_flash_button(_furnace_inv_buttons[i])
+	else:
+		_push_text_toast("furnace", "Belum ada hasil atau Tas penuh.")
 
 
 func _on_bag_slot_pressed(slot_idx: int) -> void:
@@ -1234,6 +2232,8 @@ func _on_bag_slot_pressed(slot_idx: int) -> void:
 			if inventory.equip_from_slot(slot_idx):
 				_push_text_toast("equip", "Dipasang: %s" % _Items.get_display_name(int(s.block_id), int(s.rarity)))
 				_refresh_all_panels()
+				if slot_idx >= 0 and slot_idx < _bag_buttons.size():
+					_flash_button(_bag_buttons[slot_idx])
 				return
 		_swap_source = slot_idx
 		_refresh_slots()
@@ -1351,20 +2351,136 @@ func _push_toast_entry(key: String, block_id: int, count: int, text: String) -> 
 	row.add_child(lbl)
 
 	_toast_box.add_child(pill)
-	_toasts.append({"key": key, "block_id": block_id, "count": count, "ttl": 2.4, "label": lbl, "panel": pill})
+	_toasts.append({"key": key, "block_id": block_id, "count": count, "ttl": 2.4, "age": 0.0, "label": lbl, "panel": pill})
 	while _toasts.size() > 6:
 		var old: Dictionary = _toasts.pop_front()
 		if is_instance_valid(old.panel):
 			old.panel.queue_free()
 
 
+func _populate_slot_button(
+	btn: Button,
+	clbl: Label,
+	bid: int,
+	cnt: int,
+	rv: int,
+	is_creative: bool,
+	preserve_flash: bool = true
+) -> void:
+	if btn == null:
+		return
+	btn.text = ""
+	if bid == _Blocks.UDARA or cnt <= 0:
+		btn.icon = null
+		if clbl != null:
+			clbl.text = ""
+	else:
+		btn.icon = _Assets.get_item_icon(bid)
+		if clbl != null:
+			if _Items.is_gear(bid):
+				clbl.text = _Items.get_rarity_badge(rv) if rv >= _Items.RARITY_LANGKA else ""
+				clbl.add_theme_color_override("font_color", _Items.get_rarity_color(rv))
+			elif is_creative:
+				clbl.text = "∞"
+				clbl.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+			else:
+				clbl.text = str(cnt) if cnt > 1 else ""
+				clbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+
+	if preserve_flash and _is_btn_flashing(btn):
+		return
+	if _Items.is_gear(bid) and cnt > 0 and rv >= _Items.RARITY_LANGKA:
+		btn.add_theme_stylebox_override("normal", _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(rv), 2, 4))
+	else:
+		btn.add_theme_stylebox_override("normal", _style_slot_idle)
+
+
+func _refresh_chest_panel() -> void:
+	if not _chest_open:
+		return
+	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
+	if station_store != null and station_store.has_method("get_chest_slots"):
+		var slots: Array[Dictionary] = station_store.get_chest_slots(_chest_pos)
+		for i in range(mini(slots.size(), _chest_slot_buttons.size())):
+			var s: Dictionary = slots[i]
+			_populate_slot_button(
+				_chest_slot_buttons[i], _chest_slot_counts[i],
+				int(s.get("id", 0)), int(s.get("count", 0)), int(s.get("rarity", 0)), false
+			)
+	if inventory != null:
+		for i in range(mini(32, _chest_inv_buttons.size())):
+			var s: Dictionary = inventory.get_slot(i)
+			_populate_slot_button(
+				_chest_inv_buttons[i], _chest_inv_counts[i],
+				int(s.get("block_id", 0)), int(s.get("count", 0)), int(s.get("rarity", 0)), is_creative
+			)
+
+
+func _refresh_furnace_panel() -> void:
+	if not _furnace_open:
+		return
+	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
+	var f: Dictionary = station_store.get_furnace(_furnace_pos) if (station_store != null and station_store.has_method("get_furnace")) else {}
+	_populate_slot_button(_furnace_input_btn, _furnace_input_cnt, int(f.get("input_id", 0)), int(f.get("input_cnt", 0)), 0, false)
+	_populate_slot_button(_furnace_fuel_btn, _furnace_fuel_cnt, int(f.get("fuel_id", 0)), int(f.get("fuel_cnt", 0)), 0, false)
+	_populate_slot_button(_furnace_output_btn, _furnace_output_cnt, int(f.get("output_id", 0)), int(f.get("output_cnt", 0)), 0, false)
+
+	var fuel_left: float = float(f.get("fuel_left", 0.0))
+	var fuel_max: float = float(f.get("fuel_max", 0.0))
+	var fuel_ratio: float = clampf(fuel_left / fuel_max, 0.0, 1.0) if fuel_max > 0.001 else 0.0
+	if _furnace_fuel_bar != null:
+		_furnace_fuel_bar.value = fuel_ratio
+	if _furnace_fuel_fill != null:
+		if fuel_left > 0.0:
+			var flicker: float = 0.5 + 0.5 * sin(_ui_anim_time * 14.0)
+			_furnace_fuel_fill.bg_color = Color(1.0, lerpf(0.38, 0.72, flicker), lerpf(0.08, 0.22, flicker), 1.0)
+		else:
+			_furnace_fuel_fill.bg_color = Color(0.45, 0.24, 0.14, 0.6)
+	if _furnace_fuel_label != null:
+		_furnace_fuel_label.text = "Api: %.1fs / %.0fs" % [fuel_left, fuel_max] if fuel_left > 0.0 else "Api: Padam"
+
+	var progress: float = float(f.get("progress", 0.0))
+	var smelt_time: float = float(f.get("smelt_time", 0.0))
+	var prog_ratio: float = clampf(progress / smelt_time, 0.0, 1.0) if smelt_time > 0.001 else 0.0
+	var smelting: bool = smelt_time > 0.001 and fuel_left > 0.0 and int(f.get("input_cnt", 0)) > 0
+	if _furnace_progress_bar != null:
+		_furnace_progress_bar.value = prog_ratio
+	if _furnace_arrow_label != null:
+		if smelting:
+			var phase: int = int(floor(_ui_anim_time * 4.0)) % 3
+			_furnace_arrow_label.text = ["→", "→→", "→→→"][phase]
+			_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+		else:
+			_furnace_arrow_label.text = "→"
+			_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	if _furnace_progress_label != null:
+		if smelt_time > 0.001 and progress > 0.0:
+			var rem_s: float = maxf(0.0, smelt_time - progress)
+			_furnace_progress_label.text = "%d%% • %.1fs" % [int(round(prog_ratio * 100.0)), rem_s]
+		else:
+			_furnace_progress_label.text = "0%"
+
+	if inventory != null:
+		for i in range(mini(32, _furnace_inv_buttons.size())):
+			var s: Dictionary = inventory.get_slot(i)
+			_populate_slot_button(
+				_furnace_inv_buttons[i], _furnace_inv_counts[i],
+				int(s.get("block_id", 0)), int(s.get("count", 0)), int(s.get("rarity", 0)), is_creative
+			)
+
+
 func _refresh_all_panels() -> void:
+	_flush_pending_forge_deliveries()
 	_hide_tooltip()
 	_refresh_slots()
 	if _bag_open and _active_tab == 1:
 		_refresh_craft_list()
 	elif _bag_open and _active_tab == 2:
 		_refresh_equipment_and_skills()
+	elif _chest_open:
+		_refresh_chest_panel()
+	elif _furnace_open:
+		_refresh_furnace_panel()
 
 
 func _refresh_survival_bars() -> void:
@@ -1440,7 +2556,7 @@ func _refresh_slots() -> void:
 			_active_block_label.text = _Items.get_display_name(active_bid, active_rarity)
 			_active_block_label.add_theme_color_override("font_color", _Items.get_rarity_color(active_rarity))
 		elif active_bid != _Blocks.UDARA:
-			_active_block_label.text = _Blocks.get_name_id(active_bid)
+			_active_block_label.text = _Items.get_item_name(active_bid)
 			_active_block_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 		else:
 			_active_block_label.text = ""
@@ -1479,6 +2595,8 @@ func _refresh_slots() -> void:
 						clbl.text = str(cnt) if cnt > 1 else ""
 						clbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 
+			if _is_btn_flashing(btn):
+				continue
 			if i == _swap_source:
 				btn.add_theme_stylebox_override("normal", _style_slot_hover)
 			elif _Items.is_gear(bid) and rv >= _Items.RARITY_LANGKA:
@@ -1491,8 +2609,9 @@ func _refresh_craft_list() -> void:
 	var at_forge: bool = is_forge_mode()
 	var use_cat: bool = at_forge and _catalyst_check != null and _catalyst_check.button_pressed
 	if _forge_status_label != null:
+		var total_recipes: int = _Recipes.get_all_recipes().size()
 		_forge_status_label.text = (
-			"Mode: MEJA TEMPA AKTIF (Semua 17 Resep)" if at_forge
+			"Mode: MEJA TEMPA AKTIF (Semua %d Resep)" % total_recipes if at_forge
 			else "Mode: Kerajinan Tangan (Dekati / F di Meja Tempa)"
 		)
 		_forge_status_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_OK if at_forge else _UiTheme.COLOR_TEXT_MUTED)
@@ -1549,11 +2668,11 @@ func _refresh_craft_list() -> void:
 			clbl.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
 			ing_box.add_child(clbl)
 
-		btn.disabled = not craftable
+		btn.disabled = (not craftable) or (req_forge and bool(_forge_state.active))
 
 
 func _refresh_equipment_and_skills() -> void:
-	var labels_map := {"pickaxe": "Beliung", "axe": "Kapak", "head": "Kepala", "body": "Badan"}
+	var labels_map := {"pickaxe": "Beliung", "axe": "Kapak", "shovel": "Sekop", "head": "Kepala", "body": "Badan"}
 	if inventory != null and inventory.has_method("get_equipment"):
 		for k in labels_map.keys():
 			var eq: Dictionary = inventory.get_equipment(k)
@@ -1586,10 +2705,11 @@ func _refresh_equipment_and_skills() -> void:
 			var m: Dictionary = inventory.get_equipment_modifiers()
 			var lava_red: int = int(round((1.0 - float(m.get("lava_dmg_mult", 1.0))) * 100.0))
 			_equip_summary_label.text = (
-				"Stat Aktif: Tambang %.2fx • Tebang %.2fx • Panas +%d • Dingin +%d • Hujan %d%% • Redam Lava -%d%%"
+				"Stat Aktif: Tambang %.2fx • Tebang %.2fx • Gali %.2fx • Panas +%d • Dingin +%d • Hujan %d%% • Lava -%d%%"
 				% [
 					float(m.get("pickaxe_speed", 1.0)),
 					float(m.get("axe_speed", 1.0)),
+					float(m.get("shovel_speed", 1.0)),
 					int(m.get("heat_protect", 0.0)),
 					int(m.get("cold_protect", 0.0)),
 					int(round(float(m.get("rain_protect", 0.0)) * 100.0)),
@@ -1629,7 +2749,12 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("toggle_inventory") and not _pause_open:
-		_set_bag_open(not _bag_open)
+		if _chest_open:
+			_set_chest_open(false)
+		elif _furnace_open:
+			_set_furnace_open(false)
+		else:
+			_set_bag_open(not _bag_open)
 		get_viewport().set_input_as_handled()
 		return
 
@@ -1654,24 +2779,109 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _pause_open:
+		_ui_anim_time += delta
+
+	# Tick 0.45s forge queue even if Menu E is closed mid-strike (freezes only while paused).
+	if bool(_forge_state.active) and not _pause_open:
+		_forge_state.elapsed = float(_forge_state.elapsed) + delta
+		var f_ratio: float = clampf(float(_forge_state.elapsed) / maxf(0.01, float(_forge_state.duration)), 0.0, 1.0)
+		var strikes: int = int(_forge_state.get("strikes_played", 0))
+		if strikes < 1 and f_ratio >= 0.25:
+			_forge_state.strikes_played = 1
+			if audio_manager != null and audio_manager.has_method("play_mine_hit"):
+				audio_manager.play_mine_hit()
+		if int(_forge_state.get("strikes_played", 0)) < 2 and f_ratio >= 0.75:
+			_forge_state.strikes_played = 2
+			if audio_manager != null and audio_manager.has_method("play_mine_hit"):
+				audio_manager.play_mine_hit()
+		_update_forge_progress_ui()
+		if float(_forge_state.elapsed) >= float(_forge_state.duration):
+			_complete_active_forge()
+
+	# Animate Hasil Tempa Card slide-up + pop + rarity shimmer + fade-out.
+	if _forge_result_card != null and _forge_card_timer > 0.0:
+		if not _pause_open:
+			_forge_card_timer = maxf(0.0, _forge_card_timer - delta)
+			_forge_card_age += delta
+		if _forge_card_timer <= 0.0:
+			_forge_result_card.visible = false
+			_forge_result_card.scale = Vector2.ONE
+		else:
+			_forge_result_card.visible = true
+			var slide_t: float = clampf(_forge_card_age / 0.16, 0.0, 1.0)
+			var slide_ease: float = 1.0 - pow(1.0 - slide_t, 3.0)
+			var top_y: float = lerpf(-238.0, -256.0, slide_ease)
+			_forge_result_card.offset_top = top_y
+			_forge_result_card.offset_bottom = top_y + 72.0
+			var card_sz: Vector2 = _forge_result_card.size if _forge_result_card.size.x > 1.0 else Vector2(330.0, 72.0)
+			_forge_result_card.pivot_offset = card_sz * 0.5
+			if _forge_card_age < 0.11:
+				var s_up: float = lerpf(1.0, 1.08, _forge_card_age / 0.11)
+				_forge_result_card.scale = Vector2(s_up, s_up)
+			elif _forge_card_age < 0.24:
+				var s_dn: float = lerpf(1.08, 1.0, (_forge_card_age - 0.11) / 0.13)
+				_forge_result_card.scale = Vector2(s_dn, s_dn)
+			else:
+				_forge_result_card.scale = Vector2.ONE
+			if _forge_card_style != null and _forge_card_rarity >= _Items.RARITY_LANGKA:
+				var base_col: Color = _Items.get_rarity_color(_forge_card_rarity)
+				var pulse: float = 0.5 + 0.5 * sin(_forge_card_age * 10.0)
+				_forge_card_style.border_color = base_col.lerp(Color(1.0, 0.98, 0.88, 1.0), pulse * 0.55)
+			_forge_result_card.modulate.a = clampf(_forge_card_timer / 0.4, 0.0, 1.0) if _forge_card_timer < 0.4 else 1.0
+
+	# Decay 0.18s slot transfer flashes + pop scale.
+	if not _slot_flashes.is_empty() and not _pause_open:
+		var flash_expired: bool = false
+		var fi: int = _slot_flashes.size() - 1
+		while fi >= 0:
+			var fl: Dictionary = _slot_flashes[fi]
+			var fbtn: Button = fl.btn
+			if not is_instance_valid(fbtn):
+				_slot_flashes.remove_at(fi)
+				fi -= 1
+				continue
+			var rem: float = float(fl.remaining) - delta
+			fl.remaining = rem
+			if rem <= 0.0:
+				fbtn.scale = Vector2.ONE
+				_slot_flashes.remove_at(fi)
+				flash_expired = true
+			else:
+				var ft: float = clampf(rem / maxf(0.01, float(fl.duration)), 0.0, 1.0)
+				var sc: float = 1.0 + 0.12 * ft
+				fbtn.scale = Vector2(sc, sc)
+			fi -= 1
+		if flash_expired:
+			if _bag_open:
+				_refresh_slots()
+			if _chest_open:
+				_refresh_chest_panel()
+			if _furnace_open:
+				_refresh_furnace_panel()
+
+	if _furnace_open and not _pause_open:
+		_refresh_furnace_panel()
+
+	var any_modal_open: bool = _bag_open or _chest_open or _furnace_open
 	if _tooltip_panel != null and _tooltip_panel.visible and DisplayServer.get_name() != "headless":
 		var vp := get_viewport()
 		if vp != null:
 			_position_tooltip(vp.get_mouse_position())
 
 	if _hint_label != null:
-		_hint_label.visible = (not _bag_open) and (not _pause_open) and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED
+		_hint_label.visible = (not any_modal_open) and (not _pause_open) and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED
 
 	if _mining_bar != null and interactor != null and interactor.has_method("get_mining_progress"):
 		var mp: float = float(interactor.get_mining_progress())
-		_mining_bar.visible = (mp > 0.001) and (not _bag_open) and (not _pause_open)
+		_mining_bar.visible = (mp > 0.001) and (not any_modal_open) and (not _pause_open)
 		_mining_bar.value = mp
 
 	if _interact_prompt_panel != null and _interact_prompt_label != null:
 		var prompt_txt: String = ""
 		if interactor != null and interactor.has_method("get_interact_prompt"):
 			prompt_txt = str(interactor.get_interact_prompt())
-		var show_prompt: bool = should_show_interact_prompt(_bag_open, _pause_open, _get_effective_mouse_mode(), prompt_txt)
+		var show_prompt: bool = should_show_interact_prompt(any_modal_open, _pause_open, _get_effective_mouse_mode(), prompt_txt)
 		_interact_prompt_label.text = prompt_txt if show_prompt else ""
 		_interact_prompt_panel.visible = show_prompt
 
@@ -1700,14 +2910,21 @@ func _process(delta: float) -> void:
 	var ti: int = _toasts.size() - 1
 	while ti >= 0:
 		var next_ttl: float = float(_toasts[ti].ttl) - delta
+		var next_age: float = float(_toasts[ti].get("age", 0.16)) + delta
 		_toasts[ti].ttl = next_ttl
+		_toasts[ti].age = next_age
 		var pnl: Control = _toasts[ti].get("panel", null)
 		if next_ttl <= 0.0:
 			if is_instance_valid(pnl):
 				pnl.queue_free()
 			_toasts.remove_at(ti)
 		elif is_instance_valid(pnl):
-			pnl.modulate.a = clampf(next_ttl / 0.4, 0.0, 1.0) if next_ttl < 0.4 else 1.0
+			var fade_in: float = clampf(next_age / 0.14, 0.0, 1.0)
+			var fade_out: float = clampf(next_ttl / 0.4, 0.0, 1.0) if next_ttl < 0.4 else 1.0
+			pnl.modulate.a = minf(fade_in, fade_out)
+			if next_age < 0.16:
+				var st_slide: float = 1.0 - pow(1.0 - clampf(next_age / 0.16, 0.0, 1.0), 3.0)
+				pnl.position.x = lerpf(22.0, 0.0, st_slide)
 		ti -= 1
 
 	if not _debug_visible or _debug_label == null:
@@ -1828,3 +3045,54 @@ func is_tooltip_clamped_inside_viewport_for_test() -> bool:
 	var pos: Vector2 = _tooltip_panel.position
 	var sz: Vector2 = _tooltip_panel.size
 	return pos.x >= 0.0 and pos.y >= 0.0 and (pos.x + sz.x) <= vp.x and (pos.y + sz.y) <= vp.y
+
+
+func get_active_forge_progress_for_test() -> float:
+	if not bool(_forge_state.active):
+		return 0.0
+	return clampf(float(_forge_state.elapsed) / maxf(0.01, float(_forge_state.duration)), 0.0, 1.0)
+
+
+func get_chest_panel_offset_bottom_for_test() -> float:
+	return _chest_panel.offset_bottom if _chest_panel != null else 999.0
+
+
+func get_furnace_panel_offset_bottom_for_test() -> float:
+	return _furnace_panel.offset_bottom if _furnace_panel != null else 999.0
+
+
+func is_forge_result_card_visible_for_test() -> bool:
+	return _forge_result_card != null and _forge_result_card.visible
+
+
+func get_forge_result_card_text_for_test() -> String:
+	if _forge_result_card == null or not _forge_result_card.visible:
+		return ""
+	return "%s\n%s" % [
+		_forge_card_title.text if _forge_card_title != null else "",
+		_forge_card_detail.text if _forge_card_detail != null else "",
+	]
+
+
+func get_furnace_fuel_ratio_for_test() -> float:
+	return _furnace_fuel_bar.value if _furnace_fuel_bar != null else 0.0
+
+
+func get_furnace_progress_ratio_for_test() -> float:
+	return _furnace_progress_bar.value if _furnace_progress_bar != null else 0.0
+
+
+func get_furnace_progress_text_for_test() -> String:
+	return _furnace_progress_label.text if _furnace_progress_label != null else ""
+
+
+func has_equip_slot_for_test(equip_key: String) -> bool:
+	return _equip_buttons.has(equip_key) and _equip_buttons[equip_key] != null
+
+
+func get_creative_catalog_count_for_test() -> int:
+	return _creative_catalog_count
+
+
+func get_forge_status_text_for_test() -> String:
+	return _forge_status_label.text if _forge_status_label != null else ""

@@ -348,3 +348,245 @@ func test_review_fixes_tooltip_stale_fade_dedup_active_gold_and_unlocked_prompt(
 	if prompt_unlocked != "" or prompt_captured != "[F] Buka Meja Tempa":
 		return "Interact prompt mouse-mode gating wrong (unlocked='%s', captured='%s')" % [prompt_unlocked, prompt_captured]
 	return "OK"
+
+
+func test_chest_panel_transfer_flash_and_esc_close() -> String:
+	var _Store := preload("res://scripts/world/station_store.gd")
+	var p = _Player.new()
+	var inv = _Inventory.new()
+	var store = _Store.new()
+	var hud = _Hud.new()
+	hud.player_body = p
+	hud.inventory = inv
+	hud.station_store = store
+	add_child(p); add_child(inv); add_child(store); add_child(hud)
+	hud._ready()
+
+	var events: Array = []
+	hud.chest_panel_toggled.connect(func(wp: Vector3i, open: bool) -> void:
+		events.append([wp, open])
+	)
+
+	var wpos := Vector3i(2, 10, 3)
+	inv.add_item(_Blocks.BATU, 12)
+	var st := Engine.get_main_loop() as SceneTree
+	hud.open_chest_panel(wpos)
+	var opened_ok: bool = hud.is_chest_open() and (not hud.is_bag_open()) and (not hud.is_pause_open()) and p.ui_open and (st == null or not st.paused)
+	var clears_hotbar: bool = (324.0 + hud.get_chest_panel_offset_bottom_for_test()) < 556.0
+
+	hud._on_chest_inv_slot_pressed(0)
+	var in_chest_cnt: int = int(store.get_chest_slots(wpos)[0].count)
+	var left_inv_cnt: int = inv.count_item(_Blocks.BATU)
+	var chest_flashed: bool = hud._is_btn_flashing(hud._chest_slot_buttons[0])
+
+	hud._on_chest_slot_pressed(0)
+	var after_chest_cnt: int = int(store.get_chest_slots(wpos)[0].count)
+	var back_inv_cnt: int = inv.count_item(_Blocks.BATU)
+	var inv_flashed: bool = hud._is_btn_flashing(hud._chest_inv_buttons[0])
+
+	hud.handle_escape_key()
+	var closed_ok: bool = (not hud.is_chest_open()) and (not hud.is_pause_open()) and (not p.ui_open)
+
+	hud.queue_free(); p.queue_free(); inv.free(); store.free()
+	if not opened_ok:
+		return "open_chest_panel state failed (must open chest, unlock ui_open, not pause tree)"
+	if not clears_hotbar:
+		return "Chest panel overlaps hotbar at 1152x648"
+	if in_chest_cnt != 12 or left_inv_cnt != 0 or not chest_flashed:
+		return "1-click Tas->Chest failed (chest=%d, inv=%d, flash=%s)" % [in_chest_cnt, left_inv_cnt, str(chest_flashed)]
+	if after_chest_cnt != 0 or back_inv_cnt != 12 or not inv_flashed:
+		return "1-click Chest->Tas failed (chest=%d, inv=%d, flash=%s)" % [after_chest_cnt, back_inv_cnt, str(inv_flashed)]
+	if not closed_ok:
+		return "Esc must close Chest without opening Pause"
+	if events.size() != 2 or events[0] != [wpos, true] or events[1] != [wpos, false]:
+		return "chest_panel_toggled events mismatch: %s" % str(events)
+	return "OK"
+
+
+func test_furnace_panel_bars_smart_route_and_esc_close() -> String:
+	var _Store := preload("res://scripts/world/station_store.gd")
+	var p = _Player.new()
+	var inv = _Inventory.new()
+	var store = _Store.new()
+	var hud = _Hud.new()
+	hud.player_body = p
+	hud.inventory = inv
+	hud.station_store = store
+	add_child(p); add_child(inv); add_child(store); add_child(hud)
+	hud._ready()
+
+	var wpos := Vector3i(5, 11, 7)
+	inv.add_item(_Blocks.BIJIH_TEMBAGA, 2)
+	inv.add_item(_Blocks.BATU_BARA, 1)
+	var st := Engine.get_main_loop() as SceneTree
+	hud.open_furnace_panel(wpos)
+	var opened_ok: bool = hud.is_furnace_open() and (not hud.is_chest_open()) and (not hud.is_pause_open()) and p.ui_open and (st == null or not st.paused)
+	var clears_hotbar: bool = (324.0 + hud.get_furnace_panel_offset_bottom_for_test()) < 556.0
+
+	hud._on_furnace_inv_slot_pressed(0) # ore -> input
+	hud._on_furnace_inv_slot_pressed(1) # coal -> fuel
+	store.tick_furnaces(4.0)
+	hud._process(0.05)
+	var fuel_mid: float = hud.get_furnace_fuel_ratio_for_test()
+	var prog_mid: float = hud.get_furnace_progress_ratio_for_test()
+	var prog_txt: String = hud.get_furnace_progress_text_for_test()
+
+	store.tick_furnaces(4.5)
+	var out_flashed: bool = hud._is_btn_flashing(hud._furnace_output_btn)
+	hud._process(0.05)
+	hud._on_furnace_output_pressed()
+	var ingots: int = inv.count_item(_Items.BATANGAN_TEMBAGA)
+
+	hud.handle_escape_key()
+	var closed_ok: bool = (not hud.is_furnace_open()) and (not hud.is_pause_open()) and (not p.ui_open)
+
+	hud.queue_free(); p.queue_free(); inv.free(); store.free()
+	if not opened_ok:
+		return "open_furnace_panel state failed"
+	if not clears_hotbar:
+		return "Furnace panel overlaps hotbar at 1152x648"
+	if fuel_mid < 0.85 or prog_mid < 0.45 or prog_mid > 0.55:
+		return "Furnace bars mismatch mid-smelt (fuel=%.2f, prog=%.2f)" % [fuel_mid, prog_mid]
+	if not prog_txt.contains("%") or not prog_txt.contains("s"):
+		return "Furnace progress label must show %% and seconds, got '%s'" % prog_txt
+	if not out_flashed:
+		return "Furnace output slot must highlight-flash when smelt output is ready"
+	if ingots != 1:
+		return "Expected 1 Batangan Tembaga taken from furnace output, got %d" % ingots
+	if not closed_ok:
+		return "Esc must close Furnace without opening Pause"
+	return "OK"
+
+
+func test_five_slot_equipment_shovel_and_catalog_names() -> String:
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.skill_system = sk
+	add_child(inv); add_child(sk); add_child(hud)
+	hud._ready()
+
+	inv.add_item(_Items.SEKOP_BESI, 1, _Items.RARITY_LANGKA, _Items.PASSIVE_RINGAN_TANGAN)
+	inv.equip_from_slot(0)
+	hud._set_bag_open(true)
+	hud.set_bag_tab(2)
+
+	var has_shovel: bool = hud.has_equip_slot_for_test("shovel")
+	var shovel_btn: Button = hud._equip_buttons.get("shovel", null)
+	var shovel_icon_ok: bool = shovel_btn != null and shovel_btn.icon != null
+	hud._on_equip_slot_hover("shovel")
+	var eq_tip: String = hud.get_tooltip_text_for_test()
+	var summary_txt: String = hud._equip_summary_label.text if hud._equip_summary_label != null else ""
+	var bag_bottom_at_648: float = 324.0 + hud.get_bag_panel_offset_bottom_for_test()
+
+	hud.open_forge_panel(Vector3i(1, 2, 3))
+	var forge_status: String = hud.get_forge_status_text_for_test()
+	var expected_cat_cnt: int = _Blocks.all_creative_items().size() + _Items.all_non_block_items().size()
+	var actual_cat_cnt: int = hud.get_creative_catalog_count_for_test()
+
+	hud.queue_free(); inv.free(); sk.free()
+	if not has_shovel or not shovel_icon_ok:
+		return "Equipment tab missing 5th slot 'shovel' or its icon"
+	if eq_tip.contains("Klik di Tas untuk langsung pasang") or not eq_tip.contains("Sekop Besi"):
+		return "Equipped shovel tooltip invalid: %s" % eq_tip
+	if not summary_txt.contains("Gali"):
+		return "Equipment summary missing shovel speed ('Gali'): %s" % summary_txt
+	if bag_bottom_at_648 >= 556.0:
+		return "5-slot Equipment pushed Bag panel into hotbar (bottom=%.1f)" % bag_bottom_at_648
+	if not forge_status.contains(str(_Recipes.get_all_recipes().size())):
+		return "Forge status must show dynamic recipe count (%d), got '%s'" % [_Recipes.get_all_recipes().size(), forge_status]
+	if actual_cat_cnt != expected_cat_cnt:
+		return "Creative catalog must merge non-block items (%d), got %d" % [expected_cat_cnt, actual_cat_cnt]
+	return "OK"
+
+
+func test_forge_queue_double_click_guard_and_close_mid_forge() -> String:
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.skill_system = sk
+	add_child(inv); add_child(sk); add_child(hud)
+	hud._ready()
+
+	var started: Array = []
+	var completed: Array = []
+	hud.forge_started.connect(func(wp: Vector3i, oid: int, r: int) -> void:
+		started.append([wp, oid, r])
+	)
+	hud.forge_completed.connect(func(wp: Vector3i, oid: int, r: int, pv: int) -> void:
+		completed.append([wp, oid, r, pv])
+	)
+
+	# Hand recipe remains instant
+	inv.add_item(_Blocks.BAMBU, 2)
+	hud._on_craft_recipe_pressed("tongkat_bambu")
+	var hand_sticks: int = inv.count_item(_Items.TONGKAT)
+	var hand_started_cnt: int = started.size()
+
+	# Forge recipe uses 0.45s queue
+	var fpos := Vector3i(4, 12, 6)
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 6)
+	inv.add_item(_Items.TONGKAT, 4)
+	hud.open_forge_panel(fpos)
+	hud._on_craft_recipe_pressed("beliung_batu")
+	var after_start_batu: int = inv.count_item(_Blocks.BATU)
+	var after_start_pick: int = inv.count_item(_Items.BELIUNG_BATU)
+	var p0: float = hud.get_active_forge_progress_for_test()
+
+	hud._process(0.20)
+	var p_mid: float = hud.get_active_forge_progress_for_test()
+	# Double-click while forging must be ignored even with spare ingredients
+	hud._on_craft_recipe_pressed("beliung_batu")
+	var after_dbl_batu: int = inv.count_item(_Blocks.BATU)
+
+	# Close Menu E mid-forge; pause must freeze timer, resume must finish safely
+	hud._set_bag_open(false)
+	hud.set_pause_open(true)
+	hud._process(0.50)
+	var p_paused: float = hud.get_active_forge_progress_for_test()
+	hud.set_pause_open(false)
+
+	hud._process(0.30)
+	var p_done: float = hud.get_active_forge_progress_for_test()
+	var final_pick: int = inv.count_item(_Items.BELIUNG_BATU)
+	var final_batu: int = inv.count_item(_Blocks.BATU)
+	var card_vis: bool = hud.is_forge_result_card_visible_for_test()
+	var card_txt: String = hud.get_forge_result_card_text_for_test()
+	hud._process(2.5)
+	var card_after: bool = hud.is_forge_result_card_visible_for_test()
+
+	# Zero-loss guard: even if all 32 Tas slots fill up mid-forge, completed gear delivers once a slot frees
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 3)
+	inv.add_item(_Items.TONGKAT, 2)
+	hud.open_forge_panel(fpos)
+	hud._on_craft_recipe_pressed("beliung_batu")
+	hud._set_bag_open(false)
+	for s_i in range(32):
+		inv.add_item(_Items.BELIUNG_BESI, 1)
+	hud._process(0.50)
+	var pick_while_full: int = inv.count_item(_Items.BELIUNG_BATU)
+	inv.consume_slot(0, 1)
+	var pick_after_free: int = inv.count_item(_Items.BELIUNG_BATU)
+
+	hud.queue_free(); inv.free(); sk.free()
+	if hand_sticks != 2 or hand_started_cnt != 0:
+		return "Hand recipe must remain instant without forge_started (sticks=%d, started=%d)" % [hand_sticks, hand_started_cnt]
+	if started.size() != 2 or started[0][0] != fpos or started[0][1] != _Items.BELIUNG_BATU:
+		return "Expected 2 forge_started for beliung_batu at %s, got %s" % [str(fpos), str(started)]
+	if after_start_batu != 3 or after_start_pick != 0 or p0 != 0.0:
+		return "Forge start must consume once & hold output (batu=%d, pick=%d, p0=%.2f)" % [after_start_batu, after_start_pick, p0]
+	if p_mid < 0.40 or p_mid > 0.50 or after_dbl_batu != 3:
+		return "Forge mid-progress / double-click guard failed (p_mid=%.2f, batu=%d)" % [p_mid, after_dbl_batu]
+	if p_paused < 0.40 or p_paused > 0.50:
+		return "Forge progress must freeze while Pause menu is open, got %.2f" % p_paused
+	if completed.size() != 2 or p_done != 0.0 or final_pick != 1 or final_batu != 3:
+		return "Forge completion mismatch (completed=%d, p_done=%.2f, pick=%d, batu=%d)" % [completed.size(), p_done, final_pick, final_batu]
+	if not card_vis or not card_txt.contains("Beliung Batu") or card_after:
+		return "Hasil Tempa Card lifecycle failed (vis=%s, txt='%s', after=%s)" % [str(card_vis), card_txt, str(card_after)]
+	if pick_while_full != 0 or pick_after_free != 1:
+		return "Zero-loss mid-forge full-bag delivery failed (full=%d, after_free=%d)" % [pick_while_full, pick_after_free]
+	return "OK"
