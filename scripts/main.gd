@@ -136,6 +136,8 @@ func _ready() -> void:
 			interactor.block_mined.connect(_on_block_mined)
 		if interactor.has_signal("block_placed"):
 			interactor.block_placed.connect(_on_block_placed)
+		if interactor.has_signal("item_dropped"):
+			interactor.item_dropped.connect(_on_player_item_dropped)
 		if interactor.has_signal("mining_hit"):
 			interactor.mining_hit.connect(_on_mining_hit)
 		if interactor.has_signal("water_bottled"):
@@ -177,6 +179,8 @@ func _ready() -> void:
 				hud.forge_started.connect(effects_manager.trigger_forge_anim)
 		if hud.has_signal("forge_completed"):
 			hud.forge_completed.connect(_on_forge_completed)
+		if hud.has_signal("item_drop_requested"):
+			hud.item_drop_requested.connect(_on_player_item_dropped)
 
 	if auto_load_on_ready and _Save.has_save():
 		if not load_saved_world():
@@ -252,6 +256,24 @@ func _on_drop_picked_up(_item_id: int, _count: int) -> void:
 		audio_manager.play_step(_Blocks.RUMPUT)
 	if hud != null and hud.has_method("pulse_dock_medallion"):
 		hud.pulse_dock_medallion()
+
+
+func _on_player_item_dropped(item_id: int, count: int, rarity: int, passive_id: int) -> void:
+	if dropped_item_manager == null or not dropped_item_manager.has_method("spawn_thrown_drop"):
+		return
+	var forward := Vector3(0.0, 0.0, -1.0)
+	var origin := Vector3.ZERO
+	if player != null:
+		var cam: Camera3D = player.get_node_or_null("Camera3D") as Camera3D
+		if cam != null and cam.is_inside_tree():
+			forward = -cam.global_transform.basis.z
+			origin = cam.global_position + forward * 0.72 + Vector3(0.0, -0.15, 0.0)
+		else:
+			var ppos: Vector3 = player.global_position if player.is_inside_tree() else player.position
+			origin = ppos + Vector3(0.0, 1.35, 0.0) + forward * 0.72
+	dropped_item_manager.spawn_thrown_drop(origin, forward, item_id, count, rarity, passive_id)
+	if audio_manager != null and audio_manager.has_method("play_place"):
+		audio_manager.play_place()
 
 
 func _on_furnace_lit_changed(wpos: Vector3i, _is_lit: bool) -> void:

@@ -1258,3 +1258,85 @@ func test_interactive_process_pops_medallion_sort_and_furnace_chevrons() -> Stri
 	if chev_0 != "›" or chev_1 != "››" or chev_2 != "›››":
 		return "Active smelting arrow must animate › / ›› / ›››, got ['%s', '%s', '%s']" % [chev_0, chev_1, chev_2]
 	return "OK"
+
+
+func test_drag_move_merge_equip_and_drop_via_drag_or_button() -> String:
+	var _Store := preload("res://scripts/world/station_store.gd")
+	var inv = _Inventory.new()
+	var store = _Store.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.station_store = store
+	add_child(inv); add_child(store); add_child(hud)
+	hud._ready()
+
+	var drops: Array = []
+	hud.item_drop_requested.connect(func(id: int, cnt: int, rar: int, pas: int) -> void:
+		drops.append([id, cnt, rar, pas])
+	)
+
+	hud._set_bag_open(true)
+	inv._slots[0] = {"block_id": _Blocks.BATU, "count": 40, "rarity": 0, "passive_id": 0}
+	inv._slots[8] = {"block_id": _Blocks.BATU, "count": 30, "rarity": 0, "passive_id": 0}
+	inv._slots[9] = {"block_id": _Items.BELIUNG_BESI, "count": 1, "rarity": _Items.RARITY_LANGKA, "passive_id": _Items.PASSIVE_RINGAN_TANGAN}
+
+	# 1. Drag bag slot 8 onto hotbar slot 0 -> merges 40+30 -> 64 + 6.
+	var ok_merge: bool = hud.simulate_drag_drop_for_test({"kind": "inv", "slot": 8}, "inv", 0)
+	var s0_cnt: int = int(inv.get_slot(0).count)
+	var s8_cnt: int = int(inv.get_slot(8).count)
+
+	# 2. Drag gear from slot 9 onto radial equip socket "pickaxe" -> equips it.
+	var ok_eq: bool = hud.simulate_drag_drop_for_test({"kind": "inv", "slot": 9}, "equip", "pickaxe")
+	var eq_id: int = int(inv.get_equipment("pickaxe").block_id)
+
+	# 3. Drag equipped pickaxe onto empty bag slot 10 -> unequips into slot 10.
+	var ok_uneq: bool = hud.simulate_drag_drop_for_test({"kind": "equip", "key": "pickaxe"}, "inv", 10)
+	var s10_id: int = int(inv.get_slot(10).block_id)
+
+	# 4. Drag slot 8 onto drop_zone button -> emits item_drop_requested and empties slot 8.
+	var ok_drag_drop: bool = hud.simulate_drag_drop_for_test({"kind": "inv", "slot": 8}, "drop_zone")
+	var s8_after_drop: int = int(inv.get_slot(8).block_id)
+
+	# 5. Drag slot 10 onto backdrop (outside panel) -> emits item_drop_requested with gear metadata.
+	var ok_backdrop_drop: bool = hud.simulate_drag_drop_for_test({"kind": "inv", "slot": 10}, "backdrop")
+	var s10_after_drop: int = int(inv.get_slot(10).block_id)
+
+	# 6. Drop via BUANG button (drops selected hotbar slot 0).
+	hud._selected_hotbar = 0
+	var ok_btn_drop: bool = hud.drop_slot_via_button_for_test(-1, true)
+	var s0_after_btn: int = int(inv.get_slot(0).block_id)
+
+	# 7. Drag between Tas & Peti Kayu + rearrange inside Peti.
+	var cpos := Vector3i(3, 10, 3)
+	inv.add_item(_Blocks.PASIR, 5)
+	hud.open_chest_panel(cpos)
+	var ok_to_chest: bool = hud.simulate_drag_drop_for_test({"kind": "inv", "slot": 0}, "chest", 0)
+	var ok_chest_swap: bool = hud.simulate_drag_drop_for_test({"kind": "chest", "slot": 0}, "chest", 5)
+	var chest_s5: int = int(store.get_chest_slots(cpos)[5].count)
+	var ok_chest_drop: bool = hud.simulate_drag_drop_for_test({"kind": "chest", "slot": 5}, "backdrop")
+	var chest_empty_after: bool = not store.is_chest_nonempty(cpos)
+
+	var bag_bottom_648: float = 324.0 + hud.get_bag_panel_offset_bottom_for_test()
+	hud.queue_free(); store.queue_free(); inv.free()
+
+	if not ok_merge or s0_cnt != 64 or s8_cnt != 6:
+		return "Drag merge failed (ok=%s, s0=%d, s8=%d)" % [str(ok_merge), s0_cnt, s8_cnt]
+	if not ok_eq or eq_id != _Items.BELIUNG_BESI:
+		return "Drag equip failed (ok=%s, eq_id=%d)" % [str(ok_eq), eq_id]
+	if not ok_uneq or s10_id != _Items.BELIUNG_BESI:
+		return "Drag unequip into slot 10 failed (ok=%s, s10_id=%d)" % [str(ok_uneq), s10_id]
+	if not ok_drag_drop or s8_after_drop != 0:
+		return "Drag to drop_zone failed (ok=%s, s8=%d)" % [str(ok_drag_drop), s8_after_drop]
+	if not ok_backdrop_drop or s10_after_drop != 0:
+		return "Drag to backdrop failed (ok=%s, s10=%d)" % [str(ok_backdrop_drop), s10_after_drop]
+	if not ok_btn_drop or s0_after_btn != 0:
+		return "Drop via BUANG button failed (ok=%s, s0=%d)" % [str(ok_btn_drop), s0_after_btn]
+	if not ok_to_chest or not ok_chest_swap or chest_s5 != 5 or not ok_chest_drop or not chest_empty_after:
+		return "Chest drag/swap/drop failed (to=%s swap=%s s5=%d drop=%s empty=%s)" % [
+			str(ok_to_chest), str(ok_chest_swap), chest_s5, str(ok_chest_drop), str(chest_empty_after),
+		]
+	if drops.size() != 4 or drops[0] != [_Blocks.BATU, 6, 0, 0] or drops[1] != [_Items.BELIUNG_BESI, 1, _Items.RARITY_LANGKA, _Items.PASSIVE_RINGAN_TANGAN] or drops[2] != [_Blocks.BATU, 64, 0, 0] or drops[3] != [_Blocks.PASIR, 5, 0, 0]:
+		return "Unexpected item_drop_requested payloads: %s" % str(drops)
+	if bag_bottom_648 >= 552.0:
+		return "Adding BUANG button pushed Menu E into dock (bottom=%.1f)" % bag_bottom_648
+	return "OK"

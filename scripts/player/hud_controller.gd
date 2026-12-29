@@ -8,6 +8,7 @@ signal quit_requested()
 signal forge_started(world_pos: Vector3i, output_id: int, rarity: int)
 signal forge_completed(world_pos: Vector3i, output_id: int, rarity: int, passive_id: int)
 signal chest_panel_toggled(wpos: Vector3i, open: bool)
+signal item_drop_requested(item_id: int, count: int, rarity: int, passive_id: int)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
@@ -121,6 +122,8 @@ var _passive_socket_buttons: Array[Button] = []
 var _passive_socket_meta: Array[Dictionary] = []
 var _menu_stat_labels: Dictionary = {}
 var _sort_btn: Button
+var _drop_zone_btn: Button
+var _drag_drop_backdrop: Control
 var _craft_scroll: ScrollContainer
 var _skill_labels: Dictionary = {}
 var _skill_bars: Dictionary = {}
@@ -174,6 +177,8 @@ var _style_btn_hover: StyleBox
 var _style_btn_pressed: StyleBox
 var _style_btn_disabled: StyleBox
 var _style_btn_active: StyleBox
+var _style_drop_normal: StyleBox
+var _style_drop_hover: StyleBox
 
 var _debug_visible: bool = false
 var _bag_open: bool = false
@@ -191,6 +196,7 @@ var _active_tab: int = 0
 var _forced_forge_mode: bool = false
 var _selected_hotbar: int = 0
 var _swap_source: int = -1
+var _hovered_bag_slot: int = -1
 var _toasts: Array[Dictionary] = []
 var _slot_flashes: Array[Dictionary] = []
 var _panel_tweens: Dictionary = {}
@@ -418,6 +424,8 @@ func _build_ui() -> void:
 	_style_btn_accent = _UiTheme.make_flat_style(_UiTheme.COLOR_RIMBA_HI, _UiTheme.COLOR_KUNINGAN_DIM, 2, 4)
 	_style_btn_hover = _UiTheme.make_flat_style(_UiTheme.COLOR_RIMBA_HI, _UiTheme.COLOR_KUNINGAN, 2, 4)
 	_style_btn_pressed = _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN, 2, 4)
+	_style_drop_normal = _UiTheme.make_flat_style(Color(0.32, 0.11, 0.09, 0.96), Color(0.76, 0.34, 0.24, 0.92), 2, 4)
+	_style_drop_hover = _UiTheme.make_flat_style(Color(0.46, 0.15, 0.11, 0.98), Color(0.98, 0.48, 0.32, 1.0), 2, 4)
 	_style_btn_disabled = _UiTheme.make_flat_style(Color(0.10, 0.12, 0.11, 0.78), Color(0.28, 0.30, 0.28, 0.70), 1, 4)
 	_style_btn_active = _UiTheme.make_flat_style(Color(0.26, 0.24, 0.12, 0.98), _UiTheme.COLOR_KUNINGAN, 2, 4)
 
@@ -548,7 +556,7 @@ func _build_ui() -> void:
 
 	# Framed Nusantara hint card (top-center below top bar, visible only while mouse unlocked)
 	_hint_label = Label.new()
-	_hint_label.text = "Klik: Main  •  E: Tas & Tempa  •  F: Interaksi  •  Esc: Pause"
+	_hint_label.text = "Klik: Main  •  E: Tas & Tempa  •  F: Interaksi  •  Q: Buang  •  Esc: Pause"
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hint_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -793,6 +801,20 @@ func _build_ui() -> void:
 
 	dock_hbox.add_child(_dock_bag_medallion)
 
+	# Full-rect backdrop active only while an inventory/station panel is open so dragging an item outside drops it.
+	_drag_drop_backdrop = Control.new()
+	_drag_drop_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_drag_drop_backdrop.visible = false
+	_drag_drop_backdrop.mouse_filter = Control.MOUSE_FILTER_PASS
+	_drag_drop_backdrop.set_drag_forwarding(
+		Callable(),
+		_can_drop_item_data.bind("backdrop", -1),
+		_drop_item_data.bind("backdrop", -1)
+	)
+	root.add_child(_drag_drop_backdrop)
+	# Keep behind _hotbar_dock and all modal panels so dock buttons stay clickable while menus are open.
+	root.move_child(_drag_drop_backdrop, 0)
+
 	_build_unified_bag_panel(root)
 	_build_chest_panel(root)
 	_build_furnace_panel(root)
@@ -936,6 +958,11 @@ func _build_unified_bag_panel(root: Control) -> void:
 		ebtn.pressed.connect(_on_unequip_pressed.bind(eq_key))
 		ebtn.mouse_entered.connect(_on_equip_slot_hover.bind(eq_key))
 		ebtn.mouse_exited.connect(_hide_tooltip)
+		ebtn.set_drag_forwarding(
+			_get_drag_data_for.bind("equip", eq_key, ebtn),
+			_can_drop_item_data.bind("equip", eq_key),
+			_drop_item_data.bind("equip", eq_key)
+		)
 		radial_canvas.add_child(ebtn)
 
 		var cap := Label.new()
@@ -1065,10 +1092,26 @@ func _build_unified_bag_panel(root: Control) -> void:
 	mid_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mid_col.add_child(mid_spacer)
 
+	_drop_zone_btn = Button.new()
+	_drop_zone_btn.text = "BUANG (Q)"
+	_drop_zone_btn.focus_mode = Control.FOCUS_NONE
+	_drop_zone_btn.custom_minimum_size = Vector2(172, 30)
+	_drop_zone_btn.add_theme_font_size_override("font_size", 11)
+	_apply_drop_zone_theme(_drop_zone_btn)
+	_drop_zone_btn.pressed.connect(_on_drop_zone_pressed)
+	_drop_zone_btn.mouse_entered.connect(_on_dock_tooltip_hover.bind("Seret item ke sini / keluar panel, atau klik / tekan Q untuk membuang ke dunia"))
+	_drop_zone_btn.mouse_exited.connect(_hide_tooltip)
+	_drop_zone_btn.set_drag_forwarding(
+		Callable(),
+		_can_drop_item_data.bind("drop_zone", -1),
+		_drop_item_data.bind("drop_zone", -1)
+	)
+	mid_col.add_child(_drop_zone_btn)
+
 	_sort_btn = Button.new()
 	_sort_btn.text = "URUTKAN →"
 	_sort_btn.focus_mode = Control.FOCUS_NONE
-	_sort_btn.custom_minimum_size = Vector2(172, 34)
+	_sort_btn.custom_minimum_size = Vector2(172, 30)
 	_sort_btn.add_theme_font_size_override("font_size", 12)
 	_apply_button_theme(_sort_btn, true)
 	_sort_btn.pressed.connect(_on_sort_storage_pressed)
@@ -1093,7 +1136,7 @@ func _build_unified_bag_panel(root: Control) -> void:
 	tab_bag.add_theme_constant_override("separation", 5)
 
 	var bag_hint := Label.new()
-	bag_hint.text = "Klik alat/armor untuk pasang • Klik 2 slot untuk tukar"
+	bag_hint.text = "Seret item untuk pindah • Klik gear pasang • Q / seret ke BUANG"
 	bag_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bag_hint.clip_text = true
 	bag_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1415,7 +1458,12 @@ func _create_bag_slot_button(parent: GridContainer, s_idx: int) -> void:
 	btn.add_theme_stylebox_override("pressed", _style_slot_active)
 	btn.pressed.connect(_on_bag_slot_pressed.bind(s_idx))
 	btn.mouse_entered.connect(_on_bag_slot_hover.bind(s_idx))
-	btn.mouse_exited.connect(_hide_tooltip)
+	btn.mouse_exited.connect(_on_bag_slot_unhover.bind(s_idx))
+	btn.set_drag_forwarding(
+		_get_drag_data_for.bind("inv", s_idx, btn),
+		_can_drop_item_data.bind("inv", s_idx),
+		_drop_item_data.bind("inv", s_idx)
+	)
 
 	if s_idx < 8:
 		var hk := Label.new()
@@ -1600,6 +1648,11 @@ func _build_chest_panel(root: Control) -> void:
 		)
 		_chest_slot_buttons[i] = cell.btn
 		_chest_slot_counts[i] = cell.cnt
+		(cell.btn as Button).set_drag_forwarding(
+			_get_drag_data_for.bind("chest", i, cell.btn),
+			_can_drop_item_data.bind("chest", i),
+			_drop_item_data.bind("chest", i)
+		)
 
 	var sep := ColorRect.new()
 	sep.custom_minimum_size = Vector2(360, 2)
@@ -1633,6 +1686,11 @@ func _build_chest_panel(root: Control) -> void:
 		)
 		_chest_inv_buttons[s_idx] = cell.btn
 		_chest_inv_counts[s_idx] = cell.cnt
+		(cell.btn as Button).set_drag_forwarding(
+			_get_drag_data_for.bind("inv", s_idx, cell.btn),
+			_can_drop_item_data.bind("inv", s_idx),
+			_drop_item_data.bind("inv", s_idx)
+		)
 	for s_idx in range(0, 8):
 		var cell := _make_station_slot_cell(
 			inv_grid, 40.0, 24, s_idx,
@@ -1641,6 +1699,11 @@ func _build_chest_panel(root: Control) -> void:
 		)
 		_chest_inv_buttons[s_idx] = cell.btn
 		_chest_inv_counts[s_idx] = cell.cnt
+		(cell.btn as Button).set_drag_forwarding(
+			_get_drag_data_for.bind("inv", s_idx, cell.btn),
+			_can_drop_item_data.bind("inv", s_idx),
+			_drop_item_data.bind("inv", s_idx)
+		)
 
 	root.add_child(_chest_panel)
 
@@ -1690,6 +1753,11 @@ func _build_furnace_panel(root: Control) -> void:
 	)
 	_furnace_input_btn = in_cell.btn
 	_furnace_input_cnt = in_cell.cnt
+	_furnace_input_btn.set_drag_forwarding(
+		_get_drag_data_for.bind("furnace_input", 0, _furnace_input_btn),
+		_can_drop_item_data.bind("furnace_input", 0),
+		_drop_item_data.bind("furnace_input", 0)
+	)
 	left.add_child(in_center)
 
 	_furnace_fuel_bar = ProgressBar.new()
@@ -1724,6 +1792,11 @@ func _build_furnace_panel(root: Control) -> void:
 	)
 	_furnace_fuel_btn = fuel_cell.btn
 	_furnace_fuel_cnt = fuel_cell.cnt
+	_furnace_fuel_btn.set_drag_forwarding(
+		_get_drag_data_for.bind("furnace_fuel", 0, _furnace_fuel_btn),
+		_can_drop_item_data.bind("furnace_fuel", 0),
+		_drop_item_data.bind("furnace_fuel", 0)
+	)
 	left.add_child(fuel_center)
 	stage.add_child(left)
 
@@ -1774,6 +1847,11 @@ func _build_furnace_panel(root: Control) -> void:
 	)
 	_furnace_output_btn = out_cell.btn
 	_furnace_output_cnt = out_cell.cnt
+	_furnace_output_btn.set_drag_forwarding(
+		_get_drag_data_for.bind("furnace_output", 0, _furnace_output_btn),
+		Callable(),
+		Callable()
+	)
 	right.add_child(out_center)
 	stage.add_child(right)
 
@@ -1809,6 +1887,11 @@ func _build_furnace_panel(root: Control) -> void:
 		)
 		_furnace_inv_buttons[s_idx] = cell.btn
 		_furnace_inv_counts[s_idx] = cell.cnt
+		(cell.btn as Button).set_drag_forwarding(
+			_get_drag_data_for.bind("inv", s_idx, cell.btn),
+			_can_drop_item_data.bind("inv", s_idx),
+			_drop_item_data.bind("inv", s_idx)
+		)
 	for s_idx in range(0, 8):
 		var cell := _make_station_slot_cell(
 			inv_grid, 40.0, 24, s_idx,
@@ -1817,6 +1900,11 @@ func _build_furnace_panel(root: Control) -> void:
 		)
 		_furnace_inv_buttons[s_idx] = cell.btn
 		_furnace_inv_counts[s_idx] = cell.cnt
+		(cell.btn as Button).set_drag_forwarding(
+			_get_drag_data_for.bind("inv", s_idx, cell.btn),
+			_can_drop_item_data.bind("inv", s_idx),
+			_drop_item_data.bind("inv", s_idx)
+		)
 
 	root.add_child(_furnace_panel)
 
@@ -2208,6 +2296,7 @@ func _show_tooltip_item(
 
 
 func _on_bag_slot_hover(slot_idx: int) -> void:
+	_hovered_bag_slot = slot_idx
 	if not _bag_open or inventory == null:
 		return
 	var s: Dictionary = inventory.get_slot(slot_idx)
@@ -2218,6 +2307,12 @@ func _on_bag_slot_hover(slot_idx: int) -> void:
 	var vp := get_viewport()
 	var mpos: Vector2 = vp.get_mouse_position() if vp != null else Vector2(200.0, 200.0)
 	_show_tooltip_item(bid, int(s.get("rarity", 0)), int(s.get("passive_id", 0)), int(s.get("count", 1)), mpos)
+
+
+func _on_bag_slot_unhover(slot_idx: int) -> void:
+	if _hovered_bag_slot == slot_idx:
+		_hovered_bag_slot = -1
+	_hide_tooltip()
 
 
 func _on_station_inv_slot_hover(slot_idx: int, is_chest: bool) -> void:
@@ -2549,6 +2644,10 @@ func _set_bag_open(open: bool) -> void:
 
 func _sync_ui_cursor_state() -> void:
 	var any_open: bool = _bag_open or _chest_open or _furnace_open or _pause_open
+	if _drag_drop_backdrop != null:
+		_drag_drop_backdrop.visible = (_bag_open or _chest_open or _furnace_open) and not _pause_open
+	if not _bag_open:
+		_hovered_bag_slot = -1
 	if player_body != null:
 		player_body.ui_open = any_open
 	if DisplayServer.get_name() != "headless":
@@ -3598,6 +3697,12 @@ func _input(event: InputEvent) -> void:
 			_set_bag_open(not _bag_open)
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_pressed("drop_item") and _bag_open and not _pause_open:
+		var drop_all: bool = (event is InputEventWithModifiers) and ((event as InputEventWithModifiers).ctrl_pressed or (event as InputEventWithModifiers).shift_pressed)
+		var target_slot: int = _hovered_bag_slot if _hovered_bag_slot >= 0 else (_swap_source if _swap_source >= 0 else _selected_hotbar)
+		_drop_inventory_slot(target_slot, drop_all)
+		get_viewport().set_input_as_handled()
+		return
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -3717,6 +3822,8 @@ func _process(delta: float) -> void:
 			if rem <= 0.0:
 				if fbtn == _sort_btn:
 					_apply_button_theme(_sort_btn, true)
+				elif fbtn == _drop_zone_btn:
+					_apply_drop_zone_theme(_drop_zone_btn)
 				_slot_flashes.remove_at(fi)
 				flash_expired = true
 			fi -= 1
@@ -4020,3 +4127,298 @@ func are_craft_buttons_inside_panel_for_test() -> bool:
 			if btn.get_global_rect().end.x > _bag_panel.get_global_rect().end.x:
 				return false
 	return true
+
+
+func _apply_drop_zone_theme(btn: Button) -> void:
+	if btn == null:
+		return
+	btn.add_theme_stylebox_override("normal", _style_drop_normal)
+	btn.add_theme_stylebox_override("hover", _style_drop_hover)
+	btn.add_theme_stylebox_override("pressed", _style_drop_hover)
+	btn.add_theme_color_override("font_color", Color(1.0, 0.88, 0.82, 1.0))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.92, 1.0))
+
+
+func _make_drag_preview(item_id: int, count: int) -> Control:
+	var holder := Control.new()
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ico := TextureRect.new()
+	ico.texture = _Assets.get_item_icon(item_id)
+	ico.position = Vector2(-18, -18)
+	ico.size = Vector2(36, 36)
+	ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(ico)
+	if count > 1:
+		var lbl := Label.new()
+		lbl.text = str(count)
+		lbl.position = Vector2(-2, 4)
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+		lbl.add_theme_color_override("font_outline_color", _UiTheme.COLOR_OUTLINE)
+		lbl.add_theme_constant_override("outline_size", 3)
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(lbl)
+	return holder
+
+
+func _get_drag_data_for(_at_position: Vector2, kind: String, src_id: Variant, source_ctrl: Control) -> Variant:
+	if _pause_open:
+		return null
+	var item_id: int = _Blocks.UDARA
+	var cnt: int = 0
+	if kind == "inv":
+		if inventory == null:
+			return null
+		var s: Dictionary = inventory.get_slot(int(src_id))
+		item_id = int(s.get("block_id", _Blocks.UDARA))
+		cnt = int(s.get("count", 0))
+	elif kind == "equip":
+		if inventory == null:
+			return null
+		var eq: Dictionary = inventory.get_equipment(str(src_id))
+		item_id = int(eq.get("block_id", _Blocks.UDARA))
+		cnt = int(eq.get("count", 0))
+	elif kind == "chest":
+		if not _chest_open or station_store == null:
+			return null
+		var slots: Array[Dictionary] = station_store.get_chest_slots(_chest_pos)
+		var c_idx: int = int(src_id)
+		if c_idx < 0 or c_idx >= slots.size():
+			return null
+		item_id = int(slots[c_idx].get("id", 0))
+		cnt = int(slots[c_idx].get("count", 0))
+	elif kind == "furnace_input" or kind == "furnace_fuel" or kind == "furnace_output":
+		if not _furnace_open or station_store == null:
+			return null
+		var f: Dictionary = station_store.get_furnace(_furnace_pos)
+		if kind == "furnace_input":
+			item_id = int(f.get("input_id", 0)); cnt = int(f.get("input_cnt", 0))
+		elif kind == "furnace_fuel":
+			item_id = int(f.get("fuel_id", 0)); cnt = int(f.get("fuel_cnt", 0))
+		else:
+			item_id = int(f.get("output_id", 0)); cnt = int(f.get("output_cnt", 0))
+	if item_id == _Blocks.UDARA or cnt <= 0:
+		return null
+	_hide_tooltip()
+	_swap_source = -1
+	if source_ctrl != null and source_ctrl.is_inside_tree():
+		source_ctrl.set_drag_preview(_make_drag_preview(item_id, cnt))
+	if kind == "equip":
+		return {"kind": "equip", "key": str(src_id)}
+	return {"kind": kind, "slot": int(src_id)}
+
+
+func _can_drop_item_data(_at_position: Vector2, data: Variant, target_kind: String, target_id: Variant) -> bool:
+	if _pause_open or not (data is Dictionary):
+		return false
+	var d: Dictionary = data
+	var src_kind: String = str(d.get("kind", ""))
+	if src_kind == "":
+		return false
+	if target_kind == "drop_zone" or target_kind == "backdrop":
+		return src_kind == "inv" or src_kind == "equip" or src_kind == "chest"
+	if target_kind == "inv":
+		var dst_slot: int = int(target_id)
+		if dst_slot < 0 or dst_slot >= 32:
+			return false
+		if src_kind == "inv":
+			return int(d.get("slot", -1)) != dst_slot
+		return src_kind == "equip" or src_kind == "chest" or src_kind == "furnace_input" or src_kind == "furnace_fuel" or src_kind == "furnace_output"
+	if target_kind == "equip":
+		if src_kind != "inv" or inventory == null:
+			return false
+		var s: Dictionary = inventory.get_slot(int(d.get("slot", -1)))
+		var bid: int = int(s.get("block_id", _Blocks.UDARA))
+		return _Items.is_gear(bid) and _Items.get_equip_slot(bid) == str(target_id)
+	if target_kind == "chest":
+		if not _chest_open:
+			return false
+		if src_kind == "chest":
+			return int(d.get("slot", -1)) != int(target_id)
+		return src_kind == "inv"
+	if target_kind == "furnace_input" or target_kind == "furnace_fuel":
+		return _furnace_open and src_kind == "inv"
+	return false
+
+
+func _drop_item_data(_at_position: Vector2, data: Variant, target_kind: String, target_id: Variant) -> void:
+	_execute_drag_drop(data, target_kind, target_id)
+
+
+func _execute_drag_drop(data: Variant, target_kind: String, target_id: Variant) -> bool:
+	if not _can_drop_item_data(Vector2.ZERO, data, target_kind, target_id):
+		return false
+	var d: Dictionary = data
+	var src_kind: String = str(d.get("kind", ""))
+	_hide_tooltip()
+	_swap_source = -1
+
+	if target_kind == "drop_zone" or target_kind == "backdrop":
+		if src_kind == "inv":
+			return _drop_inventory_slot(int(d.get("slot", -1)), true)
+		if src_kind == "equip" and inventory != null and inventory.has_method("take_from_equipment"):
+			var eq_taken: Dictionary = inventory.take_from_equipment(str(d.get("key", "")))
+			if eq_taken.is_empty():
+				return false
+			_emit_item_drop_feedback(eq_taken)
+			_refresh_all_panels()
+			return true
+		if src_kind == "chest" and _chest_open and station_store != null and station_store.has_method("take_from_chest_slot"):
+			var ch_taken: Dictionary = station_store.take_from_chest_slot(_chest_pos, int(d.get("slot", -1)))
+			if ch_taken.is_empty():
+				return false
+			_emit_item_drop_feedback(ch_taken)
+			_refresh_chest_panel()
+			return true
+		return false
+
+	if target_kind == "inv" and inventory != null:
+		var dst_slot: int = int(target_id)
+		if src_kind == "inv":
+			var moved: bool = inventory.move_or_swap_slots(int(d.get("slot", -1)), dst_slot)
+			if moved:
+				_refresh_all_panels()
+				if _bag_open and dst_slot < _bag_buttons.size():
+					_flash_button(_bag_buttons[dst_slot])
+				elif _chest_open and dst_slot < _chest_inv_buttons.size():
+					_flash_button(_chest_inv_buttons[dst_slot])
+				elif _furnace_open and dst_slot < _furnace_inv_buttons.size():
+					_flash_button(_furnace_inv_buttons[dst_slot])
+			return moved
+		if src_kind == "equip":
+			var eq_key: String = str(d.get("key", ""))
+			var dst_empty: bool = int(inventory.get_slot(dst_slot).block_id) == _Blocks.UDARA
+			if not inventory.unequip_slot(eq_key):
+				return false
+			if dst_empty:
+				for i in range(32):
+					var si: Dictionary = inventory.get_slot(i)
+					if _Items.is_gear(int(si.block_id)) and _Items.get_equip_slot(int(si.block_id)) == eq_key and i != dst_slot:
+						inventory.swap_slots(i, dst_slot)
+						break
+			_refresh_all_panels()
+			if dst_slot < _bag_buttons.size():
+				_flash_button(_bag_buttons[dst_slot])
+			return true
+		if src_kind == "chest" and _chest_open and station_store != null:
+			var ok_ch: bool = station_store.transfer_chest_to_inv(_chest_pos, int(d.get("slot", -1)), inventory)
+			if ok_ch:
+				_refresh_chest_panel()
+				if dst_slot < _chest_inv_buttons.size():
+					_flash_button(_chest_inv_buttons[dst_slot])
+			return ok_ch
+		if src_kind == "furnace_input" and _furnace_open and station_store != null:
+			var n_in: int = station_store.take_furnace_input(_furnace_pos, inventory)
+			if n_in > 0:
+				_refresh_furnace_panel()
+			return n_in > 0
+		if src_kind == "furnace_fuel" and _furnace_open and station_store != null:
+			var n_fu: int = station_store.take_furnace_fuel(_furnace_pos, inventory)
+			if n_fu > 0:
+				_refresh_furnace_panel()
+			return n_fu > 0
+		if src_kind == "furnace_output" and _furnace_open and station_store != null:
+			var n_out: int = station_store.take_furnace_output(_furnace_pos, inventory)
+			if n_out > 0:
+				_refresh_furnace_panel()
+			return n_out > 0
+		return false
+
+	if target_kind == "equip" and src_kind == "inv" and inventory != null:
+		var src_slot: int = int(d.get("slot", -1))
+		var s: Dictionary = inventory.get_slot(src_slot)
+		if inventory.equip_from_slot(src_slot):
+			var eq_key: String = str(target_id)
+			_push_text_toast("equip", "Dipasang: %s" % _Items.get_display_name(int(s.block_id), int(s.rarity)))
+			_refresh_all_panels()
+			if _equip_buttons.has(eq_key):
+				_pop_control(_equip_buttons[eq_key] as Control, 1.14, 0.16)
+			_pop_active_passive_sockets()
+			return true
+		return false
+
+	if target_kind == "chest" and _chest_open and station_store != null:
+		var dst_c: int = int(target_id)
+		if src_kind == "chest":
+			var ok_swap: bool = station_store.move_or_swap_chest_slots(_chest_pos, int(d.get("slot", -1)), dst_c)
+			if ok_swap:
+				_refresh_chest_panel()
+				if dst_c < _chest_slot_buttons.size():
+					_flash_button(_chest_slot_buttons[dst_c])
+			return ok_swap
+		if src_kind == "inv" and inventory != null:
+			var ok_put: bool = station_store.transfer_inv_to_chest(_chest_pos, inventory, int(d.get("slot", -1)))
+			if ok_put:
+				_refresh_chest_panel()
+				if dst_c < _chest_slot_buttons.size():
+					_flash_button(_chest_slot_buttons[dst_c])
+			return ok_put
+		return false
+
+	if (target_kind == "furnace_input" or target_kind == "furnace_fuel") and _furnace_open and station_store != null and inventory != null:
+		var s_idx: int = int(d.get("slot", -1))
+		var ok_f: bool = false
+		if target_kind == "furnace_input":
+			ok_f = station_store.insert_furnace_input(_furnace_pos, inventory, s_idx)
+			if ok_f:
+				_flash_button(_furnace_input_btn)
+		else:
+			ok_f = station_store.insert_furnace_fuel(_furnace_pos, inventory, s_idx)
+			if ok_f:
+				_flash_button(_furnace_fuel_btn)
+		if ok_f:
+			_refresh_furnace_panel()
+		return ok_f
+
+	return false
+
+
+func _emit_item_drop_feedback(taken: Dictionary) -> void:
+	var bid: int = int(taken.get("block_id", _Blocks.UDARA))
+	var cnt: int = int(taken.get("count", 0))
+	var rar: int = int(taken.get("rarity", 0))
+	var pas: int = int(taken.get("passive_id", 0))
+	if bid == _Blocks.UDARA or cnt <= 0:
+		return
+	item_drop_requested.emit(bid, cnt, rar, pas)
+	var nm: String = _Items.get_display_name(bid, rar) if _Items.is_gear(bid) else _Items.get_item_name(bid)
+	var qty_str: String = " x%d" % cnt if cnt > 1 else ""
+	_push_text_toast("drop", "Dibuang: %s%s" % [nm, qty_str])
+	if _drop_zone_btn != null:
+		_flash_button(_drop_zone_btn)
+
+
+func _drop_inventory_slot(slot_idx: int, drop_all: bool = true) -> bool:
+	if inventory == null or not inventory.has_method("take_from_slot"):
+		return false
+	if slot_idx < 0 or slot_idx >= 32:
+		return false
+	var taken: Dictionary = inventory.take_from_slot(slot_idx, -1 if drop_all else 1)
+	if taken.is_empty():
+		return false
+	_hide_tooltip()
+	if int(inventory.get_slot(slot_idx).block_id) == _Blocks.UDARA and _swap_source == slot_idx:
+		_swap_source = -1
+	_emit_item_drop_feedback(taken)
+	_refresh_all_panels()
+	return true
+
+
+func _on_drop_zone_pressed() -> void:
+	var target_slot: int = _swap_source if _swap_source >= 0 else _selected_hotbar
+	if not _drop_inventory_slot(target_slot, true):
+		_push_text_toast("drop", "Pilih atau seret item ke sini untuk membuang.")
+
+
+func drop_slot_via_button_for_test(slot_idx: int = -1, drop_all: bool = true) -> bool:
+	if slot_idx >= 0:
+		return _drop_inventory_slot(slot_idx, drop_all)
+	var target_slot: int = _swap_source if _swap_source >= 0 else _selected_hotbar
+	return _drop_inventory_slot(target_slot, drop_all)
+
+
+func simulate_drag_drop_for_test(payload: Dictionary, target_kind: String, target_id: Variant = -1) -> bool:
+	return _execute_drag_drop(payload, target_kind, target_id)

@@ -467,3 +467,40 @@ func test_cutout_and_translucent_block_drops_use_correct_materials() -> String:
 	if batu_mat == null or batu_mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or batu_mat.cull_mode != BaseMaterial3D.CULL_BACK:
 		return "Opaque BATU drop must remain TRANSPARENCY_DISABLED + CULL_BACK"
 	return "OK"
+
+
+func test_spawn_thrown_drop_flies_forward_and_delays_magnet_pickup() -> String:
+	var cm := MockChunkManager.new()
+	var inv := _Inventory.new()
+	var player := Node3D.new()
+	player.position = Vector3(4.5, 11.0, 4.5)
+	var mgr := _DropMgr.new()
+	mgr.chunk_manager = cm
+	mgr.inventory = inv
+	mgr.player_body = player
+	add_child(cm); add_child(inv); add_child(player); add_child(mgr)
+
+	mgr.spawn_thrown_drop(Vector3(4.5, 12.2, 3.8), Vector3(0.0, 0.0, -1.0), _Blocks.BATU, 5)
+	var saved_now: Array = mgr.to_dict()
+	var saved_age_nonneg: bool = saved_now.size() == 1 and float(saved_now[0].age) >= 0.0
+
+	# Must NOT immediately suck back into player's bag within 0.5s of throwing.
+	for _i in range(10):
+		mgr.step_drops(0.05)
+	var inv_mid: int = inv.count_item(_Blocks.BATU)
+	var z_after_throw: float = float(mgr.to_dict()[0].pos[2]) if not mgr.to_dict().is_empty() else 999.0
+
+	# Move player next to landed drop and step past throw grace period -> collects cleanly.
+	player.position = Vector3(4.5, 11.0, z_after_throw)
+	for _i in range(25):
+		mgr.step_drops(0.05)
+	var inv_after: int = inv.count_item(_Blocks.BATU)
+
+	mgr.queue_free(); player.queue_free(); inv.free(); cm.queue_free()
+	if not saved_age_nonneg:
+		return "to_dict() must clamp thrown drop age >= 0.0, got %s" % str(saved_now)
+	if inv_mid != 0 or z_after_throw >= 3.2:
+		return "Thrown drop must travel forward and avoid instant re-pickup (inv_mid=%d, z=%.2f)" % [inv_mid, z_after_throw]
+	if inv_after != 5:
+		return "Thrown drop must be collectible after throw grace delay (got %d)" % inv_after
+	return "OK"

@@ -264,6 +264,47 @@ func spawn_drop(wpos: Vector3i, item_id: int, count: int = 1, rarity: int = 0, p
 		_apply_slot_visual(s)
 
 
+func spawn_thrown_drop(
+	world_pos: Vector3,
+	throw_dir: Vector3,
+	item_id: int,
+	count: int = 1,
+	rarity: int = 0,
+	passive_id: int = 0
+) -> void:
+	_ensure_initialized()
+	if not _Items.is_valid_item_id(item_id) or count <= 0:
+		return
+	var is_g: bool = _Items.is_gear(item_id)
+	var r_val: int = clampi(rarity, 0, 2) if is_g else 0
+	var p_val: int = clampi(passive_id, 0, 4) if is_g else 0
+	var max_stack: int = _Items.get_max_stack(item_id)
+	var dir: Vector3 = throw_dir.normalized() if throw_dir.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
+	var rem: int = count
+	while rem > 0:
+		var free_idx: int = _find_free_slot_index()
+		if free_idx < 0:
+			if inventory != null and inventory.has_method("add_item"):
+				inventory.add_item(item_id, rem, r_val, p_val)
+			break
+		var put: int = mini(max_stack, rem)
+		rem -= put
+		var s: Dictionary = _slots[free_idx]
+		s.active = true
+		s.item_id = item_id
+		s.count = put
+		s.rarity = r_val
+		s.passive_id = p_val
+		s.pos = world_pos
+		s.vel = Vector3(dir.x * 4.2, clampf(dir.y * 2.4 + 2.1, 1.0, 3.8), dir.z * 4.2)
+		# Grace period (~1.07s total with PICKUP_DELAY) prevents magnet from sucking thrown drop back immediately.
+		s.age = -0.85
+		s.resting = false
+		s.bounced = false
+		s.spin = _rng.randf_range(0.0, TAU)
+		_apply_slot_visual(s)
+
+
 func _process(delta: float) -> void:
 	step_drops(delta)
 
@@ -432,7 +473,7 @@ func to_dict() -> Array[Dictionary]:
 			"rarity": int(s.rarity),
 			"passive_id": int(s.passive_id),
 			"pos": [p.x, p.y, p.z],
-			"age": float(s.age),
+			"age": maxf(0.0, float(s.age)),
 		})
 	return out
 

@@ -126,6 +126,70 @@ func swap_slots(a: int, b: int) -> void:
 	inventory_changed.emit()
 
 
+func move_or_swap_slots(from_idx: int, to_idx: int) -> bool:
+	if from_idx < 0 or from_idx >= TOTAL_SLOTS or to_idx < 0 or to_idx >= TOTAL_SLOTS or from_idx == to_idx:
+		return false
+	var src: Dictionary = _slots[from_idx]
+	var src_id: int = int(src.block_id)
+	var src_cnt: int = int(src.count)
+	if src_id == _Blocks.UDARA or src_cnt <= 0:
+		return false
+	var dst: Dictionary = _slots[to_idx]
+	var dst_id: int = int(dst.block_id)
+	var dst_cnt: int = int(dst.count)
+	var max_stack: int = _Items.get_max_stack(src_id)
+	if dst_id == src_id and max_stack > 1 and dst_cnt < max_stack:
+		var put: int = mini(max_stack - dst_cnt, src_cnt)
+		dst.count = dst_cnt + put
+		var rem: int = src_cnt - put
+		if rem <= 0:
+			_slots[from_idx] = _empty_slot()
+		else:
+			src.count = rem
+		inventory_changed.emit()
+		return true
+	_slots[from_idx] = dst
+	_slots[to_idx] = src
+	inventory_changed.emit()
+	return true
+
+
+func take_from_slot(slot_idx: int, count: int = -1) -> Dictionary:
+	if slot_idx < 0 or slot_idx >= TOTAL_SLOTS:
+		return {}
+	var s: Dictionary = _slots[slot_idx]
+	var bid: int = int(s.block_id)
+	var avail: int = int(s.count)
+	if bid == _Blocks.UDARA or avail <= 0:
+		return {}
+	var take_cnt: int = avail if (count <= 0 or count >= avail) else count
+	var out := {
+		"block_id": bid,
+		"count": take_cnt,
+		"rarity": int(s.rarity),
+		"passive_id": int(s.passive_id),
+	}
+	var rem: int = avail - take_cnt
+	if rem <= 0:
+		_slots[slot_idx] = _empty_slot()
+	else:
+		s.count = rem
+	inventory_changed.emit()
+	return out
+
+
+func take_from_equipment(equip_key: String) -> Dictionary:
+	if not _equipment.has(equip_key):
+		return {}
+	var eq: Dictionary = _equipment[equip_key]
+	if int(eq.block_id) == _Blocks.UDARA or int(eq.count) <= 0:
+		return {}
+	var out: Dictionary = eq.duplicate()
+	_equipment[equip_key] = _empty_slot()
+	equipment_changed.emit()
+	return out
+
+
 static func _storage_group_rank(bid: int) -> int:
 	if _Items.is_gear(bid):
 		return 0

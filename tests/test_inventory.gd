@@ -277,3 +277,60 @@ func test_sort_storage_slots_merges_preserves_hotbar_and_metadata() -> String:
 	if total_pasir != 5 or total_batu != 73 or total_besi_pick != 1 or total_pusaka_pick != 1 or total_tabung != 2 or total_nasi != 4:
 		return "item totals not conserved: pasir=%d batu=%d besi=%d pusaka=%d tabung=%d nasi=%d" % [total_pasir, total_batu, total_besi_pick, total_pusaka_pick, total_tabung, total_nasi]
 	return "OK"
+
+
+func test_move_or_swap_and_take_from_slot_and_equipment() -> String:
+	var ItemCatalogScript := preload("res://scripts/core/item_catalog.gd")
+	var inv: Node = InventoryScript.new()
+	add_child(inv)
+
+	# 1. Partial stack merge (50 + 30 -> 64 in target, 16 remaining in source).
+	inv._slots[0] = {"block_id": BlockRegistryScript.BATU, "count": 50, "rarity": 0, "passive_id": 0}
+	inv._slots[8] = {"block_id": BlockRegistryScript.BATU, "count": 30, "rarity": 0, "passive_id": 0}
+	var merged: bool = inv.move_or_swap_slots(8, 0)
+	var s0_m: Dictionary = inv.get_slot(0)
+	var s8_m: Dictionary = inv.get_slot(8)
+
+	# 2. Swap different items preserving gear metadata.
+	inv._slots[1] = {"block_id": ItemCatalogScript.BELIUNG_PUSAKA, "count": 1, "rarity": ItemCatalogScript.RARITY_PUSAKA, "passive_id": ItemCatalogScript.PASSIVE_BELIUNG_BARA}
+	var swapped: bool = inv.move_or_swap_slots(1, 9)
+	var s1_s: Dictionary = inv.get_slot(1)
+	var s9_s: Dictionary = inv.get_slot(9)
+
+	# 3. No-op on empty source or same index.
+	var noop_empty: bool = inv.move_or_swap_slots(15, 2)
+	var noop_same: bool = inv.move_or_swap_slots(0, 0)
+
+	# 4. take_from_slot: partial (1) and full (-1), plus works in creative mode.
+	var taken1: Dictionary = inv.take_from_slot(8, 1)
+	var s8_after1: Dictionary = inv.get_slot(8)
+	var taken_all: Dictionary = inv.take_from_slot(8, -1)
+	var s8_after_all: Dictionary = inv.get_slot(8)
+
+	inv.set_creative_mode(true)
+	inv.set_slot_creative(2, BlockRegistryScript.PASIR)
+	var taken_creative: Dictionary = inv.take_from_slot(2, -1)
+	var s2_after_creative: Dictionary = inv.get_slot(2)
+	inv.set_creative_mode(false)
+
+	# 5. take_from_equipment removes equipped gear cleanly without needing bag space.
+	inv.equip_from_slot(9)
+	var taken_eq: Dictionary = inv.take_from_equipment("pickaxe")
+	var eq_after: Dictionary = inv.get_equipment("pickaxe")
+
+	inv.queue_free()
+	if not merged or int(s0_m.count) != 64 or int(s8_m.count) != 16:
+		return "move_or_swap_slots merge failed: merged=%s s0=%s s8=%s" % [str(merged), str(s0_m), str(s8_m)]
+	if not swapped or int(s1_s.block_id) != 0 or int(s9_s.block_id) != ItemCatalogScript.BELIUNG_PUSAKA or int(s9_s.passive_id) != ItemCatalogScript.PASSIVE_BELIUNG_BARA:
+		return "move_or_swap_slots gear swap failed: swapped=%s s1=%s s9=%s" % [str(swapped), str(s1_s), str(s9_s)]
+	if noop_empty or noop_same:
+		return "move_or_swap_slots must return false for empty source / same index"
+	if int(taken1.block_id) != BlockRegistryScript.BATU or int(taken1.count) != 1 or int(s8_after1.count) != 15:
+		return "take_from_slot(1) failed: taken=%s s8=%s" % [str(taken1), str(s8_after1)]
+	if int(taken_all.count) != 15 or int(s8_after_all.block_id) != 0:
+		return "take_from_slot(-1) failed: taken=%s s8=%s" % [str(taken_all), str(s8_after_all)]
+	if int(taken_creative.block_id) != BlockRegistryScript.PASIR or int(s2_after_creative.block_id) != 0:
+		return "take_from_slot must discard creative slot too: taken=%s s2=%s" % [str(taken_creative), str(s2_after_creative)]
+	if int(taken_eq.block_id) != ItemCatalogScript.BELIUNG_PUSAKA or int(eq_after.block_id) != 0:
+		return "take_from_equipment failed: taken=%s eq=%s" % [str(taken_eq), str(eq_after)]
+	return "OK"

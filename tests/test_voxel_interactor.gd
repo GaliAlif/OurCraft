@@ -669,3 +669,34 @@ func test_v12_mining_speed_cadence_crack_box_and_place_signal() -> String:
 			_Blocks.BATU, str(place_pos), str(placed_in_world), str(placed_events),
 		]
 	return "OK"
+
+
+func test_try_drop_selected_single_and_stack_emits_item_dropped() -> String:
+	var inv := _Inventory.new()
+	var inter := InteractorScript.new()
+	inter.inventory = inv
+	add_child(inv); add_child(inter)
+
+	var dropped: Array = []
+	var swings := {"n": 0}
+	inter.item_dropped.connect(func(id: int, cnt: int, rar: int, pas: int) -> void:
+		dropped.append([id, cnt, rar, pas])
+	)
+	inter.swing_triggered.connect(func() -> void: swings.n += 1)
+
+	inv.add_item(_Blocks.BATU, 6)
+	inter._select_slot(0)
+	var ok1: bool = inter.try_drop_selected(false)
+	var left1: int = int(inv.get_slot(0).count)
+	var ok_all: bool = inter.try_drop_selected(true)
+	var left_all: int = int(inv.get_slot(0).count)
+	var ok_empty: bool = inter.try_drop_selected(false)
+
+	inter.queue_free(); inv.free()
+	if not ok1 or left1 != 5 or not ok_all or left_all != 0 or ok_empty:
+		return "try_drop_selected state failed (ok1=%s left1=%d ok_all=%s left_all=%d ok_empty=%s)" % [
+			str(ok1), left1, str(ok_all), left_all, str(ok_empty),
+		]
+	if dropped.size() != 2 or dropped[0] != [_Blocks.BATU, 1, 0, 0] or dropped[1] != [_Blocks.BATU, 5, 0, 0] or swings.n != 2:
+		return "Unexpected drop events or swings: dropped=%s swings=%d" % [str(dropped), swings.n]
+	return "OK"

@@ -224,6 +224,58 @@ func remove_chest(wpos: Vector3i) -> void:
 		chest_changed.emit(wpos)
 
 
+func move_or_swap_chest_slots(wpos: Vector3i, from_idx: int, to_idx: int) -> bool:
+	if from_idx < 0 or from_idx >= CHEST_SLOTS or to_idx < 0 or to_idx >= CHEST_SLOTS or from_idx == to_idx:
+		return false
+	if not _chests.has(wpos):
+		return false
+	var slots: Array[Dictionary] = _chests[wpos]
+	var src: Dictionary = slots[from_idx]
+	var src_id: int = int(src.id)
+	var src_cnt: int = int(src.count)
+	if not _Items.is_valid_item_id(src_id) or src_cnt <= 0:
+		return false
+	var dst: Dictionary = slots[to_idx]
+	var dst_id: int = int(dst.id)
+	var dst_cnt: int = int(dst.count)
+	var max_stack: int = _Items.get_max_stack(src_id)
+	if dst_id == src_id and max_stack > 1 and dst_cnt < max_stack:
+		var put: int = mini(max_stack - dst_cnt, src_cnt)
+		dst.count = dst_cnt + put
+		var rem: int = src_cnt - put
+		if rem <= 0:
+			slots[from_idx] = _empty_chest_slot()
+		else:
+			src.count = rem
+		chest_changed.emit(wpos)
+		return true
+	slots[from_idx] = dst
+	slots[to_idx] = src
+	chest_changed.emit(wpos)
+	return true
+
+
+func take_from_chest_slot(wpos: Vector3i, chest_slot: int) -> Dictionary:
+	if not _chests.has(wpos) or chest_slot < 0 or chest_slot >= CHEST_SLOTS:
+		return {}
+	var slots: Array[Dictionary] = _chests[wpos]
+	var cs: Dictionary = slots[chest_slot]
+	var iid: int = int(cs.id)
+	var cnt: int = int(cs.count)
+	if not _Items.is_valid_item_id(iid) or cnt <= 0:
+		return {}
+	var out := {
+		"block_id": iid,
+		"count": cnt,
+		"rarity": int(cs.rarity),
+		"passive_id": int(cs.passive),
+	}
+	slots[chest_slot] = _empty_chest_slot()
+	_prune_chest_if_empty(wpos)
+	chest_changed.emit(wpos)
+	return out
+
+
 # --- Furnace API ---
 
 func get_furnace(wpos: Vector3i) -> Dictionary:

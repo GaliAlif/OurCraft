@@ -6,6 +6,7 @@ signal interaction_feedback(msg: String)
 signal block_mined(block_id: int, world_pos: Vector3i)
 signal mining_hit(block_id: int)
 signal block_placed(block_id: int, world_pos: Vector3i)
+signal item_dropped(item_id: int, count: int, rarity: int, passive_id: int)
 signal swing_triggered()
 signal forge_opened()
 signal chest_opened(wpos: Vector3i)
@@ -426,6 +427,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		_try_place()
 	elif event.is_action_pressed("interact"):
 		_try_interact()
+	elif event.is_action_pressed("drop_item"):
+		var drop_all: bool = (event is InputEventWithModifiers) and ((event as InputEventWithModifiers).ctrl_pressed or (event as InputEventWithModifiers).shift_pressed)
+		try_drop_selected(drop_all)
+
+
+func try_drop_selected(drop_all: bool = false) -> bool:
+	if inventory == null or not inventory.has_method("take_from_slot"):
+		return false
+	var taken: Dictionary = inventory.take_from_slot(_selected_slot, -1 if drop_all else 1)
+	if taken.is_empty():
+		return false
+	swing_triggered.emit()
+	item_dropped.emit(
+		int(taken.block_id),
+		int(taken.count),
+		int(taken.get("rarity", 0)),
+		int(taken.get("passive_id", 0))
+	)
+	return true
 
 
 func _try_break_start() -> void:
