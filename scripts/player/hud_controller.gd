@@ -194,6 +194,7 @@ var _swap_source: int = -1
 var _toasts: Array[Dictionary] = []
 var _slot_flashes: Array[Dictionary] = []
 var _panel_tweens: Dictionary = {}
+var _control_pop_tweens: Dictionary = {}
 var _ui_anim_time: float = 0.0
 var _test_mouse_mode: int = -1
 var _pending_forge_deliveries: Array[Dictionary] = []
@@ -239,6 +240,11 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	for tw in _panel_tweens.values():
+		if tw != null and is_instance_valid(tw):
+			(tw as Tween).kill()
+	_panel_tweens.clear()
+	_control_pop_tweens.clear()
 	if _pause_open:
 		_set_tree_paused(false)
 
@@ -737,7 +743,7 @@ func _build_ui() -> void:
 		mbtn.add_theme_stylebox_override("hover", _style_dock_btn_hover)
 		mbtn.add_theme_stylebox_override("pressed", _style_dock_btn_pressed)
 		mbtn.pressed.connect(_on_dock_menu_pressed.bind(mkey))
-		mbtn.mouse_entered.connect(_on_dock_tooltip_hover.bind(mtip))
+		mbtn.mouse_entered.connect(_on_dock_menu_hover.bind(mkey, mtip))
 		mbtn.mouse_exited.connect(_hide_tooltip)
 		menu_hbox.add_child(mbtn)
 		_dock_menu_buttons[mkey] = mbtn
@@ -2100,6 +2106,35 @@ func _show_tooltip_text(txt: String, anchor_pos: Vector2) -> void:
 	_position_tooltip(anchor_pos)
 
 
+func _pop_control(ctrl: Control, peak: float = 1.10, dur: float = 0.14, delay: float = 0.0) -> void:
+	if ctrl == null or not is_instance_valid(ctrl):
+		return
+	var cid: int = ctrl.get_instance_id()
+	var sz: Vector2 = ctrl.size
+	if sz.x < 1.0 or sz.y < 1.0:
+		sz = ctrl.custom_minimum_size
+	ctrl.pivot_offset = sz * 0.5
+	ctrl.scale = Vector2.ONE
+	_control_pop_tweens[cid] = {
+		"ctrl": ctrl,
+		"peak": maxf(1.0, peak),
+		"dur": maxf(0.04, dur),
+		"delay": maxf(0.0, delay),
+		"elapsed": 0.0,
+	}
+
+
+func pulse_dock_medallion() -> void:
+	_pop_control(_dock_bag_medallion, 1.14, 0.16)
+
+
+func _pop_active_passive_sockets() -> void:
+	for i in range(mini(_passive_socket_buttons.size(), _passive_socket_meta.size())):
+		var meta: Dictionary = _passive_socket_meta[i]
+		if int(meta.get("passive_id", 0)) != _Items.PASSIVE_NONE:
+			_pop_control(_passive_socket_buttons[i], 1.12, 0.15, float(i) * 0.025)
+
+
 func _on_dock_tooltip_hover(txt: String) -> void:
 	if _pause_open:
 		return
@@ -2108,8 +2143,16 @@ func _on_dock_tooltip_hover(txt: String) -> void:
 	_show_tooltip_text(txt, mpos)
 
 
+func _on_dock_menu_hover(key: String, txt: String) -> void:
+	_on_dock_tooltip_hover(txt)
+	if not _pause_open and _dock_menu_buttons.has(key):
+		_pop_control(_dock_menu_buttons[key] as Control, 1.09, 0.13)
+
+
 func _on_dock_menu_pressed(key: String) -> void:
 	_hide_tooltip()
+	if _dock_menu_buttons.has(key):
+		_pop_control(_dock_menu_buttons[key] as Control, 1.12, 0.14)
 	if key == "pause":
 		set_pause_open(not _pause_open)
 		return
@@ -2139,6 +2182,7 @@ func _on_dock_bag_medallion_pressed() -> void:
 	if _pause_open:
 		return
 	_hide_tooltip()
+	pulse_dock_medallion()
 	_set_bag_open(not _bag_open)
 
 
@@ -2281,6 +2325,13 @@ func _on_sort_storage_pressed() -> void:
 		_push_text_toast("sort", "Tas dirapikan")
 		if _sort_btn != null:
 			_flash_button(_sort_btn)
+		var cascade_idx: int = 0
+		for si in range(8, mini(32, _bag_buttons.size())):
+			var slot_d: Dictionary = inventory.get_slot(si)
+			if int(slot_d.get("block_id", _Blocks.UDARA)) != _Blocks.UDARA and int(slot_d.get("count", 0)) > 0:
+				var delay_s: float = minf(float(cascade_idx) * 0.014, 0.22)
+				_pop_control(_bag_buttons[si], 1.09, 0.13, delay_s)
+				cascade_idx += 1
 	else:
 		if had_swap:
 			_refresh_slots()
@@ -2575,6 +2626,11 @@ func _reset_all_forge_state() -> void:
 
 
 func reset_session_ui() -> void:
+	for entry in _control_pop_tweens.values():
+		var c: Control = entry.ctrl as Control
+		if is_instance_valid(c):
+			c.scale = Vector2.ONE
+	_control_pop_tweens.clear()
 	_reset_all_forge_state()
 	_forge_card_timer = 0.0
 	_forge_card_age = 0.0
@@ -2628,8 +2684,13 @@ func _on_craft_recipe_pressed(recipe_id: String) -> void:
 	if not bool(rec.requires_forge):
 		var res: Dictionary = _Recipes.craft(recipe_id, inventory, skill_system, at_forge, use_cat)
 		_push_text_toast("craft", str(res.message))
-		if bool(res.ok) and audio_manager != null and audio_manager.has_method("play_craft"):
-			audio_manager.play_craft(int(res.rarity) >= _Items.RARITY_LANGKA)
+		if bool(res.ok):
+			if audio_manager != null and audio_manager.has_method("play_craft"):
+				audio_manager.play_craft(int(res.rarity) >= _Items.RARITY_LANGKA)
+			for entry in _recipe_rows:
+				if str(entry.recipe.id) == recipe_id:
+					_pop_control(entry.btn as Control, 1.12, 0.14)
+					break
 		_refresh_all_panels()
 		return
 
@@ -2796,9 +2857,7 @@ func _flash_button(btn: Button, duration: float = SLOT_FLASH_SEC) -> void:
 	for i in range(_slot_flashes.size() - 1, -1, -1):
 		if _slot_flashes[i].btn == btn:
 			_slot_flashes.remove_at(i)
-	var sz: Vector2 = btn.size if btn.size.x > 1.0 else btn.custom_minimum_size
-	btn.pivot_offset = sz * 0.5
-	btn.scale = Vector2(1.12, 1.12)
+	_pop_control(btn, 1.12, duration)
 	btn.add_theme_stylebox_override("normal", _style_slot_flash)
 	_slot_flashes.append({"btn": btn, "remaining": duration, "duration": duration})
 
@@ -2936,10 +2995,14 @@ func _on_bag_slot_pressed(slot_idx: int) -> void:
 		var s: Dictionary = inventory.get_slot(slot_idx)
 		if _Items.is_gear(int(s.block_id)):
 			if inventory.equip_from_slot(slot_idx):
+				var eq_key: String = _Items.get_equip_slot(int(s.block_id))
 				_push_text_toast("equip", "Dipasang: %s" % _Items.get_display_name(int(s.block_id), int(s.rarity)))
 				_refresh_all_panels()
 				if slot_idx >= 0 and slot_idx < _bag_buttons.size():
 					_flash_button(_bag_buttons[slot_idx])
+				if _equip_buttons.has(eq_key):
+					_pop_control(_equip_buttons[eq_key] as Control, 1.14, 0.16)
+				_pop_active_passive_sockets()
 				return
 		_swap_source = slot_idx
 		_refresh_slots()
@@ -2957,9 +3020,14 @@ func _on_unequip_pressed(equip_key: String) -> void:
 	var eq: Dictionary = inventory.get_equipment(equip_key)
 	if int(eq.block_id) == _Blocks.UDARA:
 		return
-	if inventory.unequip_slot(equip_key):
+	var unequipped: bool = inventory.unequip_slot(equip_key)
+	if unequipped:
 		_push_text_toast("equip", "Dilepas: %s" % _Items.get_item_name(int(eq.block_id)))
 	_refresh_all_panels()
+	if unequipped:
+		if _equip_buttons.has(equip_key):
+			_pop_control(_equip_buttons[equip_key] as Control, 1.12, 0.15)
+		_pop_active_passive_sockets()
 
 
 func _on_creative_pick(block_id: int) -> void:
@@ -2970,8 +3038,11 @@ func _on_creative_pick(block_id: int) -> void:
 
 
 func _on_slot_changed(slot_index: int, _block_id: int) -> void:
+	var switched: bool = slot_index != _selected_hotbar
 	_selected_hotbar = slot_index
 	_refresh_slots()
+	if switched and _selected_hotbar >= 0 and _selected_hotbar < _slot_panels.size():
+		_pop_control(_slot_panels[_selected_hotbar], 1.10, 0.14)
 
 
 func _trigger_active_label_fade() -> void:
@@ -2999,6 +3070,7 @@ func _on_warning_changed(warning_text: String) -> void:
 
 
 func _on_item_added(block_id: int, count: int) -> void:
+	pulse_dock_medallion()
 	var key: String = "item_%d" % block_id
 	var label_name: String = _Items.get_item_name(block_id)
 	for t in _toasts:
@@ -3155,8 +3227,8 @@ func _update_furnace_live_ui(force_slots: bool = false) -> void:
 		_furnace_fuel_bar.value = fuel_ratio
 	if _furnace_fuel_fill != null:
 		if fuel_left > 0.0:
-			var flicker: float = 0.5 + 0.5 * sin(_ui_anim_time * 14.0)
-			_furnace_fuel_fill.bg_color = Color(1.0, lerpf(0.38, 0.72, flicker), lerpf(0.08, 0.22, flicker), 1.0)
+			var flicker: float = 0.5 + 0.35 * sin(_ui_anim_time * 14.0) + 0.15 * sin(_ui_anim_time * 27.0)
+			_furnace_fuel_fill.bg_color = Color(1.0, lerpf(0.36, 0.76, flicker), lerpf(0.06, 0.24, flicker), 1.0)
 		else:
 			_furnace_fuel_fill.bg_color = Color(0.45, 0.24, 0.14, 0.6)
 	if _furnace_fuel_label != null:
@@ -3171,7 +3243,7 @@ func _update_furnace_live_ui(force_slots: bool = false) -> void:
 	if _furnace_arrow_label != null:
 		if smelting:
 			var phase: int = int(floor(_ui_anim_time * 4.0)) % 3
-			_furnace_arrow_label.text = ["→", "→→", "→→→"][phase]
+			_furnace_arrow_label.text = ["›", "››", "›››"][phase]
 			_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
 		else:
 			_furnace_arrow_label.text = "→"
@@ -3599,6 +3671,36 @@ func _process(delta: float) -> void:
 				_forge_card_style.border_color = base_col.lerp(Color(1.0, 0.98, 0.88, 1.0), pulse * 0.55)
 			_forge_result_card.modulate.a = clampf(_forge_card_timer / 0.4, 0.0, 1.0) if _forge_card_timer < 0.4 else 1.0
 
+	# Animate lightweight sine scale-pop tweens (safe off-tree/headless, never stacks).
+	if not _control_pop_tweens.is_empty():
+		var done_cids: Array[int] = []
+		for cid in _control_pop_tweens.keys():
+			var entry: Dictionary = _control_pop_tweens[cid]
+			var c: Control = entry.ctrl as Control
+			if not is_instance_valid(c):
+				done_cids.append(int(cid))
+				continue
+			var d_rem: float = float(entry.delay)
+			var step_dt: float = delta
+			if d_rem > 0.0:
+				if step_dt <= d_rem:
+					entry.delay = d_rem - step_dt
+					continue
+				step_dt -= d_rem
+				entry.delay = 0.0
+			var el: float = float(entry.elapsed) + step_dt
+			entry.elapsed = el
+			var dur_s: float = float(entry.dur)
+			if el >= dur_s:
+				c.scale = Vector2.ONE
+				done_cids.append(int(cid))
+			else:
+				var t: float = clampf(el / dur_s, 0.0, 1.0)
+				var sc: float = 1.0 + (float(entry.peak) - 1.0) * sin(t * PI)
+				c.scale = Vector2(sc, sc)
+		for cid in done_cids:
+			_control_pop_tweens.erase(cid)
+
 	# Decay 0.18s slot transfer flashes + pop scale.
 	if not _slot_flashes.is_empty() and not _pause_open:
 		var flash_expired: bool = false
@@ -3613,15 +3715,10 @@ func _process(delta: float) -> void:
 			var rem: float = float(fl.remaining) - delta
 			fl.remaining = rem
 			if rem <= 0.0:
-				fbtn.scale = Vector2.ONE
 				if fbtn == _sort_btn:
 					_apply_button_theme(_sort_btn, true)
 				_slot_flashes.remove_at(fi)
 				flash_expired = true
-			else:
-				var ft: float = clampf(rem / maxf(0.01, float(fl.duration)), 0.0, 1.0)
-				var sc: float = 1.0 + 0.12 * ft
-				fbtn.scale = Vector2(sc, sc)
 			fi -= 1
 		if flash_expired:
 			if _bag_open:

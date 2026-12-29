@@ -5,10 +5,15 @@ const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Save := preload("res://scripts/core/save_manager.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
 
+const CAMERA_RECOIL_KICK: float = 0.014
+const CAMERA_RECOIL_MAX: float = 0.018
+const CAMERA_RECOIL_DECAY: float = 0.14
+
 @export var auto_load_on_ready: bool = true
 
 @onready var station_store: Node = $StationStore
 @onready var effects_manager: Node3D = $EffectsManager
+@onready var dropped_item_manager: Node3D = get_node_or_null("DroppedItemManager") as Node3D
 @onready var chunk_manager: Node3D = $ChunkManager
 @onready var block_physics: Node = $BlockPhysics
 @onready var day_night: Node = $DayNightCycle
@@ -25,6 +30,9 @@ const _Skills := preload("res://scripts/player/skill_system.gd")
 var _initialized: bool = false
 var _ambient_accum: float = 0.0
 var _station_fx_accum: float = 0.0
+var _last_break_pos: Vector3i = Vector3i.ZERO
+var _has_last_break_pos: bool = false
+var _camera_recoil: float = 0.0
 var _seed_rng := RandomNumberGenerator.new()
 
 
@@ -105,6 +113,18 @@ func _ready() -> void:
 		if station_store.has_signal("furnace_output_ready"):
 			station_store.furnace_output_ready.connect(_on_furnace_output_ready)
 
+	if dropped_item_manager != null:
+		if chunk_manager != null and dropped_item_manager.chunk_manager == null:
+			dropped_item_manager.chunk_manager = chunk_manager
+		if inventory != null and dropped_item_manager.inventory == null:
+			dropped_item_manager.inventory = inventory
+		if player != null and dropped_item_manager.player_body == null:
+			dropped_item_manager.player_body = player
+		if interactor != null and interactor.dropped_item_manager == null:
+			interactor.dropped_item_manager = dropped_item_manager
+		if dropped_item_manager.has_signal("item_picked_up"):
+			dropped_item_manager.item_picked_up.connect(_on_drop_picked_up)
+
 	if block_physics != null and inventory != null:
 		block_physics.blocks_harvested.connect(_on_blocks_harvested)
 	if inventory != null and survival_stats != null:
@@ -114,6 +134,8 @@ func _ready() -> void:
 			interactor.interaction_feedback.connect(hud.show_toast_message)
 		if interactor.has_signal("block_mined"):
 			interactor.block_mined.connect(_on_block_mined)
+		if interactor.has_signal("block_placed"):
+			interactor.block_placed.connect(_on_block_placed)
 		if interactor.has_signal("mining_hit"):
 			interactor.mining_hit.connect(_on_mining_hit)
 		if interactor.has_signal("water_bottled"):
@@ -125,15 +147,11 @@ func _ready() -> void:
 		if interactor.has_signal("water_drunk"):
 			interactor.water_drunk.connect(_on_water_drunk)
 		if audio_manager != null:
-			if interactor.has_signal("block_placed"):
-				interactor.block_placed.connect(func(_bid: int, _pos: Vector3i) -> void: audio_manager.play_place())
 			if interactor.has_signal("food_eaten"):
 				interactor.food_eaten.connect(audio_manager.play_eat)
 		if held_viewmodel != null:
 			if interactor.has_signal("swing_triggered"):
 				interactor.swing_triggered.connect(held_viewmodel.trigger_swing)
-			if interactor.has_signal("block_placed"):
-				interactor.block_placed.connect(func(_bid: int, _pos: Vector3i) -> void: held_viewmodel.trigger_swing())
 			if interactor.has_signal("food_eaten"):
 				interactor.food_eaten.connect(held_viewmodel.trigger_consume)
 	if player != null:
@@ -169,7 +187,23 @@ func _ready() -> void:
 		player.spawn_in_world()
 
 
+func _get_player_camera() -> Camera3D:
+	if player == null:
+		return null
+	var cam: Variant = player.get("camera")
+	if cam is Camera3D:
+		return cam as Camera3D
+	return player.get_node_or_null("Camera3D") as Camera3D
+
+
 func _process(delta: float) -> void:
+	if _camera_recoil > 0.0:
+		_camera_recoil = move_toward(_camera_recoil, 0.0, delta * CAMERA_RECOIL_DECAY)
+		var cam: Camera3D = _get_player_camera()
+		if cam != null:
+			var base_pitch: float = float(player.get("_pitch"))
+			cam.rotation.x = clampf(base_pitch + _camera_recoil, deg_to_rad(-89.0), deg_to_rad(89.0))
+
 	_ambient_accum += delta
 	if _ambient_accum >= 0.15:
 		_ambient_accum = 0.0
@@ -183,7 +217,7 @@ func _process(delta: float) -> void:
 	if _station_fx_accum >= 0.25:
 		_station_fx_accum = 0.0
 		if effects_manager != null and player != null:
-			var viewer_pos: Vector3 = player.global_position
+			var viewer_pos: Vector3 = player.global_position if player.is_inside_tree() else player.position
 			var campfires: Array = chunk_manager.get_nearby_campfire_positions(viewer_pos, 8) if (chunk_manager != null and chunk_manager.has_method("get_nearby_campfire_positions")) else []
 			var lit_furnaces: Array = station_store.get_all_lit_furnace_positions() if (station_store != null and station_store.has_method("get_all_lit_furnace_positions")) else []
 			var torches: Array = chunk_manager.get_nearby_torch_positions(viewer_pos, 8) if (chunk_manager != null and chunk_manager.has_method("get_nearby_torch_positions")) else []
@@ -191,30 +225,54 @@ func _process(delta: float) -> void:
 
 
 func _on_blocks_harvested(block_id: int, count: int) -> void:
-	if inventory != null and count > 0:
-		if block_id == _Blocks.SEMAK_KERING and not bool(inventory.creative_mode):
-			inventory.add_item(_Items.TONGKAT, count)
-			inventory.add_item(_Items.SERAT_ALAM, count)
-		else:
-			inventory.add_item(block_id, count)
+	if count > 0:
+		var is_creative: bool = inventory != null and bool(inventory.creative_mode)
+		if dropped_item_manager != null and dropped_item_manager.has_method("spawn_drop") and not is_creative:
+			var anchor: Vector3i = _last_break_pos
+			if not _has_last_break_pos and player != null:
+				var ppos: Vector3 = player.global_position if player.is_inside_tree() else player.position
+				anchor = Vector3i(floori(ppos.x), floori(ppos.y), floori(ppos.z))
+			if block_id == _Blocks.SEMAK_KERING:
+				dropped_item_manager.spawn_drop(anchor, _Items.TONGKAT, count)
+				dropped_item_manager.spawn_drop(anchor, _Items.SERAT_ALAM, count)
+			else:
+				dropped_item_manager.spawn_drop(anchor, block_id, count)
+		elif inventory != null:
+			if block_id == _Blocks.SEMAK_KERING and not is_creative:
+				inventory.add_item(_Items.TONGKAT, count)
+				inventory.add_item(_Items.SERAT_ALAM, count)
+			else:
+				inventory.add_item(block_id, count)
 	if audio_manager != null and count >= 2 and (_Blocks.is_natural_log(block_id) or block_id == _Blocks.BAMBU):
 		audio_manager.play_tree_fall()
+
+
+func _on_drop_picked_up(_item_id: int, _count: int) -> void:
+	if audio_manager != null and audio_manager.has_method("play_step"):
+		audio_manager.play_step(_Blocks.RUMPUT)
+	if hud != null and hud.has_method("pulse_dock_medallion"):
+		hud.pulse_dock_medallion()
 
 
 func _on_furnace_lit_changed(wpos: Vector3i, _is_lit: bool) -> void:
 	if chunk_manager != null and chunk_manager.has_method("mark_furnace_visual_dirty"):
 		chunk_manager.mark_furnace_visual_dirty(wpos)
 	if chunk_manager != null and player != null and chunk_manager.has_method("refresh_station_lights"):
-		chunk_manager.refresh_station_lights(player.global_position)
+		var ppos: Vector3 = player.global_position if player.is_inside_tree() else player.position
+		chunk_manager.refresh_station_lights(ppos)
 
 
 func _on_furnace_output_ready(wpos: Vector3i, _item_id: int) -> void:
 	if effects_manager != null:
-		effects_manager.spawn_cook_burst(wpos)
+		if effects_manager.has_method("spawn_smelt_burst"):
+			effects_manager.spawn_smelt_burst(wpos)
+		else:
+			effects_manager.spawn_cook_burst(wpos)
 	# Avoid double chime when HUD already plays SFX for the currently open furnace.
 	var hud_handles_sfx: bool = hud != null and bool(hud.get("_furnace_open")) and hud.get("_furnace_pos") == wpos
 	if not hud_handles_sfx and audio_manager != null and player != null:
-		if player.global_position.distance_squared_to(Vector3(wpos) + Vector3(0.5, 0.5, 0.5)) <= 256.0:
+		var ppos: Vector3 = player.global_position if player.is_inside_tree() else player.position
+		if ppos.distance_squared_to(Vector3(wpos) + Vector3(0.5, 0.5, 0.5)) <= 256.0:
 			audio_manager.play_craft(false)
 
 
@@ -235,7 +293,19 @@ func _on_mining_hit(bid: int) -> void:
 			effects_manager.spawn_block_burst(mb, _block_particle_color(bid), 4)
 
 
+func _on_block_placed(bid: int, pos: Vector3i) -> void:
+	if audio_manager != null:
+		audio_manager.play_place()
+	if held_viewmodel != null:
+		held_viewmodel.trigger_swing()
+	if effects_manager != null and effects_manager.has_method("spawn_place_puff"):
+		effects_manager.spawn_place_puff(pos, _block_particle_color(bid))
+
+
 func _on_block_mined(bid: int, pos: Vector3i) -> void:
+	_last_break_pos = pos
+	_has_last_break_pos = true
+	_camera_recoil = minf(CAMERA_RECOIL_MAX, _camera_recoil + CAMERA_RECOIL_KICK)
 	if audio_manager != null:
 		audio_manager.play_break()
 	if held_viewmodel != null:
@@ -322,6 +392,7 @@ func _world_refs() -> Dictionary:
 		"chunk_manager": chunk_manager,
 		"block_physics": block_physics,
 		"station_store": station_store,
+		"dropped_item_manager": dropped_item_manager,
 		"inventory": inventory,
 		"skill_system": skill_system,
 		"survival_stats": survival_stats,
@@ -356,6 +427,9 @@ func load_saved_world(path: String = "") -> bool:
 		if hud.has_method("reset_session_ui"):
 			hud.reset_session_ui()
 	var applied: bool = _Save.apply_state_dict(loaded.data, _world_refs())
+	if applied:
+		_camera_recoil = 0.0
+		_has_last_break_pos = false
 	if applied and effects_manager != null and effects_manager.has_method("reset_all"):
 		effects_manager.reset_all()
 	if applied and held_viewmodel != null and held_viewmodel.has_method("reset_state"):
@@ -367,10 +441,14 @@ func load_saved_world(path: String = "") -> bool:
 
 func start_new_world(custom_seed: int = -1) -> void:
 	var next_seed: int = custom_seed if custom_seed >= 0 else _seed_rng.randi_range(100, 999999)
+	_camera_recoil = 0.0
+	_has_last_break_pos = false
 	if hud != null and hud.has_method("reset_session_ui"):
 		hud.reset_session_ui()
 	if effects_manager != null and effects_manager.has_method("reset_all"):
 		effects_manager.reset_all()
+	if dropped_item_manager != null and dropped_item_manager.has_method("reset_all"):
+		dropped_item_manager.reset_all()
 	if block_physics != null and block_physics.has_method("clear_queues"):
 		block_physics.clear_queues()
 	if station_store != null and station_store.has_method("clear_all"):

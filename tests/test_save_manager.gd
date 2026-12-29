@@ -344,13 +344,16 @@ func test_main_scene_v11_station_effects_and_collapse_wiring() -> String:
 		and inter.forge_opened.is_connected(hud.open_forge_panel)
 	)
 
-	# Verify SEMAK_KERING collapse drop mapping in non-creative mode
+	# Verify SEMAK_KERING collapse drop mapping in non-creative mode (routed via DroppedItemManager when mounted)
 	inv.clear_all()
 	inv.set_creative_mode(false)
+	var dm: Node = main_node.get_node_or_null("DroppedItemManager")
+	if dm != null and dm.has_method("reset_all"):
+		dm.reset_all()
 	phys.blocks_harvested.emit(_Blocks.SEMAK_KERING, 2)
-	var sticks: int = inv.count_item(_Items.TONGKAT)
-	var fibers: int = inv.count_item(_Items.SERAT_ALAM)
-	var bush_items: int = inv.count_item(_Blocks.SEMAK_KERING)
+	var sticks: int = inv.count_item(_Items.TONGKAT) + (int(dm.get_total_item_count_for_test(_Items.TONGKAT)) if dm != null else 0)
+	var fibers: int = inv.count_item(_Items.SERAT_ALAM) + (int(dm.get_total_item_count_for_test(_Items.SERAT_ALAM)) if dm != null else 0)
+	var bush_items: int = inv.count_item(_Blocks.SEMAK_KERING) + (int(dm.get_total_item_count_for_test(_Blocks.SEMAK_KERING)) if dm != null else 0)
 
 	# Verify HUD -> EffectsManager signal wiring
 	hud.forge_started.emit(Vector3i(2, 30, 2), _Items.BELIUNG_BATU, _Items.RARITY_LANGKA)
@@ -552,4 +555,90 @@ func test_apply_state_restores_drops_after_chunk_collision_loaded() -> String:
 		return "apply_state_dict must restore drops AFTER ensure_chunk_collision_at so grounded drops start resting"
 	if absf(y_after - 31.16) > 0.05:
 		return "Restored drop fell instead of resting on solid voxel after reload: got y=%.3f" % y_after
+	return "OK"
+
+
+func test_main_scene_mounts_wires_drops_and_interactive_fx() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	if packed == null:
+		return "Failed to load main.tscn"
+	var main_node: Node = packed.instantiate()
+	main_node.set("auto_load_on_ready", false)
+	add_child(main_node)
+	if not main_node.is_node_ready():
+		main_node._ready()
+
+	var dm: Node = main_node.get_node_or_null("DroppedItemManager")
+	var cm: Node = main_node.get_node_or_null("ChunkManager")
+	var inv: Node = main_node.get_node_or_null("Player/Inventory")
+	var player: Node = main_node.get_node_or_null("Player")
+	var inter: Node = main_node.get_node_or_null("Player/VoxelInteractor")
+	var fx: Node = main_node.get_node_or_null("EffectsManager")
+	var hud: Node = main_node.get_node_or_null("Hud")
+	if hud != null and not hud.is_node_ready():
+		hud._ready()
+
+	if dm == null:
+		main_node.queue_free()
+		return "main.tscn must mount DroppedItemManager"
+	var wired_ok: bool = (
+		dm.chunk_manager == cm
+		and dm.inventory == inv
+		and dm.player_body == player
+		and inter.dropped_item_manager == dm
+	)
+	var refs: Dictionary = main_node._world_refs()
+	var refs_ok: bool = refs.has("dropped_item_manager") and refs["dropped_item_manager"] == dm
+
+	# Save/load roundtrip and start_new_world() reset for drops via main.gd.
+	var tmp_path: String = "user://worlds/test_v12_main_drops.json"
+	dm.reset_all()
+	dm.spawn_drop(Vector3i(4, 30, 4), _Blocks.BATU, 7)
+	var saved_ok: bool = main_node.save_current_world(tmp_path)
+	main_node.start_new_world(9123)
+	var cleared_on_new: bool = int(dm.get_active_drop_count_for_test()) == 0
+	var loaded_ok: bool = main_node.load_saved_world(tmp_path)
+	var restored_drops: int = int(dm.get_total_item_count_for_test(_Blocks.BATU))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+
+	# Block placement puff reuses burst pool (cap == 6).
+	fx.reset_all()
+	inter.block_placed.emit(_Blocks.PAPAN_KAYU, Vector3i(5, 30, 5))
+	var puff_emitted: bool = false
+	for ch in fx.get_children():
+		if ch is CPUParticles3D and ch.name.begins_with("BurstEmitter") and (ch as CPUParticles3D).emitting:
+			puff_emitted = true
+			break
+	var burst_cap_ok: bool = int(fx.get_burst_pool_size_for_test()) == 6
+
+	# Micro camera-recoil nudge on block_mined decays smoothly back to base pitch without drifting _pitch.
+	var cam: Camera3D = player.get_node("Camera3D") as Camera3D
+	player.set("_pitch", 0.25)
+	cam.rotation.x = 0.25
+	inter.block_mined.emit(_Blocks.BATU, Vector3i(5, 30, 6))
+	main_node._process(0.016)
+	var kicked_rot: float = cam.rotation.x
+	var kick_delta: float = kicked_rot - 0.25
+	for _i in range(20):
+		main_node._process(0.02)
+	var settled_rot: float = cam.rotation.x
+	var pitch_unchanged: bool = is_equal_approx(float(player.get("_pitch")), 0.25)
+
+	# Drop pickup triggers medallion pulse on HUD.
+	dm.item_picked_up.emit(_Blocks.BATU, 1)
+	var med_pulsed: bool = hud._control_pop_tweens.has(hud._dock_bag_medallion.get_instance_id())
+
+	main_node.queue_free()
+	if not wired_ok:
+		return "DroppedItemManager exports or VoxelInteractor.dropped_item_manager not wired"
+	if not refs_ok:
+		return "main.gd:_world_refs() must include 'dropped_item_manager'"
+	if not saved_ok or not loaded_ok or not cleared_on_new or restored_drops != 7:
+		return "main.gd drop save/new/load failed (saved=%s, loaded=%s, cleared=%s, restored=%d)" % [str(saved_ok), str(loaded_ok), str(cleared_on_new), restored_drops]
+	if not puff_emitted or not burst_cap_ok:
+		return "interactor.block_placed must trigger EffectsManager.spawn_place_puff within pool cap 6"
+	if not (kick_delta > 0.002 and kick_delta <= 0.019) or not is_equal_approx(settled_rot, 0.25) or not pitch_unchanged:
+		return "Camera recoil must nudge smoothly and settle to _pitch without drift (delta=%.4f, settled=%.4f, pitch_ok=%s)" % [kick_delta, settled_rot, str(pitch_unchanged)]
+	if not med_pulsed:
+		return "dropped_item_manager.item_picked_up must pulse HUD dock medallion"
 	return "OK"

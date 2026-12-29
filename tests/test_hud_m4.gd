@@ -1165,3 +1165,96 @@ func test_unified_jati_rimba_headers_bounds_cards_and_pills() -> String:
 	if not clock_ok or not hint_ok or not toast_ok:
 		return "HUD pills must use Jati-Rimba pill_dark StyleBoxTexture with NEAREST (clock=%s, hint=%s, toast=%s)" % [str(clock_ok), str(hint_ok), str(toast_ok)]
 	return "OK"
+
+
+func test_interactive_process_pops_medallion_sort_and_furnace_chevrons() -> String:
+	var _Store := preload("res://scripts/world/station_store.gd")
+	var inv = _Inventory.new()
+	var store = _Store.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.station_store = store
+
+	# Safe off-tree check before add_child.
+	hud._ready()
+	if not hud.has_method("pulse_dock_medallion"):
+		hud.free(); inv.free(); store.free()
+		return "HudController must expose pulse_dock_medallion()"
+	hud.pulse_dock_medallion()
+	var off_tree_scale_ok: bool = hud._dock_bag_medallion != null and hud._dock_bag_medallion.scale.is_equal_approx(Vector2.ONE)
+
+	add_child(inv); add_child(store); add_child(hud)
+
+	# 1. Rapid pulse_dock_medallion() creates a single tracked pop that peaks > 1.05 and settles to 1.0.
+	hud.pulse_dock_medallion()
+	hud.pulse_dock_medallion()
+	var med_id: int = hud._dock_bag_medallion.get_instance_id()
+	var med_tween_ok: bool = hud._control_pop_tweens.has(med_id)
+	hud._process(0.08)
+	var med_peak_ok: bool = hud._dock_bag_medallion.scale.x > 1.05
+	hud._process(0.12)
+	var med_settle_ok: bool = hud._dock_bag_medallion.scale.is_equal_approx(Vector2.ONE) and not hud._control_pop_tweens.has(med_id)
+
+	# 2. Active hotbar slot pops on slot switch.
+	hud._on_slot_changed(2, _Blocks.BATU)
+	var hb_pop_ok: bool = hud._control_pop_tweens.has(hud._slot_panels[2].get_instance_id())
+
+	# 3. Sort cascade pops non-empty storage slots without shifting layout bounds.
+	hud._set_bag_open(true)
+	inv.clear_all()
+	inv._slots[12] = {"block_id": _Blocks.BATU, "count": 4, "rarity": 0, "passive_id": 0}
+	inv._slots[18] = {"block_id": _Blocks.KAYU_TROPIS, "count": 2, "rarity": 0, "passive_id": 0}
+	hud.trigger_sort_button_for_test()
+	var sort_pop_ok: bool = hud._control_pop_tweens.has(hud._bag_buttons[8].get_instance_id())
+	var bag_bottom_648: float = 324.0 + hud.get_bag_panel_offset_bottom_for_test()
+
+	# 4. Equip pops radial equip socket and populated passive socket.
+	inv._slots[15] = {"block_id": _Items.BELIUNG_PUSAKA, "count": 1, "rarity": _Items.RARITY_PUSAKA, "passive_id": _Items.PASSIVE_BELIUNG_BARA}
+	hud._on_bag_slot_pressed(15)
+	var equip_pop_ok: bool = hud._control_pop_tweens.has((hud._equip_buttons["pickaxe"] as Control).get_instance_id())
+	var passive_pop_ok: bool = hud._control_pop_tweens.has(hud._passive_socket_buttons[0].get_instance_id())
+
+	# 5. Active smelting furnace animates chevron arrow through › / ›› / ›››.
+	var fpos := Vector3i(5, 10, 5)
+	store.from_dict({
+		"chests": {},
+		"furnaces": {
+			"5,10,5": {
+				"input_id": _Blocks.BIJIH_TEMBAGA,
+				"input_cnt": 2,
+				"fuel_id": _Blocks.BATU_BARA,
+				"fuel_cnt": 1,
+				"output_id": 0,
+				"output_cnt": 0,
+				"fuel_left": 20.0,
+				"fuel_max": 60.0,
+				"progress": 1.2,
+				"smelt_time": 6.0,
+			},
+		},
+	})
+	hud.open_furnace_panel(fpos)
+	hud._ui_anim_time = 0.0
+	hud._update_furnace_live_ui(false)
+	var chev_0: String = hud._furnace_arrow_label.text
+	hud._ui_anim_time = 0.30
+	hud._update_furnace_live_ui(false)
+	var chev_1: String = hud._furnace_arrow_label.text
+	hud._ui_anim_time = 0.55
+	hud._update_furnace_live_ui(false)
+	var chev_2: String = hud._furnace_arrow_label.text
+
+	hud.queue_free(); store.queue_free(); inv.queue_free()
+	if not off_tree_scale_ok:
+		return "pulse_dock_medallion() off-tree must safely keep scale=ONE"
+	if not med_tween_ok or not med_peak_ok or not med_settle_ok:
+		return "pulse_dock_medallion() pop curve failed (reg=%s, peak=%s, settle=%s)" % [str(med_tween_ok), str(med_peak_ok), str(med_settle_ok)]
+	if not hb_pop_ok:
+		return "_on_slot_changed() must pop active hotbar slot panel"
+	if not sort_pop_ok or bag_bottom_648 >= 552.0:
+		return "Sort cascade pop failed or broke layout (sort_pop=%s, bottom=%.1f)" % [str(sort_pop_ok), bag_bottom_648]
+	if not equip_pop_ok or not passive_pop_ok:
+		return "Equipping passive gear must pop radial equip socket and passive socket (eq=%s, pas=%s)" % [str(equip_pop_ok), str(passive_pop_ok)]
+	if chev_0 != "›" or chev_1 != "››" or chev_2 != "›››":
+		return "Active smelting arrow must animate › / ›› / ›››, got ['%s', '%s', '%s']" % [chev_0, chev_1, chev_2]
+	return "OK"

@@ -251,10 +251,12 @@ func trigger_swing() -> void:
 
 
 func trigger_consume() -> void:
+	_scoop_t = 0.0
 	_consume_t = 1.0
 
 
 func trigger_scoop() -> void:
+	_consume_t = 0.0
 	_scoop_t = 1.0
 
 
@@ -373,16 +375,16 @@ func _process(delta: float) -> void:
 		pos.z += c * 0.06
 		rot.x += c * 0.35
 
-	# Scoop (fill Tabung Air)
+	# Scoop (fill Tabung Air): crisp dip down (-y, pitch down) then lift up (+y, subtle tilt back)
 	if _scoop_t > 0.0:
 		var p: float = 1.0 - _scoop_t
-		var dip: float = sin(p * PI)
-		var tilt: float = sin(p * TAU) * 0.25
-		pos.x -= dip * 0.08
-		pos.y += (p - 0.35) * dip * 0.14 - dip * 0.07
-		pos.z -= dip * 0.06
-		rot.x -= dip * 0.48 + tilt * 0.35
-		rot.z += dip * 0.20
+		var env: float = sin(p * PI)
+		var wave: float = -sin(p * TAU)
+		pos.x -= env * 0.09
+		pos.y += wave * 0.13 - env * 0.02
+		pos.z -= env * 0.07
+		rot.x += wave * 0.55 - env * 0.12
+		rot.z += env * 0.18
 
 	position = pos * VIEWMODEL_SCALE
 	rotation = rot

@@ -304,3 +304,36 @@ func test_reset_all_and_same_frame_chest_close() -> String:
 	if same_frame_lid_visible or same_frame_has_target:
 		return "Same-frame chest open-then-close must hide ChestLidPivot and clear target immediately"
 	return "OK"
+
+
+func test_place_puff_and_smelt_burst_reuse_burst_pool() -> String:
+	var fx := _Effects.new()
+	add_child(fx)
+
+	if not fx.has_method("spawn_place_puff") or not fx.has_method("spawn_smelt_burst"):
+		fx.queue_free()
+		return "EffectsManager must implement spawn_place_puff() and spawn_smelt_burst()"
+
+	for i in range(10):
+		fx.spawn_place_puff(Vector3i(i, 6, 2), Color(0.56, 0.36, 0.20, 1.0))
+	var smelt_pos := Vector3i(6, 10, 8)
+	fx.spawn_smelt_burst(smelt_pos)
+
+	var expected_front := Vector3(6.5, 10.65, 9.05)
+	var found_smelt_emitter: bool = false
+	for e in _get_cpu_emitters(fx):
+		if e.name.begins_with("BurstEmitter"):
+			var p: Vector3 = e.global_position if e.is_inside_tree() else e.position
+			if p.distance_to(expected_front) < 0.05 and e.emitting:
+				found_smelt_emitter = true
+				break
+
+	var burst_sz: int = fx.get_burst_pool_size_for_test()
+	var total_emitters: int = _get_cpu_emitters(fx).size()
+	fx.queue_free()
+
+	if burst_sz != 6 or total_emitters != 14:
+		return "spawn_place_puff/spawn_smelt_burst must reuse burst pool (burst=%d, total=%d)" % [burst_sz, total_emitters]
+	if not found_smelt_emitter:
+		return "spawn_smelt_burst must emit near TUNGKU +Z front face (6.5, 10.65, 9.05)"
+	return "OK"

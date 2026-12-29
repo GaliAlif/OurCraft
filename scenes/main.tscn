@@ -1,4 +1,4 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/world/chunk_manager.gd" id="2_cm"]
@@ -15,6 +15,7 @@
 [ext_resource type="Script" path="res://scripts/player/held_item_viewmodel.gd" id="13_viewmodel"]
 [ext_resource type="Script" path="res://scripts/world/station_store.gd" id="14_stations"]
 [ext_resource type="Script" path="res://scripts/world/effects_manager.gd" id="15_fx"]
+[ext_resource type="Script" path="res://scripts/world/dropped_item_manager.gd" id="16_drops"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_trop"]
 sky_top_color = Color(0.24, 0.56, 0.88, 1)
@@ -74,6 +75,12 @@ script = ExtResource("14_stations")
 [node name="EffectsManager" type="Node3D" parent="."]
 script = ExtResource("15_fx")
 
+[node name="DroppedItemManager" type="Node3D" parent="." node_paths=PackedStringArray("chunk_manager", "inventory", "player_body")]
+script = ExtResource("16_drops")
+chunk_manager = NodePath("../ChunkManager")
+inventory = NodePath("../Player/Inventory")
+player_body = NodePath("../Player")
+
 [node name="ChunkManager" type="Node3D" parent="." node_paths=PackedStringArray("station_store")]
 script = ExtResource("2_cm")
 world_seed = 1337
@@ -125,7 +132,7 @@ script = ExtResource("11_skills")
 [node name="SurvivalStats" type="Node" parent="Player"]
 script = ExtResource("10_surv")
 
-[node name="VoxelInteractor" type="Node3D" parent="Player" node_paths=PackedStringArray("chunk_manager", "player_body", "camera", "inventory", "block_physics", "survival_stats", "skill_system", "station_store")]
+[node name="VoxelInteractor" type="Node3D" parent="Player" node_paths=PackedStringArray("chunk_manager", "player_body", "camera", "inventory", "block_physics", "survival_stats", "skill_system", "station_store", "dropped_item_manager")]
 script = ExtResource("4_inter")
 chunk_manager = NodePath("../../ChunkManager")
 player_body = NodePath("..")
@@ -135,6 +142,7 @@ block_physics = NodePath("../../BlockPhysics")
 survival_stats = NodePath("../SurvivalStats")
 skill_system = NodePath("../SkillSystem")
 station_store = NodePath("../../StationStore")
+dropped_item_manager = NodePath("../../DroppedItemManager")
 
 [node name="Hud" type="CanvasLayer" parent="." node_paths=PackedStringArray("player_body", "chunk_manager", "interactor", "inventory", "survival_stats", "day_night", "weather_system", "skill_system", "audio_manager", "station_store")]
 script = ExtResource("5_hud")

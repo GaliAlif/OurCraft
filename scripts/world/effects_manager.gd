@@ -284,6 +284,22 @@ func spawn_block_burst(wpos: Vector3i, color: Color, amount: int = 8) -> void:
 	)
 
 
+func spawn_place_puff(wpos: Vector3i, color: Color) -> void:
+	var soft_col := color.lerp(Color(0.92, 0.88, 0.78, 0.85), 0.35)
+	soft_col.a = 0.82
+	_fire_burst(
+		Vector3(wpos) + Vector3(0.5, 0.5, 0.5),
+		soft_col,
+		6,
+		0.7,
+		1.6,
+		0.32,
+		-2.4,
+		85.0,
+		0.75
+	)
+
+
 func spawn_water_splash(wpos: Vector3i) -> void:
 	_fire_burst(
 		Vector3(wpos) + Vector3(0.5, 0.85, 0.5),
@@ -309,6 +325,20 @@ func spawn_cook_burst(wpos: Vector3i) -> void:
 		-1.2,
 		42.0,
 		0.9
+	)
+
+
+func spawn_smelt_burst(wpos: Vector3i) -> void:
+	_fire_burst(
+		Vector3(wpos) + Vector3(0.5, 0.65, 1.05),
+		Color(1.0, 0.76, 0.24, 1.0),
+		12,
+		1.1,
+		2.4,
+		0.52,
+		-2.2,
+		48.0,
+		0.92
 	)
 
 

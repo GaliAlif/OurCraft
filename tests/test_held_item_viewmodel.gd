@@ -306,3 +306,58 @@ func test_trigger_scoop_animates_within_capsule_and_clears_on_swap() -> String:
 	if fill_displayed_id != _Items.TABUNG_AIR_ISI or fill_scoop_t <= 0.5 or not is_equal_approx(fill_equip_t, 1.0):
 		return "TABUNG_AIR->TABUNG_AIR_ISI fill must preserve scoop & equip_t=1.0 (id=%d, scoop=%.3f, equip=%.3f)" % [fill_displayed_id, fill_scoop_t, fill_equip_t]
 	return "OK"
+
+
+func test_scoop_and_consume_mutually_exclusive_with_sharp_dip_lift_curve() -> String:
+	var inv = _Inventory.new()
+	var vm = _Viewmodel.new()
+	vm.inventory = inv
+	add_child(inv)
+	add_child(vm)
+	vm._ready()
+
+	inv.add_item(_Items.TABUNG_AIR, 1)
+	vm._process(0.25)
+	var base_y: float = vm.position.y
+
+	# Mutually exclusive timers: scoop cancels consume, consume cancels scoop.
+	vm.trigger_consume()
+	vm.trigger_scoop()
+	var scoop_cancels_consume: bool = is_zero_approx(vm.get_consume_timer_for_test()) and is_equal_approx(vm.get_scoop_timer_for_test(), 1.0)
+	vm.trigger_consume()
+	var consume_cancels_scoop: bool = is_zero_approx(vm.get_scoop_timer_for_test()) and is_equal_approx(vm.get_consume_timer_for_test(), 1.0)
+
+	# Sharp dip-then-lift curve during trigger_scoop(), staying inside camera Z bounds (-0.35, -0.052).
+	vm.trigger_scoop()
+	var early_min_y: float = 99.0
+	var late_max_y: float = -99.0
+	var min_z: float = 0.0
+	var max_z: float = -99.0
+	for i in range(24):
+		vm._process(0.012)
+		var b: AABB = vm.get_world_mesh_aabb_in_camera_for_test()
+		min_z = minf(min_z, b.position.z)
+		max_z = maxf(max_z, b.end.z)
+		if i < 12:
+			early_min_y = minf(early_min_y, vm.position.y)
+		else:
+			late_max_y = maxf(late_max_y, vm.position.y)
+
+	# Also check consume Z bounds.
+	vm.trigger_consume()
+	for _j in range(16):
+		vm._process(0.02)
+		var cb: AABB = vm.get_world_mesh_aabb_in_camera_for_test()
+		min_z = minf(min_z, cb.position.z)
+		max_z = maxf(max_z, cb.end.z)
+
+	vm.queue_free(); inv.free()
+	if not scoop_cancels_consume:
+		return "trigger_scoop() must reset _consume_t to 0.0"
+	if not consume_cancels_scoop:
+		return "trigger_consume() must reset _scoop_t to 0.0"
+	if early_min_y >= base_y - 0.025 or late_max_y <= base_y + 0.015:
+		return "Scoop curve must dip clearly below base_y (%.3f -> %.3f) then lift above (%.3f)" % [base_y, early_min_y, late_max_y]
+	if not (min_z > -0.35 and max_z < -0.052):
+		return "Scoop/consume Z range [%.3f, %.3f] clips near plane (-0.052) or capsule (-0.35)" % [min_z, max_z]
+	return "OK"
