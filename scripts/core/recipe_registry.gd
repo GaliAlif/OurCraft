@@ -31,82 +31,165 @@ static func _make_recipe(
 
 static func get_all_recipes() -> Array[Dictionary]:
 	return [
-		# --- Hand-craft (6 recipes) ---
+		# --- Hand-craft (20 recipes) ---
+		_make_recipe("tali_serat", "Tali Serat", _Items.TALI_SERAT, 1, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Items.SERAT_ALAM, "count": 2},
+		]),
+		_make_recipe("tongkat_papan", "Tongkat (Papan) x4", _Items.TONGKAT, 4, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 2},
+		]),
+		_make_recipe("tongkat_bambu", "Tongkat (Bambu) x2", _Items.TONGKAT, 2, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.BAMBU, "count": 1},
+		]),
+		_make_recipe("beliung_kasar", "Beliung Batu Kasar", _Items.BELIUNG_KASAR, 1, false, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Blocks.KERIKIL, "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 1},
+			{"block_id": _Items.TALI_SERAT, "count": 1},
+		]),
+		_make_recipe("kapak_kasar", "Kapak Batu Kasar", _Items.KAPAK_KASAR, 1, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.KERIKIL, "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 1},
+			{"block_id": _Items.TALI_SERAT, "count": 1},
+		]),
 		_make_recipe("papan_kayu", "Papan Kayu x4", _Blocks.PAPAN_KAYU, 4, false, _Skills.SKILL_MENEBANG, [
-			{"group": "log", "count": 1},
+			{"block_id": _Blocks.KAYU_TROPIS, "count": 1},
+		]),
+		_make_recipe("papan_kelapa", "Papan Kelapa x4", _Blocks.PAPAN_KELAPA, 4, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.KAYU_KELAPA, "count": 1},
+		]),
+		_make_recipe("papan_akasia", "Papan Akasia x4", _Blocks.PAPAN_AKASIA, 4, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.KAYU_AKASIA, "count": 1},
+		]),
+		_make_recipe("meja_tempa", "Meja Tempa", _Blocks.MEJA_TEMPA, 1, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 4},
+			{"block_id": _Items.TALI_SERAT, "count": 2},
 		]),
 		_make_recipe("api_unggun", "Api Unggun", _Blocks.API_UNGGUN, 1, false, _Skills.SKILL_MENEBANG, [
 			{"group": "log", "count": 3},
 			{"group": "stone", "count": 2},
 		]),
-		_make_recipe("meja_tempa", "Meja Tempa", _Blocks.MEJA_TEMPA, 1, false, _Skills.SKILL_MENEBANG, [
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 4},
-			{"group": "stone", "count": 4},
+		_make_recipe("obor_bambu", "Obor Bambu x4", _Blocks.OBOR_BAMBU, 4, false, _Skills.SKILL_MENAMBANG, [
+			{"group": "stick_or_bamboo", "count": 1},
+			{"block_id": _Blocks.BATU_BARA, "count": 1},
+		]),
+		_make_recipe("tabung_air_bambu", "Tabung Air (Bambu)", _Items.TABUNG_AIR, 1, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.BAMBU, "count": 2},
+			{"block_id": _Items.TALI_SERAT, "count": 1},
+		]),
+		_make_recipe("tabung_air_papan", "Tabung Air (Papan)", _Items.TABUNG_AIR, 1, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 2},
+			{"block_id": _Items.TALI_SERAT, "count": 1},
+		]),
+		_make_recipe("beliung_kayu", "Beliung Kayu", _Items.BELIUNG_KAYU, 1, false, _Skills.SKILL_MENAMBANG, [
+			{"group": "plank", "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("kapak_kayu", "Kapak Kayu", _Items.KAPAK_KAYU, 1, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("sekop_kayu", "Sekop Kayu", _Items.SEKOP_KAYU, 1, false, _Skills.SKILL_MENAMBANG, [
+			{"group": "plank", "count": 1},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("beliung_bambu", "Beliung Bambu", _Items.BELIUNG_BAMBU, 1, false, _Skills.SKILL_MENAMBANG, [
-			{"block_id": _Blocks.BAMBU, "count": 2},
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"block_id": _Blocks.BAMBU, "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("kapak_bambu", "Kapak Bambu", _Items.KAPAK_BAMBU, 1, false, _Skills.SKILL_MENEBANG, [
-			{"block_id": _Blocks.BAMBU, "count": 2},
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"block_id": _Blocks.BAMBU, "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("sekop_bambu", "Sekop Bambu", _Items.SEKOP_BAMBU, 1, false, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Blocks.BAMBU, "count": 1},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("caping", "Caping", _Items.CAPING, 1, false, _Skills.SKILL_MENEBANG, [
 			{"block_id": _Blocks.BAMBU, "count": 3},
 			{"block_id": _Blocks.PADI_LIAR, "count": 2},
 		]),
 
-		# --- Meja Tempa forge recipes (11 recipes) ---
+		# --- Meja Tempa forge recipes (20 recipes) ---
+		_make_recipe("tungku", "Tungku", _Blocks.TUNGKU, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"group": "stone", "count": 8},
+		]),
+		_make_recipe("peti_kayu", "Peti Kayu", _Blocks.PETI_KAYU, 1, true, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 6},
+			{"block_id": _Items.TALI_SERAT, "count": 2},
+		]),
+		_make_recipe("batu_candi", "Batu Candi x4", _Blocks.BATU_CANDI, 4, true, _Skills.SKILL_MENAMBANG, [
+			{"group": "stone", "count": 4},
+		]),
+		_make_recipe("dinding_bilik", "Dinding Bilik x4", _Blocks.DINDING_BILIK, 4, true, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.BAMBU, "count": 4},
+			{"block_id": _Items.TALI_SERAT, "count": 1},
+		]),
+		_make_recipe("atap_rumbia", "Atap Rumbia x4", _Blocks.ATAP_RUMBIA, 4, true, _Skills.SKILL_MENEBANG, [
+			{"group": "leaves", "count": 3},
+			{"block_id": _Items.TALI_SERAT, "count": 1},
+		]),
 		_make_recipe("beliung_batu", "Beliung Batu", _Items.BELIUNG_BATU, 1, true, _Skills.SKILL_MENAMBANG, [
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
 			{"group": "stone", "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("kapak_batu", "Kapak Batu", _Items.KAPAK_BATU, 1, true, _Skills.SKILL_MENEBANG, [
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
 			{"group": "stone", "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("sekop_batu", "Sekop Batu", _Items.SEKOP_BATU, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"group": "stone", "count": 1},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("beliung_tembaga", "Beliung Tembaga", _Items.BELIUNG_TEMBAGA, 1, true, _Skills.SKILL_MENAMBANG, [
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
-			{"block_id": _Blocks.BIJIH_TEMBAGA, "count": 3},
-			{"block_id": _Blocks.BATU_BARA, "count": 1},
+			{"block_id": _Items.BATANGAN_TEMBAGA, "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("kapak_tembaga", "Kapak Tembaga", _Items.KAPAK_TEMBAGA, 1, true, _Skills.SKILL_MENEBANG, [
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
-			{"block_id": _Blocks.BIJIH_TEMBAGA, "count": 3},
-			{"block_id": _Blocks.BATU_BARA, "count": 1},
+			{"block_id": _Items.BATANGAN_TEMBAGA, "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("sekop_tembaga", "Sekop Tembaga", _Items.SEKOP_TEMBAGA, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.BATANGAN_TEMBAGA, "count": 1},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("beliung_besi", "Beliung Besi", _Items.BELIUNG_BESI, 1, true, _Skills.SKILL_MENAMBANG, [
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
-			{"block_id": _Blocks.BIJIH_BESI, "count": 3},
-			{"block_id": _Blocks.BATU_BARA, "count": 2},
+			{"block_id": _Items.BATANGAN_BESI, "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("kapak_besi", "Kapak Besi", _Items.KAPAK_BESI, 1, true, _Skills.SKILL_MENEBANG, [
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
-			{"block_id": _Blocks.BIJIH_BESI, "count": 3},
-			{"block_id": _Blocks.BATU_BARA, "count": 2},
+			{"block_id": _Items.BATANGAN_BESI, "count": 3},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("sekop_besi", "Sekop Besi", _Items.SEKOP_BESI, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.BATANGAN_BESI, "count": 1},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		]),
 		_make_recipe("beliung_pusaka", "Beliung Pusaka", _Items.BELIUNG_PUSAKA, 1, true, _Skills.SKILL_MENAMBANG, [
-			{"group": "log", "count": 2},
-			{"block_id": _Blocks.BIJIH_BESI, "count": 2},
+			{"block_id": _Items.BATANGAN_BESI, "count": 2},
 			{"block_id": _Blocks.BATU_PUSAKA, "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		], _Items.RARITY_LANGKA),
 		_make_recipe("kapak_pusaka", "Kapak Pusaka", _Items.KAPAK_PUSAKA, 1, true, _Skills.SKILL_MENEBANG, [
-			{"group": "log", "count": 2},
-			{"block_id": _Blocks.BIJIH_BESI, "count": 2},
+			{"block_id": _Items.BATANGAN_BESI, "count": 2},
 			{"block_id": _Blocks.BATU_PUSAKA, "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		], _Items.RARITY_LANGKA),
+		_make_recipe("sekop_pusaka", "Sekop Pusaka", _Items.SEKOP_PUSAKA, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.BATANGAN_BESI, "count": 1},
+			{"block_id": _Blocks.BATU_PUSAKA, "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 2},
 		], _Items.RARITY_LANGKA),
 		_make_recipe("baju_tenun", "Baju Tenun", _Items.BAJU_TENUN, 1, true, _Skills.SKILL_MENEBANG, [
-			{"block_id": _Blocks.PADI_LIAR, "count": 4},
-			{"block_id": _Blocks.PAPAN_KAYU, "count": 2},
+			{"group": "fiber", "count": 4},
+			{"block_id": _Items.TALI_SERAT, "count": 2},
 		]),
 		_make_recipe("topi_vulkanik", "Topi Vulkanik", _Items.TOPI_VULKANIK, 1, true, _Skills.SKILL_MENAMBANG, [
-			{"block_id": _Blocks.BIJIH_BESI, "count": 3},
+			{"block_id": _Items.BATANGAN_BESI, "count": 3},
 			{"block_id": _Blocks.BATU_VULKANIK, "count": 2},
 		]),
 		_make_recipe("zirah_vulkanik", "Zirah Vulkanik", _Items.ZIRAH_VULKANIK, 1, true, _Skills.SKILL_MENAMBANG, [
-			{"block_id": _Blocks.BIJIH_BESI, "count": 4},
+			{"block_id": _Items.BATANGAN_BESI, "count": 4},
 			{"block_id": _Blocks.OBSIDIAN, "count": 2},
-			{"block_id": _Blocks.BATU_BARA, "count": 2},
 		]),
 	]
 
@@ -125,6 +208,14 @@ static func _ingredient_pred(ing: Dictionary) -> Callable:
 			return func(bid: int) -> bool: return _Blocks.is_natural_log(bid)
 		if g == "stone":
 			return func(bid: int) -> bool: return bid == _Blocks.BATU or bid == _Blocks.BATU_VULKANIK
+		if g == "plank":
+			return func(bid: int) -> bool: return _Blocks.is_natural_plank(bid)
+		if g == "leaves":
+			return func(bid: int) -> bool: return bid == _Blocks.DAUN_TROPIS or bid == _Blocks.DAUN_KELAPA or bid == _Blocks.DAUN_AKASIA or bid == _Blocks.PADI_LIAR
+		if g == "stick_or_bamboo":
+			return func(bid: int) -> bool: return bid == _Items.TONGKAT or bid == _Blocks.BAMBU
+		if g == "fiber":
+			return func(bid: int) -> bool: return bid == _Blocks.PADI_LIAR or bid == _Items.SERAT_ALAM
 	var target_bid: int = int(ing.get("block_id", _Blocks.UDARA))
 	return func(bid: int) -> bool: return bid == target_bid
 
@@ -133,11 +224,7 @@ static func count_ingredient(inventory: Node, ing: Dictionary) -> int:
 	if inventory == null:
 		return 0
 	if ing.has("group"):
-		var g: String = str(ing.group)
-		if g == "log":
-			return inventory.count_natural_logs()
-		if g == "stone":
-			return inventory.count_stones()
+		return inventory.count_matching(_ingredient_pred(ing))
 	return inventory.count_item(int(ing.get("block_id", _Blocks.UDARA)))
 
 
@@ -148,7 +235,15 @@ static func get_ingredient_label(ing: Dictionary) -> String:
 			return "Kayu"
 		if g == "stone":
 			return "Batu"
-	return _Blocks.get_name_id(int(ing.get("block_id", _Blocks.UDARA)))
+		if g == "plank":
+			return "Papan"
+		if g == "leaves":
+			return "Daun/Padi"
+		if g == "stick_or_bamboo":
+			return "Tongkat/Bambu"
+		if g == "fiber":
+			return "Serat/Padi"
+	return _Items.get_item_name(int(ing.get("block_id", _Blocks.UDARA)))
 
 
 static func get_effective_ingredients(recipe: Dictionary, use_catalyst: bool) -> Array[Dictionary]:
@@ -217,6 +312,8 @@ static func roll_passive(output_id: int, rarity: int, rng: RandomNumberGenerator
 		return _Items.PASSIVE_BELIUNG_BARA if (rarity == _Items.RARITY_PUSAKA or rng.randf() < 0.6) else _Items.PASSIVE_RINGAN_TANGAN
 	if eq_slot == "axe":
 		return _Items.PASSIVE_KAPAK_RIMBA if (rarity == _Items.RARITY_PUSAKA or rng.randf() < 0.6) else _Items.PASSIVE_RINGAN_TANGAN
+	if eq_slot == "shovel":
+		return _Items.PASSIVE_RINGAN_TANGAN
 	if eq_slot == "head" or eq_slot == "body":
 		return _Items.PASSIVE_SENTOSA
 	return _Items.PASSIVE_NONE

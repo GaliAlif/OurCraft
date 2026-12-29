@@ -143,3 +143,97 @@ func test_inventory_and_skill_dict_roundtrip() -> String:
 	sk.free()
 	sk2.free()
 	return "OK"
+
+
+func test_shovel_equip_slot_modifiers_and_legacy_load() -> String:
+	var expected_keys: Array[String] = ["pickaxe", "axe", "shovel", "head", "body"]
+	if _Inventory.EQUIP_KEYS != expected_keys:
+		return "Expected EQUIP_KEYS %s, got %s" % [str(expected_keys), str(_Inventory.EQUIP_KEYS)]
+
+	var inv = _Inventory.new()
+	inv.add_item(_Items.SEKOP_BESI, 1, _Items.RARITY_LANGKA, _Items.PASSIVE_RINGAN_TANGAN)
+	if not inv.equip_from_slot(0):
+		inv.free()
+		return "Failed to equip SEKOP_BESI into shovel slot"
+
+	var eq: Dictionary = inv.get_equipment("shovel")
+	if int(eq.block_id) != _Items.SEKOP_BESI or int(eq.rarity) != _Items.RARITY_LANGKA:
+		inv.free()
+		return "Shovel slot mismatch: %s" % str(eq)
+
+	var mods: Dictionary = inv.get_equipment_modifiers()
+	if not mods.has("shovel_tier") or not mods.has("shovel_speed") or not mods.has("shovel_stamina_mult"):
+		inv.free()
+		return "Missing shovel modifier keys in %s" % str(mods)
+	if int(mods.shovel_tier) != 4:
+		inv.free()
+		return "Expected shovel_tier 4, got %d" % int(mods.shovel_tier)
+	var expected_speed: float = _Items.get_base_speed_mult(_Items.SEKOP_BESI) * _Items.get_rarity_mult(_Items.RARITY_LANGKA) * 1.15
+	if not is_equal_approx(float(mods.shovel_speed), expected_speed):
+		inv.free()
+		return "Expected shovel_speed %.4f, got %.4f" % [expected_speed, float(mods.shovel_speed)]
+	if not is_equal_approx(float(mods.shovel_stamina_mult), 1.0):
+		inv.free()
+		return "Expected shovel_stamina_mult 1.0, got %.4f" % float(mods.shovel_stamina_mult)
+
+	# Legacy save dictionary lacking "shovel" must load cleanly with empty shovel slot.
+	var legacy := {
+		"creative_mode": false,
+		"slots": [],
+		"equipment": {
+			"pickaxe": {"block_id": _Items.BELIUNG_BATU, "count": 1, "rarity": 0, "passive_id": 0},
+		},
+	}
+	var inv_legacy = _Inventory.new()
+	inv_legacy.from_dict(legacy)
+	var leg_pick: Dictionary = inv_legacy.get_equipment("pickaxe")
+	var leg_shovel: Dictionary = inv_legacy.get_equipment("shovel")
+	inv.free()
+	inv_legacy.free()
+	if int(leg_pick.block_id) != _Items.BELIUNG_BATU:
+		return "Legacy pickaxe failed to restore"
+	if int(leg_shovel.block_id) != _Blocks.UDARA or int(leg_shovel.count) != 0:
+		return "Legacy missing shovel must default to empty slot, got %s" % str(leg_shovel)
+	return "OK"
+
+
+func test_non_block_stack_caps_and_roundtrip() -> String:
+	var inv = _Inventory.new()
+	inv.add_item(_Items.TABUNG_AIR, 3)
+	inv.add_item(_Items.TABUNG_AIR_ISI, 2)
+	inv.add_item(_Items.TONGKAT, 20)
+	inv.add_item(999, 5)
+
+	for i in range(3):
+		var s: Dictionary = inv.get_slot(i)
+		if int(s.block_id) != _Items.TABUNG_AIR or int(s.count) != 1:
+			inv.free()
+			return "Expected TABUNG_AIR max stack 1 in slot %d, got %s" % [i, str(s)]
+	for i in range(3, 5):
+		var s: Dictionary = inv.get_slot(i)
+		if int(s.block_id) != _Items.TABUNG_AIR_ISI or int(s.count) != 1:
+			inv.free()
+			return "Expected TABUNG_AIR_ISI max stack 1 in slot %d, got %s" % [i, str(s)]
+	if inv.count_item(999) != 0:
+		inv.free()
+		return "Invalid item ID 999 must be rejected by add_item"
+
+	var saved: Dictionary = inv.to_dict()
+	# Tamper one TABUNG_AIR count to 5 and append invalid ID 999 to verify from_dict clamping & filtering.
+	saved["slots"][0]["count"] = 5
+	saved["slots"][6] = {"block_id": 999, "count": 4, "rarity": 0, "passive_id": 0}
+
+	var inv2 = _Inventory.new()
+	inv2.from_dict(saved)
+	var restored_tabung: Dictionary = inv2.get_slot(0)
+	var restored_tongkat: int = inv2.count_item(_Items.TONGKAT)
+	var restored_invalid: int = inv2.count_item(999)
+	inv.free()
+	inv2.free()
+	if int(restored_tabung.block_id) != _Items.TABUNG_AIR or int(restored_tabung.count) != 1:
+		return "from_dict must clamp TABUNG_AIR count to 1, got %s" % str(restored_tabung)
+	if restored_tongkat != 20:
+		return "Expected 20 TONGKAT restored, got %d" % restored_tongkat
+	if restored_invalid != 0:
+		return "from_dict must reject invalid ID 999"
+	return "OK"

@@ -13,7 +13,7 @@ const _Items := preload("res://scripts/core/item_catalog.gd")
 const HOTBAR_SIZE: int = 8
 const TOTAL_SLOTS: int = 32
 const MAX_STACK: int = 64
-const EQUIP_KEYS: Array[String] = ["pickaxe", "axe", "head", "body"]
+const EQUIP_KEYS: Array[String] = ["pickaxe", "axe", "shovel", "head", "body"]
 
 var creative_mode: bool = false
 var _slots: Array[Dictionary] = []
@@ -61,17 +61,17 @@ func get_all_equipment() -> Dictionary:
 
 
 func add_item(block_id: int, count: int = 1, rarity: int = 0, passive_id: int = 0) -> int:
-	if block_id == _Blocks.UDARA or count <= 0:
+	if not _Items.is_valid_item_id(block_id) or count <= 0:
 		return 0
 	var is_gear_item: bool = _Items.is_gear(block_id)
-	var max_per_slot: int = 1 if is_gear_item else MAX_STACK
+	var max_per_slot: int = _Items.get_max_stack(block_id)
 	var r_val: int = rarity if is_gear_item else 0
 	var p_val: int = passive_id if is_gear_item else 0
 	var remaining: int = count
 	var added_total: int = 0
 
-	# 1. Stack non-gear items onto existing partial stacks first.
-	if not is_gear_item:
+	# 1. Stack stackable items onto existing partial stacks first.
+	if max_per_slot > 1:
 		for i in range(TOTAL_SLOTS):
 			if remaining <= 0:
 				break
@@ -177,6 +177,7 @@ func unequip_slot(equip_key: String) -> bool:
 func get_equipment_modifiers() -> Dictionary:
 	var pick_eq: Dictionary = _equipment["pickaxe"]
 	var axe_eq: Dictionary = _equipment["axe"]
+	var shovel_eq: Dictionary = _equipment["shovel"]
 	var head_eq: Dictionary = _equipment["head"]
 	var body_eq: Dictionary = _equipment["body"]
 
@@ -188,13 +189,20 @@ func get_equipment_modifiers() -> Dictionary:
 	var axe_r: int = int(axe_eq.rarity)
 	var axe_p: int = int(axe_eq.passive_id)
 
+	var shovel_id: int = int(shovel_eq.block_id)
+	var shovel_r: int = int(shovel_eq.rarity)
+	var shovel_p: int = int(shovel_eq.passive_id)
+
 	var pick_tier: int = _Items.get_tier(pick_id)
 	var pick_speed: float = _Items.get_base_speed_mult(pick_id) * (_Items.get_rarity_mult(pick_r) if pick_tier > 0 else 1.0)
 	var axe_tier: int = _Items.get_tier(axe_id)
 	var axe_speed: float = _Items.get_base_speed_mult(axe_id) * (_Items.get_rarity_mult(axe_r) if axe_tier > 0 else 1.0)
+	var shovel_tier: int = _Items.get_tier(shovel_id)
+	var shovel_speed: float = _Items.get_base_speed_mult(shovel_id) * (_Items.get_rarity_mult(shovel_r) if shovel_tier > 0 else 1.0)
 
 	var pick_stamina_mult: float = 1.0
 	var axe_stamina_mult: float = 1.0
+	var shovel_stamina_mult: float = 1.0
 	var bonus_ore_chance: float = 0.0
 	var bonus_wood_chance: float = 0.0
 	var cold_protect: float = 0.0
@@ -215,6 +223,9 @@ func get_equipment_modifiers() -> Dictionary:
 	elif axe_p == _Items.PASSIVE_RINGAN_TANGAN:
 		axe_speed *= 1.15
 
+	if shovel_p == _Items.PASSIVE_RINGAN_TANGAN:
+		shovel_speed *= 1.15
+
 	for arm_eq in [head_eq, body_eq]:
 		var aid: int = int(arm_eq.block_id)
 		if aid == _Blocks.UDARA:
@@ -233,8 +244,11 @@ func get_equipment_modifiers() -> Dictionary:
 		"pickaxe_speed": pick_speed,
 		"axe_tier": axe_tier,
 		"axe_speed": axe_speed,
+		"shovel_tier": shovel_tier,
+		"shovel_speed": shovel_speed,
 		"pickaxe_stamina_mult": pick_stamina_mult,
 		"axe_stamina_mult": axe_stamina_mult,
+		"shovel_stamina_mult": shovel_stamina_mult,
 		"cold_protect": cold_protect,
 		"heat_protect": heat_protect,
 		"rain_protect": clampf(rain_protect, 0.0, 0.95),
@@ -297,18 +311,31 @@ func has_space_for_item(item_id: int, count: int) -> bool:
 
 
 func _has_space_for(block_id: int, count: int) -> bool:
-	var is_gear_item: bool = _Items.is_gear(block_id)
-	var max_per_slot: int = 1 if is_gear_item else MAX_STACK
+	if not _Items.is_valid_item_id(block_id):
+		return false
+	if count <= 0:
+		return true
+	var max_per_slot: int = _Items.get_max_stack(block_id)
 	var need: int = count
 	for s in _slots:
 		var bid: int = int(s.block_id)
 		if bid == _Blocks.UDARA or int(s.count) <= 0:
 			need -= max_per_slot
-		elif (not is_gear_item) and bid == block_id and int(s.count) < max_per_slot:
+		elif max_per_slot > 1 and bid == block_id and int(s.count) < max_per_slot:
 			need -= (max_per_slot - int(s.count))
 		if need <= 0:
 			return true
 	return false
+
+
+func count_matching(pred: Callable) -> int:
+	var total: int = 0
+	for s in _slots:
+		var bid: int = int(s.block_id)
+		var cnt: int = int(s.count)
+		if bid != _Blocks.UDARA and cnt > 0 and bool(pred.call(bid)):
+			total += cnt
+	return total
 
 
 func consume_matching(pred: Callable, amount: int) -> bool:
@@ -442,7 +469,7 @@ func from_dict(data: Dictionary) -> void:
 					continue
 				var bid: int = int(raw_bid)
 				var cnt: int = maxi(0, int(raw_cnt))
-				var is_valid_id: bool = (bid > _Blocks.UDARA and bid <= _Blocks.MAX_BLOCK_ID) or _Items.is_gear(bid)
+				var is_valid_id: bool = _Items.is_valid_item_id(bid)
 				if is_valid_id and cnt > 0:
 					var is_g: bool = _Items.is_gear(bid)
 					var raw_r: Variant = sd.get("rarity", 0)
@@ -451,7 +478,7 @@ func from_dict(data: Dictionary) -> void:
 					var p_val: int = clampi(int(raw_p), 0, 4) if (is_g and (raw_p is int or raw_p is float)) else 0
 					_slots[i] = {
 						"block_id": bid,
-						"count": 1 if is_g else mini(cnt, MAX_STACK),
+						"count": mini(cnt, _Items.get_max_stack(bid)),
 						"rarity": r_val,
 						"passive_id": p_val,
 					}
