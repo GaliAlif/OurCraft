@@ -1020,3 +1020,148 @@ func test_tatsu_three_column_menu_radial_equip_stats_and_sort() -> String:
 	if not hp_txt.contains("64"):
 		return "Expected _menu_stat_labels['hp'] to show '64', got '%s'" % hp_txt
 	return "OK"
+
+
+func _panel_has_header_bar_for_test(panel: Control, header_tex: Texture2D) -> bool:
+	if panel == null or header_tex == null:
+		return false
+	for ch in panel.find_children("*", "PanelContainer", true, false):
+		var pc := ch as PanelContainer
+		var sb: StyleBox = pc.get_theme_stylebox("panel")
+		if sb is StyleBoxTexture and (sb as StyleBoxTexture).texture == header_tex:
+			var has_close: bool = false
+			var has_icon: bool = false
+			var label_count: int = 0
+			for sub in pc.find_children("*", "", true, false):
+				if sub is Button and (sub as Button).text == "X" and (sub as Button).focus_mode == Control.FOCUS_NONE:
+					has_close = true
+				elif sub is TextureRect and (sub as TextureRect).texture != null:
+					has_icon = true
+				elif sub is Label and not (sub as Label).text.is_empty():
+					label_count += 1
+			if has_close and has_icon and label_count >= 2:
+				return true
+	return false
+
+
+func _is_crisp_zero_radius_flat(sb: StyleBox) -> bool:
+	if not (sb is StyleBoxFlat):
+		return false
+	var fl := sb as StyleBoxFlat
+	return (
+		fl.corner_radius_top_left == 0
+		and fl.corner_radius_top_right == 0
+		and fl.corner_radius_bottom_left == 0
+		and fl.corner_radius_bottom_right == 0
+	)
+
+
+func test_unified_jati_rimba_headers_bounds_cards_and_pills() -> String:
+	var _UiTheme := preload("res://scripts/core/ui_theme.gd")
+	var hud = _Hud.new()
+	add_child(hud)
+	hud._ready()
+
+	var header_tex: Texture2D = _UiTheme.get_texture("header_bar")
+	var pill_tex: Texture2D = _UiTheme.get_texture("pill_dark")
+
+	var chest_hdr: bool = _panel_has_header_bar_for_test(hud._chest_panel, header_tex)
+	var furnace_hdr: bool = _panel_has_header_bar_for_test(hud._furnace_panel, header_tex)
+	var pause_hdr: bool = _panel_has_header_bar_for_test(hud._pause_panel, header_tex)
+	var legacy_header_removed: bool = not hud.has_method("_build_panel_header")
+
+	# Bounds at 1152x648 (center_y = 324.0, dock starts at 552.0) + minimum-height fit check.
+	var chest_top: float = 324.0 + hud._chest_panel.offset_top
+	var chest_bot: float = 324.0 + hud._chest_panel.offset_bottom
+	var chest_min_h: float = hud._chest_panel.get_combined_minimum_size().y
+	var chest_box_h: float = hud._chest_panel.offset_bottom - hud._chest_panel.offset_top
+	var furnace_top: float = 324.0 + hud._furnace_panel.offset_top
+	var furnace_bot: float = 324.0 + hud._furnace_panel.offset_bottom
+	var furnace_min_h: float = hud._furnace_panel.get_combined_minimum_size().y
+	var furnace_box_h: float = hud._furnace_panel.offset_bottom - hud._furnace_panel.offset_top
+	var pause_top: float = 324.0 + hud._pause_panel.offset_top
+	var pause_bot: float = 324.0 + hud._pause_panel.offset_bottom
+	var pause_min_h: float = hud._pause_panel.get_combined_minimum_size().y
+	var pause_box_h: float = hud._pause_panel.offset_bottom - hud._pause_panel.offset_top
+	var pause_centered: bool = is_equal_approx(hud._pause_panel.offset_top, -hud._pause_panel.offset_bottom)
+
+	var pause_has_save: bool = false
+	for ch in hud._pause_panel.find_children("*", "Button", true, false):
+		if ch is Button and (ch as Button).text.contains("Simpan Dunia"):
+			pause_has_save = true
+			break
+
+	# Hasil Tempa Card, Tooltip, Creative Badge & Warning Banner: crisp 0px Jati-Rimba StyleBoxFlat.
+	var card_sb: StyleBox = hud._forge_result_card.get_theme_stylebox("panel")
+	var card_ok: bool = (
+		_is_crisp_zero_radius_flat(card_sb)
+		and (card_sb as StyleBoxFlat).bg_color.is_equal_approx(_UiTheme.COLOR_CHARCOAL)
+		and (card_sb as StyleBoxFlat).border_color.is_equal_approx(_UiTheme.COLOR_KUNINGAN)
+	)
+	var tip_sb: StyleBox = hud._tooltip_panel.get_theme_stylebox("panel")
+	var tip_ok: bool = (
+		_is_crisp_zero_radius_flat(tip_sb)
+		and (tip_sb as StyleBoxFlat).bg_color.is_equal_approx(_UiTheme.COLOR_CHARCOAL)
+		and (tip_sb as StyleBoxFlat).border_color.is_equal_approx(_UiTheme.COLOR_KUNINGAN)
+	)
+	var creative_sb: StyleBox = hud._creative_badge.get_theme_stylebox("panel")
+	var creative_ok: bool = (
+		_is_crisp_zero_radius_flat(creative_sb)
+		and (creative_sb as StyleBoxFlat).bg_color.is_equal_approx(_UiTheme.COLOR_RIMBA)
+		and (creative_sb as StyleBoxFlat).border_color.is_equal_approx(_UiTheme.COLOR_KUNINGAN)
+	)
+	var warn_sb: StyleBox = hud._warning_banner.get_theme_stylebox("panel")
+	var warn_ok: bool = (
+		_is_crisp_zero_radius_flat(warn_sb)
+		and (warn_sb as StyleBoxFlat).border_color.is_equal_approx(_UiTheme.COLOR_KUNINGAN)
+	)
+
+	# Clock pill, hint bar & toast pill: crisp Jati-Rimba pill_dark 9-slice with NEAREST filtering.
+	var clock_sb: StyleBox = hud._clock_panel.get_theme_stylebox("panel")
+	var clock_ok: bool = (
+		clock_sb is StyleBoxTexture
+		and (clock_sb as StyleBoxTexture).texture == pill_tex
+		and hud._clock_panel.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+	)
+	var hint_sb: StyleBox = hud._hint_label.get_theme_stylebox("normal")
+	var hint_ok: bool = (
+		hint_sb is StyleBoxTexture
+		and (hint_sb as StyleBoxTexture).texture == pill_tex
+		and hud._hint_label.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+	)
+	hud.show_toast_message("Uji tema Jati-Rimba")
+	var toast_ok: bool = false
+	if hud._toast_box.get_child_count() > 0:
+		var tpill := hud._toast_box.get_child(hud._toast_box.get_child_count() - 1) as PanelContainer
+		if tpill != null:
+			var tsb: StyleBox = tpill.get_theme_stylebox("panel")
+			toast_ok = (
+				tsb is StyleBoxTexture
+				and (tsb as StyleBoxTexture).texture == pill_tex
+				and tpill.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+			)
+
+	hud.queue_free()
+	if not chest_hdr or not furnace_hdr or not pause_hdr:
+		return "Missing header_bar StyleBoxTexture/icon/subtitle/X on panels (chest=%s, furnace=%s, pause=%s)" % [str(chest_hdr), str(furnace_hdr), str(pause_hdr)]
+	if not legacy_header_removed:
+		return "Legacy _build_panel_header() must be removed after migrating panels to _build_header_bar()"
+	if chest_top < 40.0 or chest_bot > 524.0 or chest_bot >= 552.0 or chest_min_h > chest_box_h:
+		return "Chest panel bounds/fit failed (top=%.1f, bot=%.1f, min_h=%.1f, box_h=%.1f)" % [chest_top, chest_bot, chest_min_h, chest_box_h]
+	if furnace_top < 40.0 or furnace_bot > 524.0 or furnace_bot >= 552.0 or furnace_min_h > furnace_box_h:
+		return "Furnace panel bounds/fit failed (top=%.1f, bot=%.1f, min_h=%.1f, box_h=%.1f)" % [furnace_top, furnace_bot, furnace_min_h, furnace_box_h]
+	if not pause_centered or pause_top < 40.0 or pause_bot > 524.0 or pause_bot >= 552.0 or pause_min_h > pause_box_h:
+		return "Pause panel bounds/fit failed (top=%.1f, bot=%.1f, centered=%s, min_h=%.1f, box_h=%.1f)" % [pause_top, pause_bot, str(pause_centered), pause_min_h, pause_box_h]
+	if not pause_has_save:
+		return "Pause panel missing 'Simpan Dunia' button"
+	if not card_ok:
+		return "Hasil Tempa Card must use crisp 0px Jati-Rimba charcoal/kuningan StyleBoxFlat"
+	if not tip_ok:
+		return "Tooltip must use crisp 0px Jati-Rimba charcoal/kuningan StyleBoxFlat"
+	if not creative_ok:
+		return "Creative badge must use crisp 0px Jati-Rimba rimba/kuningan StyleBoxFlat"
+	if not warn_ok:
+		return "Warning banner must use crisp 0px Jati-Rimba StyleBoxFlat with kuningan border"
+	if not clock_ok or not hint_ok or not toast_ok:
+		return "HUD pills must use Jati-Rimba pill_dark StyleBoxTexture with NEAREST (clock=%s, hint=%s, toast=%s)" % [str(clock_ok), str(hint_ok), str(toast_ok)]
+	return "OK"

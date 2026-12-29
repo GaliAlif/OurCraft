@@ -362,9 +362,9 @@ func _build_ui() -> void:
 	_style_slot_idle = _UiTheme.make_nine_patch_style("slot_idle", 4, 4)
 	_style_slot_active = _UiTheme.make_nine_patch_style("slot_active", 4, 4)
 	_style_slot_hover = _UiTheme.make_nine_patch_style("slot_hover", 4, 4)
-	_style_slot_flash = _UiTheme.make_flat_style(Color(0.46, 0.36, 0.14, 0.96), _UiTheme.COLOR_EMAS, 2, 4)
-	_style_slot_langka = _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(_Items.RARITY_LANGKA), 2, 4)
-	_style_slot_pusaka = _UiTheme.make_flat_style(_UiTheme.COLOR_CANDI, _Items.get_rarity_color(_Items.RARITY_PUSAKA), 2, 4)
+	_style_slot_flash = _UiTheme.make_flat_style(Color(0.34, 0.29, 0.12, 0.96), _UiTheme.COLOR_KUNINGAN, 2, 4)
+	_style_slot_langka = _UiTheme.make_flat_style(_UiTheme.COLOR_SLOT_SLATE, _Items.get_rarity_color(_Items.RARITY_LANGKA), 2, 4)
+	_style_slot_pusaka = _UiTheme.make_flat_style(_UiTheme.COLOR_SLOT_SLATE, _Items.get_rarity_color(_Items.RARITY_PUSAKA), 2, 4)
 	_style_panel_frame = _UiTheme.make_nine_patch_style("panel_frame", 4, 10)
 	_style_pill = _UiTheme.make_nine_patch_style("pill_dark", 4, 6)
 	_style_dock_frame = _UiTheme.make_nine_patch_style("dock_frame", 4, 6)
@@ -421,15 +421,16 @@ func _build_ui() -> void:
 	add_child(root)
 
 	# Outlined pixel crosshair for high contrast over sand/sky/foliage
+	var cross_bg_col := Color(_UiTheme.COLOR_OUTLINE.r, _UiTheme.COLOR_OUTLINE.g, _UiTheme.COLOR_OUTLINE.b, 0.88)
 	var cross_bg_h := ColorRect.new()
-	cross_bg_h.color = Color(0.05, 0.04, 0.03, 0.85)
+	cross_bg_h.color = cross_bg_col
 	cross_bg_h.set_anchors_preset(Control.PRESET_CENTER)
 	cross_bg_h.offset_left = -8; cross_bg_h.offset_top = -2; cross_bg_h.offset_right = 8; cross_bg_h.offset_bottom = 2
 	cross_bg_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(cross_bg_h)
 
 	var cross_bg_v := ColorRect.new()
-	cross_bg_v.color = Color(0.05, 0.04, 0.03, 0.85)
+	cross_bg_v.color = cross_bg_col
 	cross_bg_v.set_anchors_preset(Control.PRESET_CENTER)
 	cross_bg_v.offset_left = -2; cross_bg_v.offset_top = -8; cross_bg_v.offset_right = 2; cross_bg_v.offset_bottom = 8
 	cross_bg_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -460,8 +461,8 @@ func _build_ui() -> void:
 	_mining_bar.offset_right = 30; _mining_bar.offset_bottom = 20
 	_mining_bar.visible = false
 	_mining_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mining_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_BORDER_DARK, 1, 0))
-	_mining_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(_UiTheme.COLOR_EMAS, Color(0, 0, 0, 0), 0, 0))
+	_mining_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_OUTLINE, 1, 0))
+	_mining_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(_UiTheme.COLOR_KUNINGAN, Color(0, 0, 0, 0), 0, 0))
 	root.add_child(_mining_bar)
 
 	# Contextual [F] interact prompt below crosshair
@@ -470,6 +471,7 @@ func _build_ui() -> void:
 	_interact_prompt_panel.offset_left = -140; _interact_prompt_panel.offset_top = 28
 	_interact_prompt_panel.offset_right = 140; _interact_prompt_panel.offset_bottom = 54
 	_interact_prompt_panel.visible = false
+	_interact_prompt_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_interact_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_interact_prompt_panel.add_theme_stylebox_override("panel", _style_pill)
 	_interact_prompt_label = Label.new()
@@ -484,6 +486,7 @@ func _build_ui() -> void:
 	# Clock & Weather pill (top-left)
 	_clock_panel = PanelContainer.new()
 	_clock_panel.position = Vector2(12, 12)
+	_clock_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_clock_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_clock_panel.add_theme_stylebox_override("panel", _style_pill)
 	var cl_row := HBoxContainer.new()
@@ -511,6 +514,7 @@ func _build_ui() -> void:
 	_debug_panel = PanelContainer.new()
 	_debug_panel.position = Vector2(12, 48)
 	_debug_panel.visible = false
+	_debug_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_debug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_debug_panel.add_theme_stylebox_override("panel", _style_pill)
 	_debug_label = Label.new()
@@ -526,7 +530,7 @@ func _build_ui() -> void:
 	_creative_badge.offset_right = -12; _creative_badge.offset_bottom = 42
 	_creative_badge.visible = false
 	_creative_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_creative_badge.add_theme_stylebox_override("panel", _UiTheme.make_flat_style(Color(0.46, 0.31, 0.08, 0.94), _UiTheme.COLOR_EMAS, 2, 4))
+	_creative_badge.add_theme_stylebox_override("panel", _UiTheme.make_flat_style(_UiTheme.COLOR_RIMBA, _UiTheme.COLOR_KUNINGAN, 2, 4))
 	var cb_lbl := Label.new()
 	cb_lbl.text = "F4: MODE KREATIF (Kebal)"
 	cb_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -544,6 +548,7 @@ func _build_ui() -> void:
 	_hint_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_hint_label.offset_left = -290; _hint_label.offset_top = 48
 	_hint_label.offset_right = 290; _hint_label.offset_bottom = 74
+	_hint_label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_hint_label.add_theme_font_size_override("font_size", 12)
 	_hint_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 	_hint_label.add_theme_stylebox_override("normal", _style_pill)
@@ -557,7 +562,7 @@ func _build_ui() -> void:
 	_warning_banner.offset_right = 220; _warning_banner.offset_bottom = 112
 	_warning_banner.visible = false
 	_warning_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_warning_banner.add_theme_stylebox_override("panel", _UiTheme.make_flat_style(Color(0.68, 0.16, 0.08, 0.94), _UiTheme.COLOR_EMAS, 2, 4))
+	_warning_banner.add_theme_stylebox_override("panel", _UiTheme.make_flat_style(Color(0.42, 0.10, 0.09, 0.96), _UiTheme.COLOR_KUNINGAN, 2, 4))
 	_warning_label = Label.new()
 	_warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_warning_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1376,8 +1381,9 @@ func _build_unified_bag_panel(root: Control) -> void:
 	_tooltip_panel.top_level = true
 	_tooltip_panel.z_index = 100
 	_tooltip_panel.visible = false
+	_tooltip_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_tooltip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tooltip_panel.add_theme_stylebox_override("panel", _UiTheme.make_nine_patch_style("panel_frame", 4, 8))
+	_tooltip_panel.add_theme_stylebox_override("panel", _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN, 2, 8))
 	_tooltip_label = Label.new()
 	_tooltip_label.add_theme_font_size_override("font_size", 12)
 	_tooltip_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
@@ -1410,8 +1416,8 @@ func _create_bag_slot_button(parent: GridContainer, s_idx: int) -> void:
 		hk.text = str(s_idx + 1)
 		hk.position = Vector2(3, 1)
 		hk.add_theme_font_size_override("font_size", 9)
-		hk.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS_DIM)
-		hk.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+		hk.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN_DIM)
+		hk.add_theme_color_override("font_outline_color", _UiTheme.COLOR_OUTLINE)
 		hk.add_theme_constant_override("outline_size", 2)
 		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(hk)
@@ -1465,8 +1471,8 @@ func _make_station_slot_cell(
 		hk.text = str(hotkey_idx + 1)
 		hk.position = Vector2(3, 0)
 		hk.add_theme_font_size_override("font_size", 9)
-		hk.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS_DIM)
-		hk.add_theme_color_override("font_outline_color", _UiTheme.COLOR_BORDER_DARK)
+		hk.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN_DIM)
+		hk.add_theme_color_override("font_outline_color", _UiTheme.COLOR_OUTLINE)
 		hk.add_theme_constant_override("outline_size", 2)
 		hk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(hk)
@@ -1497,6 +1503,7 @@ func _build_header_bar(
 	var bar := PanelContainer.new()
 	bar.custom_minimum_size = Vector2(0, 38)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	bar.add_theme_stylebox_override("panel", _style_header_bar if _style_header_bar != null else _UiTheme.make_nine_patch_style("header_bar", 4, 4))
 
 	var header := HBoxContainer.new()
@@ -1549,38 +1556,25 @@ func _build_header_bar(
 	return header
 
 
-func _build_panel_header(parent: VBoxContainer, title_text: String, close_cb: Callable) -> void:
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 8)
-	var title := Label.new()
-	title.text = title_text
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 14)
-	title.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
-	header.add_child(title)
-	var close_btn := Button.new()
-	close_btn.text = "X"
-	close_btn.focus_mode = Control.FOCUS_NONE
-	close_btn.custom_minimum_size = Vector2(28, 24)
-	close_btn.add_theme_font_size_override("font_size", 11)
-	_apply_button_theme(close_btn, false)
-	close_btn.pressed.connect(close_cb)
-	header.add_child(close_btn)
-	parent.add_child(header)
-
-
 func _build_chest_panel(root: Control) -> void:
 	_chest_panel = PanelContainer.new()
 	_chest_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_chest_panel.offset_left = -260; _chest_panel.offset_top = -262
+	_chest_panel.offset_left = -260; _chest_panel.offset_top = -264
 	_chest_panel.offset_right = 260; _chest_panel.offset_bottom = 200
 	_chest_panel.visible = false
+	_chest_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_chest_panel.add_theme_stylebox_override("panel", _style_panel_frame)
 
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 5)
 	_chest_panel.add_child(v)
-	_build_panel_header(v, "Peti Kayu (16 Slot)", func() -> void: _set_chest_open(false))
+	_build_header_bar(
+		v,
+		"tab_tas",
+		"PETI KAYU (16 SLOT)",
+		"Klik slot untuk memindah item antara Peti & Tas",
+		func() -> void: _set_chest_open(false)
+	)
 
 	var chest_center := CenterContainer.new()
 	var chest_grid := GridContainer.new()
@@ -1604,7 +1598,7 @@ func _build_chest_panel(root: Control) -> void:
 	var sep := ColorRect.new()
 	sep.custom_minimum_size = Vector2(360, 2)
 	sep.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	sep.color = _UiTheme.COLOR_EMAS_DIM
+	sep.color = _UiTheme.COLOR_KUNINGAN_DIM
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(sep)
 
@@ -1648,15 +1642,22 @@ func _build_chest_panel(root: Control) -> void:
 func _build_furnace_panel(root: Control) -> void:
 	_furnace_panel = PanelContainer.new()
 	_furnace_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_furnace_panel.offset_left = -260; _furnace_panel.offset_top = -258
+	_furnace_panel.offset_left = -260; _furnace_panel.offset_top = -264
 	_furnace_panel.offset_right = 260; _furnace_panel.offset_bottom = 200
 	_furnace_panel.visible = false
+	_furnace_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_furnace_panel.add_theme_stylebox_override("panel", _style_panel_frame)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
+	v.add_theme_constant_override("separation", 5)
 	_furnace_panel.add_child(v)
-	_build_panel_header(v, "Tungku Peleburan", func() -> void: _set_furnace_open(false))
+	_build_header_bar(
+		v,
+		"tab_craft",
+		"TUNGKU PELEBURAN",
+		"Lebur bijih, pasir, tanah liat & masak bahan pangan",
+		func() -> void: _set_furnace_open(false)
+	)
 
 	var stage_center := CenterContainer.new()
 	var stage := HBoxContainer.new()
@@ -1692,7 +1693,7 @@ func _build_furnace_panel(root: Control) -> void:
 	_furnace_fuel_bar.show_percentage = false
 	_furnace_fuel_bar.custom_minimum_size = Vector2(98, 12)
 	_furnace_fuel_fill = _UiTheme.make_flat_style(Color(0.98, 0.56, 0.14, 1.0), Color(0, 0, 0, 0), 0, 0)
-	_furnace_fuel_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_EMAS_DIM, 1, 0))
+	_furnace_fuel_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN_DIM, 1, 0))
 	_furnace_fuel_bar.add_theme_stylebox_override("fill", _furnace_fuel_fill)
 	left.add_child(_furnace_fuel_bar)
 
@@ -1728,7 +1729,7 @@ func _build_furnace_panel(root: Control) -> void:
 	_furnace_arrow_label.text = "→"
 	_furnace_arrow_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_furnace_arrow_label.add_theme_font_size_override("font_size", 22)
-	_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
 	mid.add_child(_furnace_arrow_label)
 
 	_furnace_progress_bar = ProgressBar.new()
@@ -1737,8 +1738,8 @@ func _build_furnace_panel(root: Control) -> void:
 	_furnace_progress_bar.value = 0.0
 	_furnace_progress_bar.show_percentage = false
 	_furnace_progress_bar.custom_minimum_size = Vector2(120, 14)
-	_furnace_progress_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_EMAS_DIM, 1, 0))
-	_furnace_progress_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(Color(0.95, 0.72, 0.22, 1.0), Color(0, 0, 0, 0), 0, 0))
+	_furnace_progress_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN_DIM, 1, 0))
+	_furnace_progress_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(_UiTheme.COLOR_KUNINGAN, Color(0, 0, 0, 0), 0, 0))
 	mid.add_child(_furnace_progress_bar)
 
 	_furnace_progress_label = Label.new()
@@ -1757,7 +1758,7 @@ func _build_furnace_panel(root: Control) -> void:
 	out_lbl.text = "Hasil (Klik Ambil)"
 	out_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	out_lbl.add_theme_font_size_override("font_size", 11)
-	out_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	out_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
 	right.add_child(out_lbl)
 	var out_center := CenterContainer.new()
 	var out_cell := _make_station_slot_cell(
@@ -1773,7 +1774,7 @@ func _build_furnace_panel(root: Control) -> void:
 	var sep := ColorRect.new()
 	sep.custom_minimum_size = Vector2(360, 2)
 	sep.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	sep.color = _UiTheme.COLOR_EMAS_DIM
+	sep.color = _UiTheme.COLOR_KUNINGAN_DIM
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(sep)
 
@@ -1821,8 +1822,9 @@ func _build_forge_result_card(root: Control) -> void:
 	_forge_result_card.offset_right = 165; _forge_result_card.offset_bottom = -184
 	_forge_result_card.visible = false
 	_forge_result_card.z_index = 40
+	_forge_result_card.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_forge_result_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_forge_card_style = _UiTheme.make_flat_style(_UiTheme.COLOR_JATI, _UiTheme.COLOR_EMAS, 2, 8)
+	_forge_card_style = _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN, 2, 8)
 	_forge_result_card.add_theme_stylebox_override("panel", _forge_card_style)
 
 	var row := HBoxContainer.new()
@@ -1866,26 +1868,29 @@ func _build_forge_result_card(root: Control) -> void:
 func _build_pause_panel(root: Control) -> void:
 	_pause_panel = PanelContainer.new()
 	_pause_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_pause_panel.offset_left = -195; _pause_panel.offset_top = -215
-	_pause_panel.offset_right = 195; _pause_panel.offset_bottom = 215
+	_pause_panel.offset_left = -205; _pause_panel.offset_top = -200
+	_pause_panel.offset_right = 205; _pause_panel.offset_bottom = 200
 	_pause_panel.visible = false
-	_pause_panel.add_theme_stylebox_override("panel", _UiTheme.make_nine_patch_style("panel_frame", 4, 14))
+	_pause_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_pause_panel.add_theme_stylebox_override("panel", _style_panel_frame)
 
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 8)
+	pv.add_theme_constant_override("separation", 6)
 	_pause_panel.add_child(pv)
 
-	var ptitle := Label.new()
-	ptitle.text = "Menu Pause — OurCraft v1"
-	ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ptitle.add_theme_font_size_override("font_size", 16)
-	ptitle.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
-	pv.add_child(ptitle)
+	_build_header_bar(
+		pv,
+		"tab_pause",
+		"MENU PAUSE",
+		"OurCraft v1.2 • Simpan Dunia & Pengaturan",
+		func() -> void: set_pause_open(false)
+	)
 
 	var btn_resume := Button.new()
 	btn_resume.text = "Lanjutkan Bermain"
 	btn_resume.focus_mode = Control.FOCUS_NONE
-	btn_resume.custom_minimum_size = Vector2(340, 34)
+	btn_resume.custom_minimum_size = Vector2(340, 30)
+	btn_resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_button_theme(btn_resume, true)
 	btn_resume.pressed.connect(func() -> void: set_pause_open(false))
 	pv.add_child(btn_resume)
@@ -1893,7 +1898,8 @@ func _build_pause_panel(root: Control) -> void:
 	var btn_save := Button.new()
 	btn_save.text = "Simpan Dunia (Manual)"
 	btn_save.focus_mode = Control.FOCUS_NONE
-	btn_save.custom_minimum_size = Vector2(340, 34)
+	btn_save.custom_minimum_size = Vector2(340, 30)
+	btn_save.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_button_theme(btn_save, false)
 	btn_save.pressed.connect(_on_save_button_pressed)
 	pv.add_child(btn_save)
@@ -1901,7 +1907,8 @@ func _build_pause_panel(root: Control) -> void:
 	var btn_load := Button.new()
 	btn_load.text = "Muat Dunia Tersimpan"
 	btn_load.focus_mode = Control.FOCUS_NONE
-	btn_load.custom_minimum_size = Vector2(340, 34)
+	btn_load.custom_minimum_size = Vector2(340, 30)
+	btn_load.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_button_theme(btn_load, false)
 	btn_load.pressed.connect(func() -> void:
 		_reset_all_forge_state()
@@ -1913,7 +1920,8 @@ func _build_pause_panel(root: Control) -> void:
 	var btn_new := Button.new()
 	btn_new.text = "Dunia Baru (Seed Acak)"
 	btn_new.focus_mode = Control.FOCUS_NONE
-	btn_new.custom_minimum_size = Vector2(340, 34)
+	btn_new.custom_minimum_size = Vector2(340, 30)
+	btn_new.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_button_theme(btn_new, false)
 	btn_new.pressed.connect(func() -> void:
 		_reset_all_forge_state()
@@ -1922,12 +1930,20 @@ func _build_pause_panel(root: Control) -> void:
 	)
 	pv.add_child(btn_new)
 
+	var settings_box := PanelContainer.new()
+	settings_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings_box.add_theme_stylebox_override("panel", _style_column_box)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 3)
+	settings_box.add_child(sv)
+	pv.add_child(settings_box)
+
 	# Render Distance 3-8 slider
 	_rd_value_label = Label.new()
 	_rd_value_label.text = "Jarak Pandang: 5 chunk"
-	_rd_value_label.add_theme_font_size_override("font_size", 12)
+	_rd_value_label.add_theme_font_size_override("font_size", 11)
 	_rd_value_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
-	pv.add_child(_rd_value_label)
+	sv.add_child(_rd_value_label)
 
 	_rd_slider = HSlider.new()
 	_rd_slider.min_value = 3
@@ -1936,14 +1952,14 @@ func _build_pause_panel(root: Control) -> void:
 	_rd_slider.value = 5
 	_rd_slider.focus_mode = Control.FOCUS_NONE
 	_rd_slider.value_changed.connect(_on_rd_slider_changed)
-	pv.add_child(_rd_slider)
+	sv.add_child(_rd_slider)
 
 	# Audio Volume + Mute
 	_vol_value_label = Label.new()
 	_vol_value_label.text = "Volume Audio: 80%"
-	_vol_value_label.add_theme_font_size_override("font_size", 12)
+	_vol_value_label.add_theme_font_size_override("font_size", 11)
 	_vol_value_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
-	pv.add_child(_vol_value_label)
+	sv.add_child(_vol_value_label)
 
 	_vol_slider = HSlider.new()
 	_vol_slider.min_value = 0.0
@@ -1952,19 +1968,21 @@ func _build_pause_panel(root: Control) -> void:
 	_vol_slider.value = 0.8
 	_vol_slider.focus_mode = Control.FOCUS_NONE
 	_vol_slider.value_changed.connect(_on_vol_slider_changed)
-	pv.add_child(_vol_slider)
+	sv.add_child(_vol_slider)
 
 	_mute_check = CheckBox.new()
 	_mute_check.text = "Bisukan Audio"
 	_mute_check.focus_mode = Control.FOCUS_NONE
+	_mute_check.add_theme_font_size_override("font_size", 11)
 	_mute_check.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 	_mute_check.toggled.connect(_on_mute_toggled)
-	pv.add_child(_mute_check)
+	sv.add_child(_mute_check)
 
 	var btn_quit := Button.new()
 	btn_quit.text = "Keluar Game"
 	btn_quit.focus_mode = Control.FOCUS_NONE
-	btn_quit.custom_minimum_size = Vector2(340, 34)
+	btn_quit.custom_minimum_size = Vector2(340, 30)
+	btn_quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_apply_button_theme(btn_quit, false)
 	btn_quit.pressed.connect(func() -> void: quit_requested.emit())
 	pv.add_child(btn_quit)
@@ -2748,7 +2766,7 @@ func _show_forge_result_card(item_id: int, count: int, rarity: int, passive_id: 
 		else:
 			_forge_card_detail.text = "Berhasil ditempa!"
 	if _forge_card_style != null:
-		_forge_card_style.border_color = _Items.get_rarity_color(rarity) if rarity >= _Items.RARITY_LANGKA else _UiTheme.COLOR_EMAS
+		_forge_card_style.border_color = _Items.get_rarity_color(rarity) if rarity >= _Items.RARITY_LANGKA else _UiTheme.COLOR_KUNINGAN
 	_forge_result_card.visible = true
 	_forge_result_card.modulate.a = 1.0
 	_forge_result_card.offset_top = -238.0
@@ -3010,6 +3028,7 @@ func _push_toast_entry(key: String, block_id: int, count: int, text: String) -> 
 		return
 	var pill := PanelContainer.new()
 	pill.size_flags_horizontal = Control.SIZE_SHRINK_END
+	pill.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pill.add_theme_stylebox_override("panel", _style_pill if _style_pill != null else _UiTheme.make_nine_patch_style("pill_dark", 4, 6))
 
@@ -3078,7 +3097,7 @@ func _populate_slot_button(
 				clbl.add_theme_color_override("font_color", _Items.get_rarity_color(rv))
 			elif is_creative:
 				clbl.text = "∞"
-				clbl.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+				clbl.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
 			else:
 				clbl.text = str(cnt) if cnt > 1 else ""
 				clbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
@@ -3153,7 +3172,7 @@ func _update_furnace_live_ui(force_slots: bool = false) -> void:
 		if smelting:
 			var phase: int = int(floor(_ui_anim_time * 4.0)) % 3
 			_furnace_arrow_label.text = ["→", "→→", "→→→"][phase]
-			_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+			_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
 		else:
 			_furnace_arrow_label.text = "→"
 			_furnace_arrow_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
