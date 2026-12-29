@@ -279,3 +279,100 @@ func test_world_reset_clears_block_physics_queues() -> String:
 	if queued_after != 0:
 		return "start_new_world must clear BlockPhysics queues, got %d" % queued_after
 	return "OK"
+
+
+func test_main_scene_v11_station_effects_and_collapse_wiring() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	if packed == null:
+		return "Failed to load main.tscn"
+	var main_node: Node = packed.instantiate()
+	main_node.set("auto_load_on_ready", false)
+	add_child(main_node)
+	if not main_node.is_node_ready():
+		main_node._ready()
+
+	var stations: Node = main_node.get_node_or_null("StationStore")
+	var fx: Node = main_node.get_node_or_null("EffectsManager")
+	var cm: Node = main_node.get_node_or_null("ChunkManager")
+	var inter: Node = main_node.get_node_or_null("Player/VoxelInteractor")
+	var hud: Node = main_node.get_node_or_null("Hud")
+	if hud != null and not hud.is_node_ready():
+		hud._ready()
+	var phys: Node = main_node.get_node_or_null("BlockPhysics")
+	var inv: Node = main_node.get_node_or_null("Player/Inventory")
+	if stations == null or fx == null:
+		main_node.queue_free()
+		return "main.tscn must mount StationStore and EffectsManager"
+	if cm.station_store != stations or inter.station_store != stations or hud.station_store != stations:
+		main_node.queue_free()
+		return "station_store must be wired into ChunkManager, VoxelInteractor, and Hud"
+
+	var em_cut: Material = cm.emissive_cutout_material
+	if not (em_cut is StandardMaterial3D):
+		main_node.queue_free()
+		return "ChunkManager.emissive_cutout_material must be a StandardMaterial3D"
+	var em_cut_std := em_cut as StandardMaterial3D
+	if not em_cut_std.emission_enabled or em_cut_std.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+		main_node.queue_free()
+		return "emissive_cutout_material must enable emission and TRANSPARENCY_ALPHA_SCISSOR"
+
+	var refs: Dictionary = main_node._world_refs()
+	if not refs.has("station_store") or refs["station_store"] != stations:
+		main_node.queue_free()
+		return "_world_refs() must include station_store"
+
+	# Verify StationStore save/reset/load roundtrip via main.gd
+	var chest_pos := Vector3i(4, 30, 5)
+	var furnace_pos := Vector3i(5, 30, 5)
+	var tmp_path: String = "user://worlds/test_v11_stations_main.json"
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 6)
+	inv.add_item(_Blocks.BIJIH_TEMBAGA, 2)
+	stations.transfer_inv_to_chest(chest_pos, inv, 0)
+	stations.insert_furnace_input(furnace_pos, inv, 1)
+	var saved_ok: bool = main_node.save_current_world(tmp_path)
+	main_node.start_new_world(8888)
+	var cleared_after_new: bool = (not stations.is_chest_nonempty(chest_pos)) and (not stations.is_furnace_nonempty(furnace_pos))
+	var loaded_ok: bool = main_node.load_saved_world(tmp_path)
+	var chest_restored: bool = int(stations.get_chest_slots(chest_pos)[0].id) == _Blocks.BATU and int(stations.get_chest_slots(chest_pos)[0].count) == 6
+	var furnace_restored: bool = int(stations.get_furnace(furnace_pos).input_id) == _Blocks.BIJIH_TEMBAGA and int(stations.get_furnace(furnace_pos).input_cnt) == 2
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+
+	var panel_signals_ok: bool = (
+		inter.chest_opened.is_connected(hud.open_chest_panel)
+		and inter.furnace_opened.is_connected(hud.open_furnace_panel)
+		and inter.forge_opened.is_connected(hud.open_forge_panel)
+	)
+
+	# Verify SEMAK_KERING collapse drop mapping in non-creative mode
+	inv.clear_all()
+	inv.set_creative_mode(false)
+	phys.blocks_harvested.emit(_Blocks.SEMAK_KERING, 2)
+	var sticks: int = inv.count_item(_Items.TONGKAT)
+	var fibers: int = inv.count_item(_Items.SERAT_ALAM)
+	var bush_items: int = inv.count_item(_Blocks.SEMAK_KERING)
+
+	# Verify HUD -> EffectsManager signal wiring
+	hud.forge_started.emit(Vector3i(2, 30, 2), _Items.BELIUNG_BATU, _Items.RARITY_LANGKA)
+	var forge_active: bool = bool(fx.is_forge_anim_active_for_test())
+	hud.chest_panel_toggled.emit(chest_pos, true)
+	fx._process(0.25)
+	var lid_angle: float = float(fx.get_chest_lid_angle_for_test())
+
+	main_node.queue_free()
+
+	if not panel_signals_ok:
+		return "VoxelInteractor station panel signals must be connected to Hud"
+	if not saved_ok or not loaded_ok:
+		return "save/load failed for v1.1 station roundtrip"
+	if not cleared_after_new:
+		return "start_new_world must clear StationStore"
+	if not chest_restored or not furnace_restored:
+		return "StationStore chest/furnace did not survive main.gd save/load roundtrip"
+	if sticks != 2 or fibers != 2 or bush_items != 0:
+		return "SEMAK_KERING collapse must grant TONGKAT+SERAT_ALAM, got sticks=%d fibers=%d bush=%d" % [sticks, fibers, bush_items]
+	if not forge_active:
+		return "hud.forge_started must trigger EffectsManager.trigger_forge_anim"
+	if lid_angle >= -0.5:
+		return "hud.chest_panel_toggled must open EffectsManager chest lid, got %.3f" % lid_angle
+	return "OK"

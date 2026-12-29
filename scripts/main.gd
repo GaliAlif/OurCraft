@@ -1,11 +1,14 @@
 extends Node3D
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Save := preload("res://scripts/core/save_manager.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
 
 @export var auto_load_on_ready: bool = true
 
+@onready var station_store: Node = $StationStore
+@onready var effects_manager: Node3D = $EffectsManager
 @onready var chunk_manager: Node3D = $ChunkManager
 @onready var block_physics: Node = $BlockPhysics
 @onready var day_night: Node = $DayNightCycle
@@ -21,6 +24,7 @@ const _Skills := preload("res://scripts/player/skill_system.gd")
 
 var _initialized: bool = false
 var _ambient_accum: float = 0.0
+var _station_fx_accum: float = 0.0
 var _seed_rng := RandomNumberGenerator.new()
 
 
@@ -69,42 +73,69 @@ func _ready() -> void:
 	em_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	em_mat.roughness = 0.6
 
+	var em_cut_mat := StandardMaterial3D.new()
+	em_cut_mat.albedo_texture = atlas
+	em_cut_mat.vertex_color_use_as_albedo = true
+	em_cut_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	em_cut_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	em_cut_mat.alpha_scissor_threshold = 0.5
+	em_cut_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	em_cut_mat.emission_enabled = true
+	em_cut_mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	em_cut_mat.emission = Color(1.0, 0.78, 0.45, 1.0)
+	em_cut_mat.emission_texture = atlas
+	em_cut_mat.emission_energy_multiplier = 1.65
+	em_cut_mat.roughness = 0.65
+
 	chunk_manager.opaque_material = op_mat
 	chunk_manager.cutout_material = cut_mat
 	chunk_manager.translucent_material = tr_mat
 	chunk_manager.emissive_material = em_mat
+	chunk_manager.emissive_cutout_material = em_cut_mat
+
+	if station_store != null:
+		if chunk_manager != null and chunk_manager.station_store == null:
+			chunk_manager.station_store = station_store
+		if interactor != null and interactor.station_store == null:
+			interactor.station_store = station_store
+		if hud != null and hud.station_store == null:
+			hud.station_store = station_store
+		if station_store.has_signal("furnace_lit_changed"):
+			station_store.furnace_lit_changed.connect(_on_furnace_lit_changed)
+		if station_store.has_signal("furnace_output_ready"):
+			station_store.furnace_output_ready.connect(_on_furnace_output_ready)
 
 	if block_physics != null and inventory != null:
 		block_physics.blocks_harvested.connect(_on_blocks_harvested)
 	if inventory != null and survival_stats != null:
 		inventory.creative_toggled.connect(survival_stats.set_creative_mode)
 	if interactor != null:
-		if hud != null and interactor.has_signal("interaction_feedback"):
+		if hud != null and interactor.has_signal("interaction_feedback") and not interactor.interaction_feedback.is_connected(hud.show_toast_message):
 			interactor.interaction_feedback.connect(hud.show_toast_message)
+		if interactor.has_signal("block_mined"):
+			interactor.block_mined.connect(_on_block_mined)
+		if interactor.has_signal("mining_hit"):
+			interactor.mining_hit.connect(_on_mining_hit)
+		if interactor.has_signal("water_bottled"):
+			interactor.water_bottled.connect(_on_water_bottled)
+		if interactor.has_signal("cooking_done"):
+			interactor.cooking_done.connect(_on_cooking_done)
+		if interactor.has_signal("station_interacted"):
+			interactor.station_interacted.connect(_on_station_interacted)
+		if interactor.has_signal("water_drunk"):
+			interactor.water_drunk.connect(_on_water_drunk)
 		if audio_manager != null:
-			if interactor.has_signal("block_mined"):
-				interactor.block_mined.connect(func(_bid: int, _pos: Vector3i) -> void: audio_manager.play_break())
-			if interactor.has_signal("mining_hit"):
-				interactor.mining_hit.connect(func(_bid: int) -> void: audio_manager.play_mine_hit())
 			if interactor.has_signal("block_placed"):
 				interactor.block_placed.connect(func(_bid: int, _pos: Vector3i) -> void: audio_manager.play_place())
 			if interactor.has_signal("food_eaten"):
 				interactor.food_eaten.connect(audio_manager.play_eat)
-			if interactor.has_signal("water_drunk"):
-				interactor.water_drunk.connect(audio_manager.play_drink)
 		if held_viewmodel != null:
 			if interactor.has_signal("swing_triggered"):
 				interactor.swing_triggered.connect(held_viewmodel.trigger_swing)
-			if interactor.has_signal("mining_hit"):
-				interactor.mining_hit.connect(func(_bid: int) -> void: held_viewmodel.trigger_swing())
-			if interactor.has_signal("block_mined"):
-				interactor.block_mined.connect(func(_bid: int, _pos: Vector3i) -> void: held_viewmodel.trigger_swing())
 			if interactor.has_signal("block_placed"):
 				interactor.block_placed.connect(func(_bid: int, _pos: Vector3i) -> void: held_viewmodel.trigger_swing())
 			if interactor.has_signal("food_eaten"):
 				interactor.food_eaten.connect(held_viewmodel.trigger_consume)
-			if interactor.has_signal("water_drunk"):
-				interactor.water_drunk.connect(held_viewmodel.trigger_consume)
 	if player != null:
 		if hud != null and player.has_signal("respawned"):
 			player.respawned.connect(hud.show_toast_message)
@@ -121,6 +152,13 @@ func _ready() -> void:
 			hud.new_world_requested.connect(func() -> void: start_new_world())
 		if hud.has_signal("quit_requested"):
 			hud.quit_requested.connect(func() -> void: get_tree().quit())
+		if effects_manager != null:
+			if hud.has_signal("chest_panel_toggled"):
+				hud.chest_panel_toggled.connect(effects_manager.set_chest_lid_open)
+			if hud.has_signal("forge_started"):
+				hud.forge_started.connect(effects_manager.trigger_forge_anim)
+		if hud.has_signal("forge_completed"):
+			hud.forge_completed.connect(_on_forge_completed)
 
 	if auto_load_on_ready and _Save.has_save():
 		if not load_saved_world():
@@ -133,22 +171,143 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_ambient_accum += delta
-	if _ambient_accum < 0.15:
-		return
-	_ambient_accum = 0.0
-	if audio_manager == null or player == null:
-		return
-	var rain_i: float = float(weather_system.rain_intensity) if weather_system != null else 0.0
-	var sheltered: bool = bool(player.get("is_sheltered"))
-	var near_camp: bool = chunk_manager.is_near_campfire(player.position, 9.0) if chunk_manager != null else false
-	audio_manager.update_ambient(rain_i, sheltered, near_camp)
+	if _ambient_accum >= 0.15:
+		_ambient_accum = 0.0
+		if audio_manager != null and player != null:
+			var rain_i: float = float(weather_system.rain_intensity) if weather_system != null else 0.0
+			var sheltered: bool = bool(player.get("is_sheltered"))
+			var near_camp: bool = chunk_manager.is_near_campfire(player.position, 9.0) if chunk_manager != null else false
+			audio_manager.update_ambient(rain_i, sheltered, near_camp)
+
+	_station_fx_accum += delta
+	if _station_fx_accum >= 0.25:
+		_station_fx_accum = 0.0
+		if effects_manager != null and player != null:
+			var viewer_pos: Vector3 = player.global_position
+			var campfires: Array = chunk_manager.get_nearby_campfire_positions(viewer_pos, 8) if (chunk_manager != null and chunk_manager.has_method("get_nearby_campfire_positions")) else []
+			var lit_furnaces: Array = station_store.get_all_lit_furnace_positions() if (station_store != null and station_store.has_method("get_all_lit_furnace_positions")) else []
+			var torches: Array = chunk_manager.get_nearby_torch_positions(viewer_pos, 8) if (chunk_manager != null and chunk_manager.has_method("get_nearby_torch_positions")) else []
+			effects_manager.update_station_emitters(viewer_pos, campfires, lit_furnaces, torches)
 
 
 func _on_blocks_harvested(block_id: int, count: int) -> void:
-	if inventory != null:
-		inventory.add_item(block_id, count)
+	if inventory != null and count > 0:
+		if block_id == _Blocks.SEMAK_KERING and not bool(inventory.creative_mode):
+			inventory.add_item(_Items.TONGKAT, count)
+			inventory.add_item(_Items.SERAT_ALAM, count)
+		else:
+			inventory.add_item(block_id, count)
 	if audio_manager != null and count >= 2 and (_Blocks.is_natural_log(block_id) or block_id == _Blocks.BAMBU):
 		audio_manager.play_tree_fall()
+
+
+func _on_furnace_lit_changed(wpos: Vector3i, _is_lit: bool) -> void:
+	if chunk_manager != null and chunk_manager.has_method("mark_furnace_visual_dirty"):
+		chunk_manager.mark_furnace_visual_dirty(wpos)
+	if chunk_manager != null and player != null and chunk_manager.has_method("refresh_station_lights"):
+		chunk_manager.refresh_station_lights(player.global_position)
+
+
+func _on_furnace_output_ready(wpos: Vector3i, _item_id: int) -> void:
+	if effects_manager != null:
+		effects_manager.spawn_cook_burst(wpos)
+	# Avoid double chime when HUD already plays SFX for the currently open furnace.
+	var hud_handles_sfx: bool = hud != null and bool(hud.get("_furnace_open")) and hud.get("_furnace_pos") == wpos
+	if not hud_handles_sfx and audio_manager != null and player != null:
+		if player.global_position.distance_squared_to(Vector3(wpos) + Vector3(0.5, 0.5, 0.5)) <= 256.0:
+			audio_manager.play_craft(false)
+
+
+func _on_forge_completed(_wpos: Vector3i, _out_id: int, rarity: int, _passive_id: int) -> void:
+	# HudController plays craft SFX when hud.audio_manager is wired; only fall back here if unset.
+	if audio_manager != null and (hud == null or hud.get("audio_manager") == null):
+		audio_manager.play_craft(rarity >= _Items.RARITY_LANGKA)
+
+
+func _on_mining_hit(bid: int) -> void:
+	if audio_manager != null:
+		audio_manager.play_mine_hit()
+	if held_viewmodel != null:
+		held_viewmodel.trigger_swing()
+	if effects_manager != null and interactor != null:
+		var mb: Variant = interactor.get("_mining_block")
+		if mb is Vector3i:
+			effects_manager.spawn_block_burst(mb, _block_particle_color(bid), 4)
+
+
+func _on_block_mined(bid: int, pos: Vector3i) -> void:
+	if audio_manager != null:
+		audio_manager.play_break()
+	if held_viewmodel != null:
+		held_viewmodel.trigger_swing()
+	if effects_manager != null:
+		effects_manager.spawn_block_burst(pos, _block_particle_color(bid), 10)
+
+
+func _on_water_bottled(wpos: Vector3i) -> void:
+	if held_viewmodel != null and held_viewmodel.has_method("trigger_scoop"):
+		held_viewmodel.trigger_scoop()
+	if effects_manager != null:
+		effects_manager.spawn_water_splash(wpos)
+	if audio_manager != null:
+		audio_manager.play_drink()
+
+
+func _on_water_drunk() -> void:
+	if audio_manager != null:
+		audio_manager.play_drink()
+	if held_viewmodel != null:
+		held_viewmodel.trigger_consume()
+	if effects_manager != null and interactor != null:
+		var liq_hit: Variant = interactor.get("_current_liquid_hit")
+		if liq_hit is Dictionary and bool(liq_hit.get("hit", false)) and int(liq_hit.get("block_id", _Blocks.UDARA)) == _Blocks.AIR:
+			var wpos: Variant = liq_hit.get("block", Vector3i.ZERO)
+			if wpos is Vector3i:
+				effects_manager.spawn_water_splash(wpos)
+
+
+func _on_cooking_done(wpos: Vector3i) -> void:
+	if effects_manager != null:
+		effects_manager.spawn_cook_burst(wpos)
+	if audio_manager != null:
+		audio_manager.play_craft(false)
+
+
+func _on_station_interacted(_wpos: Vector3i, kind: String) -> void:
+	if kind == "water":
+		return
+	if held_viewmodel != null:
+		held_viewmodel.trigger_swing()
+
+
+static func _block_particle_color(block_id: int) -> Color:
+	match block_id:
+		_Blocks.KAYU_TROPIS, _Blocks.KAYU_KELAPA, _Blocks.KAYU_AKASIA, _Blocks.PAPAN_KAYU, _Blocks.PAPAN_KELAPA, _Blocks.PAPAN_AKASIA, _Blocks.PETI_KAYU, _Blocks.MEJA_TEMPA, _Blocks.DINDING_BILIK, _Blocks.OBOR_BAMBU:
+			return Color(0.56, 0.36, 0.20, 1.0)
+		_Blocks.DAUN_TROPIS, _Blocks.DAUN_KELAPA, _Blocks.DAUN_AKASIA, _Blocks.BAMBU, _Blocks.RUMPUT, _Blocks.RUMPUT_RAWA, _Blocks.PADI_LIAR:
+			return Color(0.28, 0.58, 0.24, 1.0)
+		_Blocks.RUMPUT_KERING, _Blocks.SEMAK_KERING, _Blocks.ATAP_RUMBIA, _Blocks.PASIR:
+			return Color(0.76, 0.64, 0.36, 1.0)
+		_Blocks.BATA_TANAH_LIAT:
+			return Color(0.72, 0.38, 0.24, 1.0)
+		_Blocks.TANAH, _Blocks.TANAH_SUBUR, _Blocks.LUMPUR, _Blocks.TANAH_LIAT, _Blocks.BUAH_KELAPA:
+			return Color(0.50, 0.34, 0.22, 1.0)
+		_Blocks.BATU, _Blocks.KERIKIL, _Blocks.BATU_VULKANIK, _Blocks.ABU_VULKANIK, _Blocks.TUNGKU, _Blocks.BATU_CANDI:
+			return Color(0.52, 0.52, 0.54, 1.0)
+		_Blocks.BATU_BARA, _Blocks.OBSIDIAN:
+			return Color(0.18, 0.16, 0.22, 1.0)
+		_Blocks.BIJIH_TEMBAGA:
+			return Color(0.80, 0.46, 0.24, 1.0)
+		_Blocks.BIJIH_BESI:
+			return Color(0.74, 0.64, 0.52, 1.0)
+		_Blocks.BATU_PUSAKA:
+			return Color(0.95, 0.78, 0.24, 1.0)
+		_Blocks.KACA:
+			return Color(0.72, 0.90, 0.96, 0.85)
+		_Blocks.API_UNGGUN, _Blocks.LAVA:
+			return Color(0.96, 0.52, 0.18, 1.0)
+		_:
+			return Color(0.58, 0.55, 0.50, 1.0)
 
 
 func _on_skill_leveled_up(skill_id: int, new_level: int) -> void:
@@ -162,6 +321,7 @@ func _world_refs() -> Dictionary:
 	return {
 		"chunk_manager": chunk_manager,
 		"block_physics": block_physics,
+		"station_store": station_store,
 		"inventory": inventory,
 		"skill_system": skill_system,
 		"survival_stats": survival_stats,
@@ -192,6 +352,11 @@ func load_saved_world(path: String = "") -> bool:
 			hud.show_toast_message("Gagal memuat: %s" % str(loaded.error))
 		return false
 	var applied: bool = _Save.apply_state_dict(loaded.data, _world_refs())
+	if applied and hud != null:
+		if hud.has_method("_set_chest_open"):
+			hud._set_chest_open(false)
+		if hud.has_method("_set_furnace_open"):
+			hud._set_furnace_open(false)
 	if applied and held_viewmodel != null and held_viewmodel.has_method("reset_state"):
 		held_viewmodel.reset_state()
 	if applied and hud != null:
@@ -201,8 +366,15 @@ func load_saved_world(path: String = "") -> bool:
 
 func start_new_world(custom_seed: int = -1) -> void:
 	var next_seed: int = custom_seed if custom_seed >= 0 else _seed_rng.randi_range(100, 999999)
+	if hud != null:
+		if hud.has_method("_set_chest_open"):
+			hud._set_chest_open(false)
+		if hud.has_method("_set_furnace_open"):
+			hud._set_furnace_open(false)
 	if block_physics != null and block_physics.has_method("clear_queues"):
 		block_physics.clear_queues()
+	if station_store != null and station_store.has_method("clear_all"):
+		station_store.clear_all()
 	if chunk_manager != null and chunk_manager.has_method("reset_world"):
 		chunk_manager.reset_world(next_seed)
 	if inventory != null:
@@ -233,12 +405,13 @@ func start_new_world(custom_seed: int = -1) -> void:
 
 
 func _load_atlas_texture() -> Texture2D:
+	var abs_path: String = ProjectSettings.globalize_path("res://assets/textures/atlas_padded.png")
+	if FileAccess.file_exists(abs_path):
+		var img := Image.new()
+		if img.load(abs_path) == OK:
+			return ImageTexture.create_from_image(img)
 	if ResourceLoader.exists("res://assets/textures/atlas_padded.png"):
 		var res := load("res://assets/textures/atlas_padded.png")
 		if res is Texture2D:
 			return res
-	var img := Image.new()
-	var err := img.load(ProjectSettings.globalize_path("res://assets/textures/atlas_padded.png"))
-	if err == OK:
-		return ImageTexture.create_from_image(img)
 	return null
