@@ -592,12 +592,11 @@ func _try_fill_water_tube(liq_hit: Dictionary) -> bool:
 
 
 func _try_drink_water_tube() -> bool:
-	if inventory == null:
+	if survival_stats == null or inventory == null:
 		return false
 	if not _replace_selected_single_item(_Items.TABUNG_AIR_ISI, _Items.TABUNG_AIR):
 		return false
-	if survival_stats != null and survival_stats.has_method("drink_water"):
-		survival_stats.drink_water()
+	survival_stats.drink_water()
 	water_drunk.emit()
 	interaction_feedback.emit("Minum Tabung Air (+35 Haus)")
 	return true

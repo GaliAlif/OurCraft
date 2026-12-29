@@ -201,13 +201,15 @@ func _apply_resolved_item(
 	animate_equip: bool,
 	is_auto_mining_draw: bool = false
 ) -> void:
+	var is_tube_fill: bool = (_displayed_id == _Items.TABUNG_AIR and item_id == _Items.TABUNG_AIR_ISI)
 	_displayed_id = item_id
 	_displayed_rarity = rarity
 	_displayed_mode = mode
 	_consume_t = 0.0
-	_scoop_t = 0.0
+	if not is_tube_fill:
+		_scoop_t = 0.0
 	if animate_equip:
-		if is_auto_mining_draw:
+		if is_auto_mining_draw or is_tube_fill:
 			_equip_t = 1.0
 		else:
 			_equip_t = 0.0

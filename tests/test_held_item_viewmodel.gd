@@ -283,6 +283,19 @@ func test_trigger_scoop_animates_within_capsule_and_clears_on_swap() -> String:
 	vm._process(0.02)
 	var scoop_cleared: bool = is_equal_approx(vm.get_scoop_timer_for_test(), 0.0)
 
+	# Real fill flow: swap TABUNG_AIR (206) -> TABUNG_AIR_ISI (207) and call trigger_scoop()
+	# BEFORE the next _process() — scoop animation must survive the swap without equip drop.
+	inv.clear_all()
+	inv.add_item(_Items.TABUNG_AIR, 1)
+	vm._process(0.05)
+	inv.clear_all()
+	inv.add_item(_Items.TABUNG_AIR_ISI, 1)
+	vm.trigger_scoop()
+	vm._process(0.02)
+	var fill_displayed_id: int = vm.get_displayed_item_id()
+	var fill_scoop_t: float = vm.get_scoop_timer_for_test()
+	var fill_equip_t: float = vm._equip_t
+
 	vm.queue_free(); inv.free()
 	if not is_equal_approx(started_at, 1.0):
 		return "trigger_scoop() must set scoop timer to 1.0 (got %.3f)" % started_at
@@ -290,4 +303,6 @@ func test_trigger_scoop_animates_within_capsule_and_clears_on_swap() -> String:
 		return "Scoop Z range [%.3f, %.3f] clips near plane or capsule" % [min_z, max_z]
 	if not scoop_cleared:
 		return "Switching items must cancel scoop animation"
+	if fill_displayed_id != _Items.TABUNG_AIR_ISI or fill_scoop_t <= 0.5 or not is_equal_approx(fill_equip_t, 1.0):
+		return "TABUNG_AIR->TABUNG_AIR_ISI fill must preserve scoop & equip_t=1.0 (id=%d, scoop=%.3f, equip=%.3f)" % [fill_displayed_id, fill_scoop_t, fill_equip_t]
 	return "OK"

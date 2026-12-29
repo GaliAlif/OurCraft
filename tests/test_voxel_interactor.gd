@@ -313,13 +313,24 @@ func test_nonempty_stations_refuse_break_and_empty_stations_cleanup() -> String:
 	inv.set_creative_mode(false)
 	var blocked_mined_count: int = int(mined.count)
 
-	# Empty chest and empty furnace break cleanly and prune StationStore records.
+	# Empty chest (explicitly stored empty entry) and active-ember empty furnace break cleanly and prune StationStore records.
 	st.transfer_chest_to_inv(chest_pos, 0, inv)
+	st._chests[chest_pos] = _Stations._new_chest_slots()
+	var chest_seeded_before: bool = st._chests.has(chest_pos) and not st.is_chest_nonempty(chest_pos)
+
+	var ef: Dictionary = st._get_or_create_furnace(empty_furn_pos)
+	ef.fuel_left = 10.0
+	ef.fuel_max = 60.0
+	var furn_seeded_before: bool = st._furnaces.has(empty_furn_pos) and st.is_furnace_lit(empty_furn_pos) and not st.is_furnace_nonempty(empty_furn_pos)
+	var lit_events: Array = []
+	st.furnace_lit_changed.connect(func(p: Vector3i, lit: bool) -> void: lit_events.append([p, lit]))
+
 	inter._complete_break(chest_pos, _Blocks.PETI_KAYU)
 	var chest_removed: bool = cm.get_block_world(chest_pos) == _Blocks.UDARA and not st._chests.has(chest_pos)
 
 	inter._complete_break(empty_furn_pos, _Blocks.TUNGKU)
 	var empty_furn_removed: bool = cm.get_block_world(empty_furn_pos) == _Blocks.UDARA and not st._furnaces.has(empty_furn_pos)
+	var lit_off_emitted: bool = lit_events.has([empty_furn_pos, false])
 
 	inter.free(); st.free(); inv.free(); cm.queue_free()
 	if not chest_still_there or chest_msg != "Kosongkan Peti Kayu terlebih dahulu!":
@@ -328,8 +339,10 @@ func test_nonempty_stations_refuse_break_and_empty_stations_cleanup() -> String:
 		return "Non-empty TUNGKU must refuse break with warning (present=%s, msg='%s')" % [str(furn_still_there), furn_msg]
 	if not chest_safe_in_creative or blocked_mined_count != 0:
 		return "Blocked station breaks must not remove block or emit block_mined (creative_safe=%s, mined=%d)" % [str(chest_safe_in_creative), blocked_mined_count]
-	if not chest_removed or not empty_furn_removed:
-		return "Empty stations must break and clean up StationStore (chest=%s, furnace=%s)" % [str(chest_removed), str(empty_furn_removed)]
+	if not chest_seeded_before or not furn_seeded_before:
+		return "Test setup must seed real stored empty chest & lit empty furnace (chest=%s, furnace=%s)" % [str(chest_seeded_before), str(furn_seeded_before)]
+	if not chest_removed or not empty_furn_removed or not lit_off_emitted:
+		return "Empty stations must break and clean up StationStore (chest=%s, furnace=%s, lit_off=%s)" % [str(chest_removed), str(empty_furn_removed), str(lit_off_emitted)]
 	return "OK"
 
 
@@ -427,6 +440,18 @@ func test_water_tube_fill_drink_and_station_signals() -> String:
 	inter._try_place()
 	var rmb_emptied_id: int = int(inv.get_slot(3).block_id)
 
+	# Without survival_stats, drinking TABUNG_AIR_ISI must be a safe no-op (never consumes tube or emits water_drunk).
+	inter._current_liquid_hit = {"hit": true, "block": wpos, "block_id": _Blocks.AIR}
+	inter._try_interact()
+	inter._current_liquid_hit = {"hit": false}
+	inter.survival_stats = null
+	events.clear()
+	inter._try_interact()
+	inter._try_place()
+	var null_stats_kept_id: int = int(inv.get_slot(3).block_id)
+	var null_stats_drunk_emitted: bool = events.has("water_drunk")
+	inter.survival_stats = stats
+
 	# Station interactions emit dedicated + generic station_interacted signals.
 	events.clear()
 	var cp := Vector3i(1, 25, 1)
@@ -452,6 +477,8 @@ func test_water_tube_fill_drink_and_station_signals() -> String:
 		return "Drink must restore TABUNG_AIR and +35 thirst (id=%d, thirst=%.1f)" % [emptied_id, thirst_after]
 	if rmb_filled_id != _Items.TABUNG_AIR_ISI or rmb_emptied_id != _Items.TABUNG_AIR:
 		return "RMB fill/drink must cycle TABUNG_AIR <-> TABUNG_AIR_ISI (fill=%d empty=%d)" % [rmb_filled_id, rmb_emptied_id]
+	if null_stats_kept_id != _Items.TABUNG_AIR_ISI or null_stats_drunk_emitted:
+		return "Drink without survival_stats must be a no-op (id=%d, emitted=%s)" % [null_stats_kept_id, str(null_stats_drunk_emitted)]
 	for expected in [
 		"chest_opened:%s" % str(cp), "station:chest:%s" % str(cp),
 		"furnace_opened:%s" % str(fp), "station:furnace:%s" % str(fp),
