@@ -824,3 +824,90 @@ func test_tikar_tidur_sets_spawn_blocks_if_hostile_near_and_falls_back_when_brok
 	if ate.n != 1 or cooked_after_eat != 0 or hunger_after_eat <= 30.0:
 		return "Eating DAGING_PANGGANG failed (ate=%d left=%d hunger=%.1f)" % [ate.n, cooked_after_eat, hunger_after_eat]
 	return "OK"
+
+
+func test_melee_attack_hits_exposed_mob_and_is_occluded_by_solid_wall() -> String:
+	var _MobMgr := preload("res://scripts/entities/mob_manager.gd")
+	var _MobReg := preload("res://scripts/entities/mob_registry.gd")
+
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	cm.render_distance = 3
+	var inv := _Inventory.new()
+	var mobs: Node3D = _MobMgr.new()
+	mobs.chunk_manager = cm
+	mobs.auto_spawn_enabled = false
+	var cam := Camera3D.new()
+	var inter := InteractorScript.new()
+	inter.chunk_manager = cm
+	inter.inventory = inv
+	inter.mob_manager = mobs
+	inter.camera = cam
+
+	add_child(cm); add_child(inv); add_child(mobs); add_child(cam); add_child(inter)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+	cm.ensure_chunk_sync(Vector2i(0, -1))
+
+	# Carve clear air corridor from camera (0, 11.5, 0) to mob (0, 10.0, -3.0) with solid floor at y=9.
+	for x in range(-1, 2):
+		for z in range(-4, 2):
+			cm.set_block_world(Vector3i(x, 9, z), _Blocks.BATU)
+			for y in range(10, 14):
+				cm.set_block_world(Vector3i(x, y, z), _Blocks.UDARA)
+
+	cam.position = Vector3(0.0, 11.5, 0.0)
+	cam.rotation = Vector3.ZERO
+	inv.add_item(_Items.TOMBAK_BESI, 1)
+	inter._select_slot(0)
+
+	var mob_id: int = mobs.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(0.0, 10.0, -3.0))
+	if mob_id <= 0:
+		inter.queue_free(); cam.queue_free(); mobs.queue_free(); inv.queue_free(); cm.queue_free()
+		return "Failed to spawn HANTU_RIMBA for melee test"
+
+	var hits: Array = []
+	var swings := {"n": 0}
+	if inter.has_signal("mob_hit"):
+		inter.mob_hit.connect(func(k: int, p: Vector3, killed: bool) -> void:
+			hits.append({"kind": k, "pos": p, "killed": killed})
+		)
+	inter.swing_triggered.connect(func() -> void: swings.n += 1)
+
+	if not inter.has_method("try_attack_mob"):
+		inter.queue_free(); cam.queue_free(); mobs.queue_free(); inv.queue_free(); cm.queue_free()
+		return "VoxelInteractor missing try_attack_mob()"
+
+	# 1. Clear air between camera and mob: hits for 19.0 dmg (36.0 -> 17.0) and emits mob_hit.
+	var hit1: bool = bool(inter.call("try_attack_mob"))
+	var hp_after_1: float = float(mobs.get_mob_state(mob_id).get("hp", -1.0))
+
+	# 2. Immediate second call during MELEE_COOLDOWN is rejected.
+	var hit_cd: bool = bool(inter.call("try_attack_mob"))
+
+	# 3. Place solid BATU wall at (0, 11, -2) between camera and mob, reset cooldown -> blocked!
+	cm.set_block_world(Vector3i(0, 11, -2), _Blocks.BATU)
+	inter.set("_melee_cd", 0.0)
+	var hit_walled: bool = bool(inter.call("try_attack_mob"))
+	var hp_after_wall: float = float(mobs.get_mob_state(mob_id).get("hp", -1.0))
+
+	# 4. Non-solid cross-plant (PADI_LIAR) at (0, 11, -2) does NOT occlude melee -> kills mob.
+	cm.set_block_world(Vector3i(0, 11, -2), _Blocks.PADI_LIAR)
+	inter.set("_melee_cd", 0.0)
+	var hit_grass: bool = bool(inter.call("try_attack_mob"))
+	var alive_after_kill: int = mobs.get_active_mob_count()
+
+	inter.queue_free(); cam.queue_free(); mobs.queue_free(); inv.queue_free(); cm.queue_free()
+
+	if not hit1 or not is_equal_approx(hp_after_1, 17.0):
+		return "Exposed melee hit failed (hit1=%s, hp=%.2f expected 17.0)" % [str(hit1), hp_after_1]
+	if hits.size() < 1 or int(hits[0].kind) != _MobReg.HANTU_RIMBA or bool(hits[0].killed):
+		return "First mob_hit signal mismatch: %s" % str(hits)
+	if swings.n < 1:
+		return "Melee hit must emit swing_triggered"
+	if hit_cd:
+		return "Melee attack must respect MELEE_COOLDOWN"
+	if hit_walled or not is_equal_approx(hp_after_wall, 17.0):
+		return "Solid wall at (0,11,-2) must occlude melee attack (hit_walled=%s, hp=%.2f)" % [str(hit_walled), hp_after_wall]
+	if not hit_grass or alive_after_kill != 0 or hits.size() != 2 or not bool(hits[1].killed):
+		return "Non-solid PADI_LIAR must not occlude melee kill (hit_grass=%s, alive=%d, hits=%s)" % [str(hit_grass), alive_after_kill, str(hits)]
+	return "OK"

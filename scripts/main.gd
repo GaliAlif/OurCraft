@@ -4,6 +4,7 @@ const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Save := preload("res://scripts/core/save_manager.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
+const _MobReg := preload("res://scripts/entities/mob_registry.gd")
 
 const CAMERA_RECOIL_KICK: float = 0.014
 const CAMERA_RECOIL_MAX: float = 0.018
@@ -14,6 +15,7 @@ const CAMERA_RECOIL_DECAY: float = 0.14
 @onready var station_store: Node = $StationStore
 @onready var effects_manager: Node3D = $EffectsManager
 @onready var dropped_item_manager: Node3D = get_node_or_null("DroppedItemManager") as Node3D
+@onready var mob_manager: Node3D = get_node_or_null("MobManager") as Node3D
 @onready var chunk_manager: Node3D = $ChunkManager
 @onready var block_physics: Node = $BlockPhysics
 @onready var day_night: Node = $DayNightCycle
@@ -125,6 +127,24 @@ func _ready() -> void:
 		if dropped_item_manager.has_signal("item_picked_up"):
 			dropped_item_manager.item_picked_up.connect(_on_drop_picked_up)
 
+	if mob_manager != null:
+		if chunk_manager != null and mob_manager.chunk_manager == null:
+			mob_manager.chunk_manager = chunk_manager
+		if day_night != null and mob_manager.day_night == null:
+			mob_manager.day_night = day_night
+		if player != null and mob_manager.player_body == null:
+			mob_manager.player_body = player
+		if survival_stats != null and mob_manager.survival_stats == null:
+			mob_manager.survival_stats = survival_stats
+		if interactor != null and interactor.mob_manager == null:
+			interactor.mob_manager = mob_manager
+		if mob_manager.has_signal("mob_attacked_player"):
+			mob_manager.mob_attacked_player.connect(_on_mob_attacked_player)
+		if mob_manager.has_signal("mob_died"):
+			mob_manager.mob_died.connect(_on_mob_died)
+	if interactor != null and day_night != null and interactor.day_night == null:
+		interactor.day_night = day_night
+
 	if block_physics != null and inventory != null:
 		block_physics.blocks_harvested.connect(_on_blocks_harvested)
 	if inventory != null and survival_stats != null:
@@ -148,6 +168,10 @@ func _ready() -> void:
 			interactor.station_interacted.connect(_on_station_interacted)
 		if interactor.has_signal("water_drunk"):
 			interactor.water_drunk.connect(_on_water_drunk)
+		if interactor.has_signal("mob_hit"):
+			interactor.mob_hit.connect(_on_mob_hit)
+		if interactor.has_signal("sleep_requested"):
+			interactor.sleep_requested.connect(_on_sleep_requested)
 		if audio_manager != null:
 			if interactor.has_signal("food_eaten"):
 				interactor.food_eaten.connect(audio_manager.play_eat)
@@ -159,6 +183,10 @@ func _ready() -> void:
 	if player != null:
 		if hud != null and player.has_signal("respawned"):
 			player.respawned.connect(hud.show_toast_message)
+		if player.has_signal("player_died"):
+			player.player_died.connect(_on_player_died)
+		if player.has_signal("landed_from_fall"):
+			player.landed_from_fall.connect(_on_player_landed_from_fall)
 		if audio_manager != null and player.has_signal("footstep_triggered"):
 			player.footstep_triggered.connect(audio_manager.play_step)
 	if skill_system != null and skill_system.has_signal("skill_leveled_up"):
@@ -181,6 +209,8 @@ func _ready() -> void:
 			hud.forge_completed.connect(_on_forge_completed)
 		if hud.has_signal("item_drop_requested"):
 			hud.item_drop_requested.connect(_on_player_item_dropped)
+		if hud.has_signal("respawn_confirmed"):
+			hud.respawn_confirmed.connect(_on_respawn_confirmed)
 
 	if auto_load_on_ready and _Save.has_save():
 		if not load_saved_world():
@@ -372,6 +402,92 @@ func _on_station_interacted(_wpos: Vector3i, kind: String) -> void:
 		held_viewmodel.trigger_swing()
 
 
+func _on_mob_attacked_player(kind: int, damage: float, knockback: Vector3) -> void:
+	if survival_stats == null or player == null:
+		return
+	var armor_mult: float = 1.0
+	if inventory != null and inventory.has_method("get_equipment_modifiers"):
+		var mods: Dictionary = inventory.get_equipment_modifiers()
+		armor_mult = float(mods.get("combat_dmg_mult", 1.0))
+	var blk: bool = bool(player.get("is_blocking"))
+	var spec: Dictionary = _MobReg.get_spec(kind)
+	var cause: String = str(spec.get("name", "Monster"))
+	var dealt: float = float(survival_stats.apply_damage(damage * armor_mult, cause, false, blk))
+	if dealt > 0.0:
+		if not bool(player.get("is_dead")) and player.has_method("apply_knockback"):
+			player.apply_knockback(knockback * (0.35 if blk else 1.0))
+		if audio_manager != null:
+			if blk and audio_manager.has_method("play_shield_block"):
+				audio_manager.play_shield_block()
+			elif audio_manager.has_method("play_player_hurt"):
+				audio_manager.play_player_hurt()
+
+
+func _on_mob_died(kind: int, world_pos: Vector3, drops: Array) -> void:
+	var drop_cell := Vector3i(floori(world_pos.x), floori(world_pos.y + 0.4), floori(world_pos.z))
+	if dropped_item_manager != null and dropped_item_manager.has_method("spawn_drop"):
+		for entry in drops:
+			if entry is Dictionary:
+				var item_id: int = int(entry.get("item_id", 0))
+				var cnt: int = int(entry.get("count", 0))
+				if item_id > 0 and cnt > 0:
+					dropped_item_manager.spawn_drop(drop_cell, item_id, cnt, 0, 0)
+	if effects_manager != null and effects_manager.has_method("spawn_block_burst"):
+		var burst_bid: int = _Blocks.BATU_BARA if kind == _MobReg.BARA_API else _Blocks.BLOK_TULANG
+		effects_manager.spawn_block_burst(drop_cell, _block_particle_color(burst_bid), 10)
+	if audio_manager != null and audio_manager.has_method("play_mob_death"):
+		audio_manager.play_mob_death()
+
+
+func _on_mob_hit(_kind: int, world_pos: Vector3, _killed: bool) -> void:
+	if audio_manager != null and audio_manager.has_method("play_hit_mob"):
+		audio_manager.play_hit_mob()
+	if effects_manager != null and effects_manager.has_method("spawn_block_burst"):
+		var cell := Vector3i(floori(world_pos.x), floori(world_pos.y), floori(world_pos.z))
+		effects_manager.spawn_block_burst(cell, _block_particle_color(_Blocks.BATU), 5)
+
+
+func _on_sleep_requested(_wpos: Vector3i) -> void:
+	if day_night != null and day_night.has_method("skip_to_morning"):
+		day_night.skip_to_morning()
+	if survival_stats != null:
+		survival_stats.hp = minf(100.0, survival_stats.hp + 30.0)
+		survival_stats.stamina = 100.0
+		survival_stats.stats_changed.emit()
+	if hud != null and day_night != null:
+		hud.show_toast_message("Selamat pagi! Hari ke-%d" % int(day_night.day_count))
+
+
+func _on_player_died(cause: String) -> void:
+	if hud != null and hud.has_method("show_death_screen"):
+		hud.show_death_screen(cause)
+
+
+func _on_respawn_confirmed(drop_inv: bool) -> void:
+	if player == null:
+		return
+	var death_pos: Vector3 = player.position
+	var dropped: Array[Dictionary] = player.confirm_respawn(drop_inv)
+	if drop_inv and dropped_item_manager != null and dropped_item_manager.has_method("spawn_drop"):
+		var drop_cell := Vector3i(floori(death_pos.x), floori(death_pos.y + 0.5), floori(death_pos.z))
+		for item in dropped:
+			var bid: int = int(item.get("block_id", 0))
+			var cnt: int = int(item.get("count", 0))
+			if bid > 0 and cnt > 0:
+				dropped_item_manager.spawn_drop(
+					drop_cell,
+					bid,
+					cnt,
+					int(item.get("rarity", 0)),
+					int(item.get("passive_id", 0))
+				)
+
+
+func _on_player_landed_from_fall(_fall_distance: float, damage_dealt: float) -> void:
+	if damage_dealt > 0.0 and audio_manager != null and audio_manager.has_method("play_player_hurt"):
+		audio_manager.play_player_hurt()
+
+
 static func _block_particle_color(block_id: int) -> Color:
 	match block_id:
 		_Blocks.KAYU_TROPIS, _Blocks.KAYU_KELAPA, _Blocks.KAYU_AKASIA, _Blocks.PAPAN_KAYU, _Blocks.PAPAN_KELAPA, _Blocks.PAPAN_AKASIA, _Blocks.PETI_KAYU, _Blocks.MEJA_TEMPA, _Blocks.DINDING_BILIK, _Blocks.OBOR_BAMBU:
@@ -398,6 +514,8 @@ static func _block_particle_color(block_id: int) -> Color:
 			return Color(0.72, 0.90, 0.96, 0.85)
 		_Blocks.API_UNGGUN, _Blocks.LAVA:
 			return Color(0.96, 0.52, 0.18, 1.0)
+		_Blocks.BLOK_TULANG:
+			return Color(0.86, 0.82, 0.72, 1.0)
 		_:
 			return Color(0.58, 0.55, 0.50, 1.0)
 
@@ -415,6 +533,7 @@ func _world_refs() -> Dictionary:
 		"block_physics": block_physics,
 		"station_store": station_store,
 		"dropped_item_manager": dropped_item_manager,
+		"mob_manager": mob_manager,
 		"inventory": inventory,
 		"skill_system": skill_system,
 		"survival_stats": survival_stats,
@@ -444,10 +563,12 @@ func load_saved_world(path: String = "") -> bool:
 		if hud != null:
 			hud.show_toast_message("Gagal memuat: %s" % str(loaded.error))
 		return false
-	if int(loaded.data.get("version", -1)) == _Save.SAVE_VERSION and hud != null:
-		# Reset UI & pending forge deliveries before inventory.from_dict() emits inventory_changed.
-		if hud.has_method("reset_session_ui"):
+	if int(loaded.data.get("version", -1)) == _Save.SAVE_VERSION:
+		if hud != null and hud.has_method("reset_session_ui"):
+			# Reset UI & pending forge deliveries before inventory.from_dict() emits inventory_changed.
 			hud.reset_session_ui()
+		if mob_manager != null and mob_manager.has_method("reset_all"):
+			mob_manager.reset_all()
 	var applied: bool = _Save.apply_state_dict(loaded.data, _world_refs())
 	if applied:
 		_camera_recoil = 0.0
@@ -471,6 +592,8 @@ func start_new_world(custom_seed: int = -1) -> void:
 		effects_manager.reset_all()
 	if dropped_item_manager != null and dropped_item_manager.has_method("reset_all"):
 		dropped_item_manager.reset_all()
+	if mob_manager != null and mob_manager.has_method("reset_all"):
+		mob_manager.reset_all()
 	if block_physics != null and block_physics.has_method("clear_queues"):
 		block_physics.clear_queues()
 	if station_store != null and station_store.has_method("clear_all"):

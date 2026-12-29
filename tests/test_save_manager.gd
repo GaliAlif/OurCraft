@@ -642,3 +642,200 @@ func test_main_scene_mounts_wires_drops_and_interactive_fx() -> String:
 	if not med_pulsed:
 		return "dropped_item_manager.item_picked_up must pulse HUD dock medallion"
 	return "OK"
+
+
+func test_save_load_preserves_bed_spawn_mobs_and_oxygen_with_v1_2_compat() -> String:
+	var _MobMgr := preload("res://scripts/entities/mob_manager.gd")
+	var _MobReg := preload("res://scripts/entities/mob_registry.gd")
+
+	var cm := _ChunkManager.new()
+	var surv := _Survival.new()
+	var mobs: Node3D = _MobMgr.new()
+	var player := CharacterBody3D.new()
+	mobs.chunk_manager = cm
+	mobs.auto_spawn_enabled = false
+	add_child(cm); add_child(surv); add_child(mobs); add_child(player)
+
+	cm.world_seed = 2026
+	cm.render_distance = 3
+	cm.ensure_chunk_sync(Vector2i.ZERO)
+	# Prepare safe bed spot at (6, 30, 6) and safe mob spot at (8.5, 31.0, 8.5).
+	cm.set_block_world(Vector3i(6, 29, 6), _Blocks.BATU)
+	cm.set_block_world(Vector3i(6, 30, 6), _Blocks.TIKAR_TIDUR)
+	cm.set_block_world(Vector3i(6, 31, 6), _Blocks.UDARA)
+	cm.set_block_world(Vector3i(6, 32, 6), _Blocks.UDARA)
+	cm.set_bed_spawn(Vector3i(6, 30, 6))
+
+	cm.set_block_world(Vector3i(8, 30, 8), _Blocks.BATU)
+	cm.set_block_world(Vector3i(8, 31, 8), _Blocks.UDARA)
+	cm.set_block_world(Vector3i(8, 32, 8), _Blocks.UDARA)
+	var mid: int = mobs.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(8.5, 31.0, 8.5))
+	mobs.damage_mob(mid, 15.0, Vector3.ZERO) # 36.0 -> 21.0
+	surv.oxygen = 42.5
+
+	var state: Dictionary = _Save.build_state_dict({
+		"chunk_manager": cm,
+		"survival_stats": surv,
+		"mob_manager": mobs,
+		"player_body": player,
+		"player_pos": Vector3(6.5, 31.0, 6.5),
+		"spawn_point": Vector3(2.5, 35.0, 2.5),
+	})
+
+	var has_keys: bool = state.has("bed_spawn") and state.has("mobs")
+
+	var cm2 := _ChunkManager.new()
+	var surv2 := _Survival.new()
+	var mobs2: Node3D = _MobMgr.new()
+	var player2 := CharacterBody3D.new()
+	mobs2.chunk_manager = cm2
+	mobs2.auto_spawn_enabled = false
+	add_child(cm2); add_child(surv2); add_child(mobs2); add_child(player2)
+
+	var applied: bool = _Save.apply_state_dict(state, {
+		"chunk_manager": cm2,
+		"survival_stats": surv2,
+		"mob_manager": mobs2,
+		"player_body": player2,
+	})
+	var restored_oxy: float = surv2.oxygen
+	var restored_bed_snap: Array = cm2.get_bed_spawn_snapshot()
+	var fallback := Vector3(2.5, 35.0, 2.5)
+	var respawn_clear: Vector3 = cm2.get_respawn_position(fallback)
+
+	# Obstruct headroom above bed -> must fall back cleanly to default spawn.
+	cm2.set_block_world(Vector3i(6, 31, 6), _Blocks.BATU)
+	var respawn_blocked: Vector3 = cm2.get_respawn_position(fallback)
+
+	# Restored mob survives in loaded chunk.
+	var mob_count_after_load: int = mobs2.get_active_mob_count()
+	var mob_snap: Array = mobs2.to_dict()
+	var mob_hp_ok: bool = mob_snap.size() == 1 and int(mob_snap[0].kind) == _MobReg.HANTU_RIMBA and is_equal_approx(float(mob_snap[0].hp), 21.0)
+	mobs2.step_simulation(0.1, Vector3(6.5, 31.0, 6.5), true, false)
+	var mob_survived_step: bool = mobs2.get_active_mob_count() == 1
+
+	# v1.2 backward-compatibility: save without "bed_spawn", "mobs", or "oxygen".
+	var v12_state: Dictionary = state.duplicate(true)
+	v12_state.erase("bed_spawn")
+	v12_state.erase("mobs")
+	(v12_state["player"]["stats"] as Dictionary).erase("oxygen")
+	var applied_v12: bool = _Save.apply_state_dict(v12_state, {
+		"chunk_manager": cm2,
+		"survival_stats": surv2,
+		"mob_manager": mobs2,
+		"player_body": player2,
+	})
+	var v12_oxy: float = surv2.oxygen
+	var v12_mobs: int = mobs2.get_active_mob_count()
+	var v12_bed: Array = cm2.get_bed_spawn_snapshot()
+
+	cm.queue_free(); surv.free(); mobs.queue_free(); player.queue_free()
+	cm2.queue_free(); surv2.free(); mobs2.queue_free(); player2.queue_free()
+
+	if not has_keys:
+		return "build_state_dict must include 'bed_spawn' and 'mobs' keys"
+	if not applied or not is_equal_approx(restored_oxy, 42.5):
+		return "Failed to restore oxygen (applied=%s, oxy=%.2f)" % [str(applied), restored_oxy]
+	if restored_bed_snap != [6, 30, 6] or not respawn_clear.is_equal_approx(Vector3(6.5, 31.05, 6.5)):
+		return "Bed spawn failed roundtrip (snap=%s, pos=%s)" % [str(restored_bed_snap), str(respawn_clear)]
+	if not respawn_blocked.is_equal_approx(fallback):
+		return "Obstructed bed headroom must fall back to default spawn (got %s)" % str(respawn_blocked)
+	if mob_count_after_load != 1 or not mob_hp_ok or not mob_survived_step:
+		return "Restored mob failed (count=%d, hp_ok=%s, survived=%s)" % [mob_count_after_load, str(mob_hp_ok), str(mob_survived_step)]
+	if not applied_v12 or not is_equal_approx(v12_oxy, 100.0) or v12_mobs != 0 or not v12_bed.is_empty():
+		return "v1.2 compat load failed (applied=%s, oxy=%.2f, mobs=%d, bed=%s)" % [str(applied_v12), v12_oxy, v12_mobs, str(v12_bed)]
+	return "OK"
+
+
+func test_main_scene_mounts_and_wires_v1_3_combat_sleep_death_and_mobs() -> String:
+	var _MobReg := preload("res://scripts/entities/mob_registry.gd")
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	if packed == null:
+		return "Failed to load main.tscn"
+	var main_node: Node = packed.instantiate()
+	main_node.set("auto_load_on_ready", false)
+	add_child(main_node)
+	if not main_node.is_node_ready():
+		main_node._ready()
+
+	var mobs: Node = main_node.get_node_or_null("MobManager")
+	var cm: Node = main_node.get_node_or_null("ChunkManager")
+	var dn: Node = main_node.get_node_or_null("DayNightCycle")
+	var player: Node = main_node.get_node_or_null("Player")
+	var surv: Node = main_node.get_node_or_null("Player/SurvivalStats")
+	var inv: Node = main_node.get_node_or_null("Player/Inventory")
+	var inter: Node = main_node.get_node_or_null("Player/VoxelInteractor")
+	var dm: Node = main_node.get_node_or_null("DroppedItemManager")
+	var hud: Node = main_node.get_node_or_null("Hud")
+	if hud != null and not hud.is_node_ready():
+		hud._ready()
+
+	if mobs == null:
+		main_node.queue_free()
+		return "main.tscn must mount MobManager"
+
+	var wired_ok: bool = (
+		mobs.chunk_manager == cm
+		and mobs.day_night == dn
+		and mobs.player_body == player
+		and mobs.survival_stats == surv
+		and inter.mob_manager == mobs
+		and inter.day_night == dn
+		and bool(player.death_screen_enabled)
+		and main_node._world_refs().get("mob_manager", null) == mobs
+	)
+
+	# 1. Mob attack with shield blocking deals reduced damage & knockback.
+	surv.hp = 100.0
+	surv.invuln_timer = 0.0
+	player.velocity = Vector3.ZERO
+	player.is_blocking = true
+	mobs.mob_attacked_player.emit(_MobReg.HANTU_RIMBA, 10.0, Vector3(0.0, 2.0, -5.0))
+	var hp_blocked: float = surv.hp
+	var kb_z_blocked: float = player.velocity.z
+	player.is_blocking = false
+
+	# 2. Mob death spawns drop in DroppedItemManager.
+	dm.reset_all()
+	mobs.mob_died.emit(_MobReg.HANTU_RIMBA, Vector3(6.5, 30.0, 6.5), [{"item_id": _Blocks.BLOK_TULANG, "count": 1}])
+	var drop_count: int = int(dm.get_total_item_count_for_test(_Blocks.BLOK_TULANG))
+
+	# 3. Sleep skips to morning and heals +30 HP & 100 stamina.
+	dn.time_of_day = 0.85
+	dn.day_count = 2
+	surv.hp = 50.0
+	surv.stamina = 20.0
+	inter.sleep_requested.emit(Vector3i(6, 30, 6))
+	var slept_ok: bool = is_equal_approx(dn.time_of_day, 0.25) and dn.day_count == 3 and is_equal_approx(surv.hp, 80.0) and is_equal_approx(surv.stamina, 100.0)
+
+	# 4. Player death opens HUD death screen; respawn_confirmed(true) drops bag at death pos.
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 4)
+	dm.reset_all()
+	player.position = Vector3(10.5, 32.0, 10.5)
+	player.player_died.emit("Hantu Rimba")
+	var death_shown: bool = hud.is_death_screen_open()
+	hud.respawn_confirmed.emit(true)
+	var dropped_on_death: int = int(dm.get_total_item_count_for_test(_Blocks.BATU))
+	var bag_empty_after: int = inv.count_item(_Blocks.BATU)
+
+	# 5. start_new_world resets mobs.
+	mobs.spawn_mob(_MobReg.AYAM_HUTAN, Vector3(8.5, 31.0, 8.5))
+	main_node.start_new_world(54321)
+	var mobs_after_new: int = mobs.get_active_mob_count()
+
+	main_node.queue_free()
+
+	if not wired_ok:
+		return "main.tscn/main.gd v1.3 exports or death_screen_enabled not wired"
+	if not is_equal_approx(hp_blocked, 96.5) or absf(kb_z_blocked - (-1.75)) > 0.05:
+		return "Shield block damage/knockback mismatch (hp=%.2f expected 96.5, kb_z=%.2f expected -1.75)" % [hp_blocked, kb_z_blocked]
+	if drop_count != 1:
+		return "mob_died must spawn drops via DroppedItemManager (got %d)" % drop_count
+	if not slept_ok:
+		return "sleep_requested must skip to morning, heal +30 HP and restore 100 stamina"
+	if not death_shown or dropped_on_death != 4 or bag_empty_after != 0:
+		return "Death/respawn wiring failed (shown=%s, dropped=%d, bag_left=%d)" % [str(death_shown), dropped_on_death, bag_empty_after]
+	if mobs_after_new != 0:
+		return "start_new_world must reset MobManager (got %d active mobs)" % mobs_after_new
+	return "OK"

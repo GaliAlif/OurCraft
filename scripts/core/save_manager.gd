@@ -110,11 +110,12 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 	var audio: Node = refs.get("audio_manager", null)
 	var stations: Node = refs.get("station_store", null)
 	var drops_mgr: Node = refs.get("dropped_item_manager", null)
+	var mobs_mgr: Node = refs.get("mob_manager", null)
 	var station_data: Dictionary = stations.to_dict() if (stations != null and stations.has_method("to_dict")) else {"chests": {}, "furnaces": {}}
 
 	var ppos: Vector3 = refs.get("player_pos", player.position if player != null else Vector3(8.5, 32.0, 8.5))
 	var pyaw: float = float(refs.get("player_yaw", player.rotation.y if player != null else 0.0))
-	var ppitch: float = float(refs.get("player_pitch", float(player.get("_pitch")) if player != null else 0.0))
+	var ppitch: float = float(refs.get("player_pitch", _safe_float(player.get("_pitch"), 0.0) if player != null else 0.0))
 	var sp: Vector3 = refs.get("spawn_point", player.get("_spawn_point") if (player != null and player.get("_spawn_point") is Vector3) else Vector3(8.5, 32.0, 8.5))
 
 	var audio_vol: float = float(refs.get("audio_volume", float(audio.master_volume) if audio != null else 0.8))
@@ -148,8 +149,12 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 		"chests": station_data.get("chests", {}),
 		"furnaces": station_data.get("furnaces", {}),
 	}
+	if cm != null and cm.has_method("get_bed_spawn_snapshot"):
+		state["bed_spawn"] = cm.get_bed_spawn_snapshot()
 	if drops_mgr != null and drops_mgr.has_method("to_dict"):
 		state["drops"] = drops_mgr.to_dict()
+	if mobs_mgr != null and mobs_mgr.has_method("to_dict"):
+		state["mobs"] = mobs_mgr.to_dict()
 	return state
 
 
@@ -167,6 +172,7 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 	var audio: Node = refs.get("audio_manager", null)
 	var stations: Node = refs.get("station_store", null)
 	var drops_mgr: Node = refs.get("dropped_item_manager", null)
+	var mobs_mgr: Node = refs.get("mob_manager", null)
 
 	if phys != null and phys.has_method("clear_queues"):
 		phys.clear_queues()
@@ -177,6 +183,8 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 	if cm != null:
 		if cm.has_method("reset_world"):
 			cm.reset_world(new_seed, deltas, campfires)
+		if cm.has_method("set_bed_spawn_from_snapshot"):
+			cm.set_bed_spawn_from_snapshot(state.get("bed_spawn", []))
 		if cm.has_method("set_render_distance"):
 			cm.set_render_distance(_safe_int(state.get("render_distance", 5), 5))
 
@@ -242,4 +250,9 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 			drops_mgr.from_dict(drops_arr)
 		elif drops_mgr.has_method("reset_all"):
 			drops_mgr.reset_all()
+	if mobs_mgr != null:
+		if state.has("mobs") and mobs_mgr.has_method("from_dict"):
+			mobs_mgr.from_dict(state.get("mobs", []))
+		elif mobs_mgr.has_method("reset_all"):
+			mobs_mgr.reset_all()
 	return true

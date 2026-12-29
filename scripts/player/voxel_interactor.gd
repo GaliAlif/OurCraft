@@ -17,6 +17,7 @@ signal station_interacted(wpos: Vector3i, kind: String)
 signal food_eaten()
 signal water_drunk()
 signal sleep_requested(wpos: Vector3i)
+signal mob_hit(kind: int, world_pos: Vector3, killed: bool)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
@@ -25,6 +26,8 @@ const _Skills := preload("res://scripts/player/skill_system.gd")
 
 const PLAYER_HALF_W: float = 0.35
 const PLAYER_HEIGHT: float = 1.75
+const COMBAT_REACH: float = 3.6
+const MELEE_COOLDOWN: float = 0.38
 const _HL_BASE_COLOR := Color(0.1, 0.08, 0.05, 0.9)
 const _HL_MINE_COLOR := Color(1.0, 0.62, 0.12, 0.95)
 const _HL_BREAK_COLOR := Color(0.98, 0.32, 0.08, 0.98)
@@ -53,6 +56,8 @@ var _highlight_mat: StandardMaterial3D
 var _crack_mesh: MeshInstance3D
 var _crack_mat: StandardMaterial3D
 var _break_cooldown: float = 0.0
+var _melee_cd: float = 0.0
+var _solid_block_cb: Callable
 
 var _mining_active: bool = false
 var _mining_block: Vector3i = Vector3i(-999999, -999999, -999999)
@@ -77,6 +82,7 @@ static func overlaps_player(block_pos: Vector3i, player_feet_pos: Vector3) -> bo
 
 func _ready() -> void:
 	_rng.randomize()
+	_solid_block_cb = Callable(self, "_get_solid_block_for_melee")
 	_fallback_hotbar = _Blocks.hotbar_blocks()
 	_create_highlight_box()
 	if inventory != null and inventory.has_signal("inventory_changed"):
@@ -302,11 +308,81 @@ func _select_slot(idx: int) -> void:
 	slot_changed.emit(_selected_slot, get_selected_block())
 
 
+func _get_solid_block_for_melee(wpos: Vector3i) -> int:
+	if chunk_manager == null or not chunk_manager.has_method("get_block_world"):
+		return _Blocks.UDARA
+	var bid: int = int(chunk_manager.get_block_world(wpos))
+	return bid if _Blocks.is_solid(bid) else _Blocks.UDARA
+
+
+static func _ray_block_entry_dist(origin: Vector3, dir: Vector3, bpos: Vector3i) -> float:
+	var bmin := Vector3(float(bpos.x), float(bpos.y), float(bpos.z))
+	var bmax := bmin + Vector3.ONE
+	var t_min: float = 0.0
+	var t_max: float = INF
+	for axis in range(3):
+		var d: float = dir[axis]
+		var o: float = origin[axis]
+		if absf(d) < 0.000001:
+			if o < bmin[axis] or o > bmax[axis]:
+				return INF
+		else:
+			var inv_d: float = 1.0 / d
+			var t1: float = (bmin[axis] - o) * inv_d
+			var t2: float = (bmax[axis] - o) * inv_d
+			if t1 > t2:
+				var tmp: float = t1
+				t1 = t2
+				t2 = tmp
+			t_min = maxf(t_min, t1)
+			t_max = minf(t_max, t2)
+			if t_min > t_max:
+				return INF
+	return t_min
+
+
+func try_attack_mob() -> bool:
+	if _melee_cd > 0.0 or mob_manager == null or not mob_manager.has_method("raycast_mob") or camera == null:
+		return false
+	var origin: Vector3 = camera.global_position if camera.is_inside_tree() else camera.position
+	var basis: Basis = camera.global_transform.basis if camera.is_inside_tree() else camera.transform.basis
+	var dir: Vector3 = -basis.z.normalized()
+	var mhit: Dictionary = mob_manager.raycast_mob(origin, dir, COMBAT_REACH)
+	if not bool(mhit.get("hit", false)):
+		return false
+
+	# Solid-wall occlusion check: never strike a mob through a closer solid block.
+	if chunk_manager != null and chunk_manager.has_method("get_block_world"):
+		if not _solid_block_cb.is_valid():
+			_solid_block_cb = Callable(self, "_get_solid_block_for_melee")
+		var bhit: Dictionary = _Math.raycast_dda(origin, dir, COMBAT_REACH, _solid_block_cb, false)
+		if bool(bhit.get("hit", false)):
+			var block_dist: float = _ray_block_entry_dist(origin, dir, bhit.block as Vector3i)
+			if block_dist < float(mhit.get("dist", INF)):
+				return false
+
+	var dmg: float = _Items.get_weapon_damage(get_selected_block())
+	var res: Dictionary = mob_manager.damage_mob(int(mhit.mob_id), dmg, dir)
+	if bool(res.get("ok", false)):
+		_melee_cd = MELEE_COOLDOWN
+		swing_triggered.emit()
+		mob_hit.emit(int(mhit.kind), mhit.pos as Vector3, bool(res.get("killed", false)))
+		return true
+	return false
+
+
 func _process(delta: float) -> void:
 	if _break_cooldown > 0.0:
 		_break_cooldown = maxf(0.0, _break_cooldown - delta)
+	if _melee_cd > 0.0:
+		_melee_cd = maxf(0.0, _melee_cd - delta)
 	if _tier_warn_cd > 0.0:
 		_tier_warn_cd = maxf(0.0, _tier_warn_cd - delta)
+
+	var ui_open: bool = player_body != null and bool(player_body.get("ui_open"))
+	if player_body != null and "is_blocking" in player_body:
+		var input_ok: bool = (Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED) or (DisplayServer.get_name() == "headless")
+		player_body.is_blocking = input_ok and (not ui_open) and _Items.is_shield(get_selected_block()) and Input.is_action_pressed("place_block")
 
 	if camera == null or chunk_manager == null or not chunk_manager.has_method("get_block_world"):
 		return
@@ -319,10 +395,17 @@ func _process(delta: float) -> void:
 	else:
 		_current_liquid_hit = _Math.raycast_dda(origin, dir, reach, chunk_manager.get_block_world, true)
 
+	if Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED and (not ui_open) and Input.is_action_just_pressed("break_block"):
+		if try_attack_mob():
+			_reset_mining()
+			_break_cooldown = maxf(_break_cooldown, MELEE_COOLDOWN)
+			_update_highlight()
+			return
+
 	# Hold-to-mine loop when captured & pressing break_block.
 	var can_hold: bool = (
 		Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED
-		and (player_body == null or not bool(player_body.get("ui_open")))
+		and (not ui_open)
 		and Input.is_action_pressed("break_block")
 	)
 	if can_hold and _current_hit.get("hit", false) and _break_cooldown <= 0.0:
@@ -458,6 +541,10 @@ func try_drop_selected(drop_all: bool = false) -> bool:
 
 
 func _try_break_start() -> void:
+	if try_attack_mob():
+		_reset_mining()
+		_break_cooldown = maxf(_break_cooldown, MELEE_COOLDOWN)
+		return
 	swing_triggered.emit()
 	if _break_cooldown > 0.0 or not _current_hit.get("hit", false) or chunk_manager == null:
 		return
@@ -580,7 +667,7 @@ func _emit_break_drop(pos: Vector3i, item_id: int, qty: int) -> void:
 
 func _try_place() -> void:
 	var bid: int = get_selected_block()
-	if bid == _Blocks.UDARA:
+	if bid == _Blocks.UDARA or _Items.is_shield(bid):
 		return
 	# Non-placeable items: water tubes interact/drink, food can be eaten with RMB; gear (>=100) is never placed as a block.
 	if not _Blocks.is_placeable(bid):

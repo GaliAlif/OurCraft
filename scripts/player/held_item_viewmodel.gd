@@ -35,6 +35,7 @@ var _equip_t: float = 1.0
 var _swing_t: float = 0.0
 var _consume_t: float = 0.0
 var _scoop_t: float = 0.0
+var _guard_blend: float = 0.0
 
 
 static func resolve_display_item(
@@ -208,6 +209,8 @@ func _apply_resolved_item(
 	_consume_t = 0.0
 	if not is_tube_fill:
 		_scoop_t = 0.0
+	if not _Items.is_shield(item_id):
+		_guard_blend = 0.0
 	if animate_equip:
 		if is_auto_mining_draw or is_tube_fill:
 			_equip_t = 1.0
@@ -225,6 +228,7 @@ func reset_state() -> void:
 	_swing_t = 0.0
 	_consume_t = 0.0
 	_scoop_t = 0.0
+	_guard_blend = 0.0
 	_equip_t = 1.0
 	_walk_blend = 0.0
 	_walk_phase = 0.0
@@ -318,6 +322,8 @@ func _process(delta: float) -> void:
 		_consume_t = maxf(0.0, _consume_t - delta * 3.4)
 	if _scoop_t > 0.0:
 		_scoop_t = maxf(0.0, _scoop_t - delta * 3.8)
+	var blocking: bool = player_body != null and bool(player_body.get("is_blocking")) and _Items.is_shield(_displayed_id)
+	_guard_blend = move_toward(_guard_blend, 1.0 if blocking else 0.0, delta * 10.0)
 
 	var horiz_speed: float = 0.0
 	if player_body != null:
@@ -348,10 +354,16 @@ func _process(delta: float) -> void:
 	pos.y -= eq_drop * 0.22
 	rot.x -= eq_drop * 0.45
 
-	# Swing arc (mine / place)
+	# Swing arc (mine / place / weapon thrust)
 	if _swing_t > 0.0:
 		var s: float = sin(_swing_t * PI)
-		if _displayed_mode == "tool":
+		if _Items.is_weapon(_displayed_id):
+			pos.x -= s * 0.10
+			pos.y += s * 0.03
+			pos.z -= s * 0.18
+			rot.x -= s * 0.42
+			rot.y += s * 0.14
+		elif _displayed_mode == "tool":
 			# Arc tool tip inward and downward toward the crosshair while wrist stays right.
 			pos.x -= s * 0.10
 			pos.y -= s * 0.06
@@ -386,7 +398,17 @@ func _process(delta: float) -> void:
 		rot.x += wave * 0.55 - env * 0.12
 		rot.z += env * 0.18
 
-	position = pos * VIEWMODEL_SCALE
+	# Shield raised guard pose (inward & upward while staying strictly inside camera Z bounds)
+	if _guard_blend > 0.0:
+		pos.x -= _guard_blend * 0.24
+		pos.y += _guard_blend * 0.09
+		pos.z += _guard_blend * 0.04
+		rot.y += _guard_blend * deg_to_rad(18.0)
+		rot.z += _guard_blend * deg_to_rad(6.0)
+
+	var scaled_pos: Vector3 = pos * VIEWMODEL_SCALE
+	scaled_pos.z = clampf(scaled_pos.z, -0.30, -0.10)
+	position = scaled_pos
 	rotation = rot
 	scale = Vector3(VIEWMODEL_SCALE, VIEWMODEL_SCALE, VIEWMODEL_SCALE)
 

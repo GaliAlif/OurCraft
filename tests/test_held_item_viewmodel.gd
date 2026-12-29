@@ -361,3 +361,64 @@ func test_scoop_and_consume_mutually_exclusive_with_sharp_dip_lift_curve() -> St
 	if not (min_z > -0.35 and max_z < -0.052):
 		return "Scoop/consume Z range [%.3f, %.3f] clips near plane (-0.052) or capsule (-0.35)" % [min_z, max_z]
 	return "OK"
+
+
+func test_shield_block_pose_stays_within_camera_z_bounds() -> String:
+	var _Player := preload("res://scripts/player/player_controller.gd")
+	var inv = _Inventory.new()
+	var player: CharacterBody3D = _Player.new()
+	var vm = _Viewmodel.new()
+	vm.inventory = inv
+	vm.player_body = player
+	add_child(inv)
+	add_child(player)
+	add_child(vm)
+	vm._ready()
+
+	inv.add_item(_Items.PERISAI_KAYU, 1)
+	# Settle equip animation in idle pose.
+	for _i in range(8):
+		vm._process(0.1)
+	var idle_x: float = vm.position.x
+	var idle_y: float = vm.position.y
+
+	# Raise shield guard pose and verify smooth blend + strict Z bounds (-0.35, -0.052).
+	player.is_blocking = true
+	var min_pos_z: float = 0.0
+	var max_pos_z: float = -99.0
+	var min_box_z: float = 0.0
+	var max_box_z: float = -99.0
+	for _j in range(8):
+		vm._process(0.1)
+		min_pos_z = minf(min_pos_z, vm.position.z)
+		max_pos_z = maxf(max_pos_z, vm.position.z)
+		var b: AABB = vm.get_world_mesh_aabb_in_camera_for_test()
+		min_box_z = minf(min_box_z, b.position.z)
+		max_box_z = maxf(max_box_z, b.end.z)
+
+	var guard_x: float = vm.position.x
+	var guard_y: float = vm.position.y
+
+	# Also check weapon forward thrust swing stays strictly within (-0.35, -0.052).
+	player.is_blocking = false
+	inv.clear_all()
+	inv.add_item(_Items.TOMBAK_BESI, 1)
+	for _k in range(6):
+		vm._process(0.05)
+	vm.trigger_swing()
+	for _m in range(12):
+		vm._process(0.025)
+		min_pos_z = minf(min_pos_z, vm.position.z)
+		max_pos_z = maxf(max_pos_z, vm.position.z)
+		var wb: AABB = vm.get_world_mesh_aabb_in_camera_for_test()
+		min_box_z = minf(min_box_z, wb.position.z)
+		max_box_z = maxf(max_box_z, wb.end.z)
+
+	vm.queue_free(); player.queue_free(); inv.free()
+	if not (min_pos_z > -0.35 and max_pos_z < -0.052):
+		return "Shield/weapon position.z [%.3f, %.3f] outside (-0.35, -0.052)" % [min_pos_z, max_pos_z]
+	if not (min_box_z > -0.35 and max_box_z < -0.052):
+		return "Shield/weapon mesh AABB Z [%.3f, %.3f] outside (-0.35, -0.052)" % [min_box_z, max_box_z]
+	if guard_x >= idle_x - 0.03 or guard_y <= idle_y + 0.015:
+		return "Shield guard pose did not shift inward/upward (idle=(%.3f,%.3f) guard=(%.3f,%.3f))" % [idle_x, idle_y, guard_x, guard_y]
+	return "OK"
