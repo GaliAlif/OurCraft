@@ -117,6 +117,11 @@ var _furnace_inv_counts: Array[Label] = []
 var _equip_buttons: Dictionary = {}
 var _equip_desc_labels: Dictionary = {}
 var _equip_summary_label: Label
+var _passive_socket_buttons: Array[Button] = []
+var _passive_socket_meta: Array[Dictionary] = []
+var _menu_stat_labels: Dictionary = {}
+var _sort_btn: Button
+var _craft_scroll: ScrollContainer
 var _skill_labels: Dictionary = {}
 var _skill_bars: Dictionary = {}
 var _skill_fill_styles: Dictionary = {}
@@ -157,6 +162,18 @@ var _style_medallion_idle: StyleBox
 var _style_medallion_hover: StyleBox
 var _style_medallion_pressed: StyleBox
 var _style_medallion_badge: StyleBoxFlat
+var _style_header_bar: StyleBox
+var _style_column_box: StyleBox
+var _style_slot_socket: StyleBox
+var _style_slot_socket_active: StyleBox
+var _style_recipe_row: StyleBox
+var _style_skill_card: StyleBox
+var _style_btn_normal: StyleBox
+var _style_btn_accent: StyleBox
+var _style_btn_hover: StyleBox
+var _style_btn_pressed: StyleBox
+var _style_btn_disabled: StyleBox
+var _style_btn_active: StyleBox
 
 var _debug_visible: bool = false
 var _bag_open: bool = false
@@ -302,14 +319,17 @@ func _make_icon_bar(parent: Control, icon_name: String, fill_color: Color, bar_w
 
 
 func _apply_button_theme(btn: Button, accent: bool = false) -> void:
-	var bg_norm: Color = Color(0.28, 0.21, 0.13, 0.96) if accent else _UiTheme.COLOR_JATI_MID
-	var bg_hov: Color = Color(0.36, 0.27, 0.16, 0.98) if accent else Color(0.32, 0.24, 0.16, 0.98)
-	var bg_prs: Color = Color(0.20, 0.15, 0.09, 0.98)
-	var bg_dis: Color = Color(0.15, 0.13, 0.11, 0.78)
-	btn.add_theme_stylebox_override("normal", _UiTheme.make_flat_style(bg_norm, _UiTheme.COLOR_EMAS_DIM, 2, 4))
-	btn.add_theme_stylebox_override("hover", _UiTheme.make_flat_style(bg_hov, _UiTheme.COLOR_EMAS, 2, 4))
-	btn.add_theme_stylebox_override("pressed", _UiTheme.make_flat_style(bg_prs, _UiTheme.COLOR_EMAS, 2, 4))
-	btn.add_theme_stylebox_override("disabled", _UiTheme.make_flat_style(bg_dis, Color(0.32, 0.28, 0.22, 0.7), 1, 4))
+	if _style_btn_normal != null:
+		btn.add_theme_stylebox_override("normal", _style_btn_accent if accent else _style_btn_normal)
+		btn.add_theme_stylebox_override("hover", _style_btn_hover)
+		btn.add_theme_stylebox_override("pressed", _style_btn_pressed)
+		btn.add_theme_stylebox_override("disabled", _style_btn_disabled)
+	else:
+		var bg_norm: Color = _UiTheme.COLOR_RIMBA_HI if accent else _UiTheme.COLOR_RIMBA
+		btn.add_theme_stylebox_override("normal", _UiTheme.make_flat_style(bg_norm, _UiTheme.COLOR_KUNINGAN_DIM, 2, 4))
+		btn.add_theme_stylebox_override("hover", _UiTheme.make_flat_style(_UiTheme.COLOR_RIMBA_HI, _UiTheme.COLOR_KUNINGAN, 2, 4))
+		btn.add_theme_stylebox_override("pressed", _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN, 2, 4))
+		btn.add_theme_stylebox_override("disabled", _UiTheme.make_flat_style(Color(0.10, 0.12, 0.11, 0.78), Color(0.28, 0.30, 0.28, 0.70), 1, 4))
 	btn.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.82, 1.0))
 	btn.add_theme_color_override("font_disabled_color", _UiTheme.COLOR_TEXT_MUTED)
@@ -318,7 +338,8 @@ func _apply_button_theme(btn: Button, accent: bool = false) -> void:
 func _apply_active_toggle_style(btn: Button, is_active: bool) -> void:
 	btn.disabled = is_active
 	if is_active:
-		btn.add_theme_stylebox_override("disabled", _UiTheme.make_flat_style(Color(0.36, 0.27, 0.12, 0.98), _UiTheme.COLOR_EMAS, 2, 4))
+		var sb: StyleBox = _style_btn_active if _style_btn_active != null else _UiTheme.make_flat_style(Color(0.26, 0.24, 0.12, 0.98), _UiTheme.COLOR_KUNINGAN, 2, 4)
+		btn.add_theme_stylebox_override("disabled", sb)
 		btn.add_theme_color_override("font_disabled_color", Color(1.0, 0.95, 0.72, 1.0))
 	else:
 		_apply_button_theme(btn, false)
@@ -371,6 +392,27 @@ func _build_ui() -> void:
 	_style_medallion_badge.content_margin_right = 3.0
 	_style_medallion_badge.content_margin_top = 0.0
 	_style_medallion_badge.content_margin_bottom = 0.0
+	_style_header_bar = _UiTheme.make_nine_patch_style("header_bar", 4, 4)
+	_style_header_bar.content_margin_left = 8.0
+	_style_header_bar.content_margin_right = 8.0
+	_style_header_bar.content_margin_top = 4.0
+	_style_header_bar.content_margin_bottom = 4.0
+	_style_column_box = _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN_DIM, 1, 6)
+	_style_slot_socket = _UiTheme.make_nine_patch_style("slot_socket", 4, 4)
+	_style_slot_socket_active = _UiTheme.make_flat_style(_UiTheme.COLOR_SLOT_SLATE, _UiTheme.COLOR_KUNINGAN, 2, 4)
+	_style_recipe_row = _UiTheme.make_flat_style(
+		Color(_UiTheme.COLOR_CHARCOAL.r, _UiTheme.COLOR_CHARCOAL.g, _UiTheme.COLOR_CHARCOAL.b, 0.92),
+		Color(_UiTheme.COLOR_KUNINGAN_DIM.r, _UiTheme.COLOR_KUNINGAN_DIM.g, _UiTheme.COLOR_KUNINGAN_DIM.b, 0.78),
+		1,
+		4
+	)
+	_style_skill_card = _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN_DIM, 1, 8)
+	_style_btn_normal = _UiTheme.make_flat_style(_UiTheme.COLOR_RIMBA, _UiTheme.COLOR_KUNINGAN_DIM, 2, 4)
+	_style_btn_accent = _UiTheme.make_flat_style(_UiTheme.COLOR_RIMBA_HI, _UiTheme.COLOR_KUNINGAN_DIM, 2, 4)
+	_style_btn_hover = _UiTheme.make_flat_style(_UiTheme.COLOR_RIMBA_HI, _UiTheme.COLOR_KUNINGAN, 2, 4)
+	_style_btn_pressed = _UiTheme.make_flat_style(_UiTheme.COLOR_CHARCOAL, _UiTheme.COLOR_KUNINGAN, 2, 4)
+	_style_btn_disabled = _UiTheme.make_flat_style(Color(0.10, 0.12, 0.11, 0.78), Color(0.28, 0.30, 0.28, 0.70), 1, 4)
+	_style_btn_active = _UiTheme.make_flat_style(Color(0.26, 0.24, 0.12, 0.98), _UiTheme.COLOR_KUNINGAN, 2, 4)
 
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -747,11 +789,11 @@ func _build_ui() -> void:
 
 
 func _build_unified_bag_panel(root: Control) -> void:
-	# Strictly clears hotbar at 1152x648 (center 324 + 200 = 524 < 556).
+	# Tatsu AFTER 3-column layout: 960x480 at 1152x648 (y=44..524, clears dock y=552 by 28px).
 	_bag_panel = PanelContainer.new()
 	_bag_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_bag_panel.offset_left = -415; _bag_panel.offset_top = -260
-	_bag_panel.offset_right = 415; _bag_panel.offset_bottom = 200
+	_bag_panel.offset_left = -480; _bag_panel.offset_top = -280
+	_bag_panel.offset_right = 480; _bag_panel.offset_bottom = 200
 	_bag_panel.visible = false
 	_bag_panel.add_theme_stylebox_override("panel", _style_panel_frame)
 
@@ -759,54 +801,322 @@ func _build_unified_bag_panel(root: Control) -> void:
 	main_vbox.add_theme_constant_override("separation", 6)
 	_bag_panel.add_child(main_vbox)
 
-	# Tab Bar
-	var tab_bar := HBoxContainer.new()
-	tab_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	tab_bar.add_theme_constant_override("separation", 8)
-	var tab_names: Array[String] = ["1. Tas", "2. Craft & Tempa", "3. Equipment & Skill"]
-	for i in range(tab_names.size()):
+	_build_header_bar(
+		main_vbox,
+		"tab_tas",
+		"TAS & PERLENGKAPAN",
+		"Kelola tas, perlengkapan radial, kerajinan & skill",
+		func() -> void: _set_bag_open(false)
+	)
+
+	var body_hbox := HBoxContainer.new()
+	body_hbox.add_theme_constant_override("separation", 10)
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main_vbox.add_child(body_hbox)
+
+	# --- LEFT COLUMN (252px, always visible on tabs 0, 1, 2): Passive sockets + radial equipment ---
+	var left_panel := PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(252, 0)
+	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_panel.add_theme_stylebox_override("panel", _style_column_box)
+	body_hbox.add_child(left_panel)
+
+	var left_vbox := VBoxContainer.new()
+	left_vbox.add_theme_constant_override("separation", 6)
+	left_panel.add_child(left_vbox)
+
+	var pas_hdr := Label.new()
+	pas_hdr.text = "PASIF AKTIF"
+	pas_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pas_hdr.add_theme_font_size_override("font_size", 11)
+	pas_hdr.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
+	left_vbox.add_child(pas_hdr)
+
+	var pas_row := HBoxContainer.new()
+	pas_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	pas_row.add_theme_constant_override("separation", 8)
+	_passive_socket_buttons.clear()
+	_passive_socket_meta.clear()
+	for p_idx in range(3):
+		var pbtn := Button.new()
+		pbtn.custom_minimum_size = Vector2(34, 34)
+		pbtn.focus_mode = Control.FOCUS_NONE
+		pbtn.clip_text = true
+		pbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		pbtn.expand_icon = true
+		pbtn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pbtn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+		pbtn.add_theme_constant_override("icon_max_width", 22)
+		pbtn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		pbtn.text = ""
+		pbtn.add_theme_stylebox_override("normal", _style_slot_socket)
+		pbtn.add_theme_stylebox_override("hover", _style_slot_hover)
+		pbtn.add_theme_stylebox_override("pressed", _style_slot_socket)
+		pbtn.mouse_entered.connect(_on_passive_socket_hover.bind(p_idx))
+		pbtn.mouse_exited.connect(_hide_tooltip)
+		pas_row.add_child(pbtn)
+		_passive_socket_buttons.append(pbtn)
+		_passive_socket_meta.append({})
+	left_vbox.add_child(pas_row)
+
+	var left_div := ColorRect.new()
+	left_div.custom_minimum_size = Vector2(0, 2)
+	left_div.color = _UiTheme.COLOR_KUNINGAN_DIM
+	left_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_vbox.add_child(left_div)
+
+	var radial_canvas := Control.new()
+	radial_canvas.custom_minimum_size = Vector2(240, 232)
+	radial_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var socket_defs: Array = [
+		["head", "KEPALA", Vector2(99, 2)],
+		["pickaxe", "BELIUNG", Vector2(8, 66)],
+		["axe", "KAPAK", Vector2(190, 66)],
+		["shovel", "SEKOP", Vector2(14, 166)],
+		["body", "BADAN", Vector2(184, 166)],
+	]
+	radial_canvas.draw.connect(func() -> void:
+		var c := Vector2(120.0, 130.0)
+		var spoke_col := Color(_UiTheme.COLOR_KUNINGAN_DIM.r, _UiTheme.COLOR_KUNINGAN_DIM.g, _UiTheme.COLOR_KUNINGAN_DIM.b, 0.45)
+		var ring_col := Color(_UiTheme.COLOR_KUNINGAN_DIM.r, _UiTheme.COLOR_KUNINGAN_DIM.g, _UiTheme.COLOR_KUNINGAN_DIM.b, 0.58)
+		var inner_col := Color(_UiTheme.COLOR_RIMBA_HI.r, _UiTheme.COLOR_RIMBA_HI.g, _UiTheme.COLOR_RIMBA_HI.b, 0.72)
+		for sdef in socket_defs:
+			var sc: Vector2 = sdef[2] + Vector2(21.0, 21.0)
+			radial_canvas.draw_line(c, sc, spoke_col, 1.5, false)
+		radial_canvas.draw_arc(c, 84.0, 0.0, TAU, 48, ring_col, 1.5, false)
+		radial_canvas.draw_arc(c, 64.0, 0.0, TAU, 40, inner_col, 1.0, false)
+		for ang in [0.0, PI * 0.5, PI, PI * 1.5]:
+			var dir := Vector2(cos(ang), sin(ang))
+			radial_canvas.draw_line(c + dir * 79.0, c + dir * 89.0, _UiTheme.COLOR_KUNINGAN, 1.5, false)
+	)
+
+	var paperdoll := TextureRect.new()
+	paperdoll.texture = _UiTheme.get_paperdoll_texture()
+	paperdoll.position = Vector2(72, 60)
+	paperdoll.size = Vector2(96, 144)
+	paperdoll.custom_minimum_size = Vector2(96, 144)
+	paperdoll.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	paperdoll.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	paperdoll.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	paperdoll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	radial_canvas.add_child(paperdoll)
+
+	for sdef in socket_defs:
+		var eq_key: String = sdef[0]
+		var eq_cap: String = sdef[1]
+		var eq_pos: Vector2 = sdef[2]
+		var ebtn := Button.new()
+		ebtn.position = eq_pos
+		ebtn.size = Vector2(42, 42)
+		ebtn.custom_minimum_size = Vector2(42, 42)
+		ebtn.focus_mode = Control.FOCUS_NONE
+		ebtn.clip_text = true
+		ebtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ebtn.expand_icon = true
+		ebtn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ebtn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+		ebtn.add_theme_constant_override("icon_max_width", 26)
+		ebtn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ebtn.text = ""
+		ebtn.add_theme_stylebox_override("normal", _style_slot_socket)
+		ebtn.add_theme_stylebox_override("hover", _style_slot_hover)
+		ebtn.add_theme_stylebox_override("pressed", _style_slot_active)
+		ebtn.pressed.connect(_on_unequip_pressed.bind(eq_key))
+		ebtn.mouse_entered.connect(_on_equip_slot_hover.bind(eq_key))
+		ebtn.mouse_exited.connect(_hide_tooltip)
+		radial_canvas.add_child(ebtn)
+
+		var cap := Label.new()
+		cap.text = eq_cap
+		cap.position = Vector2(eq_pos.x - 7.0, eq_pos.y + 42.0)
+		cap.size = Vector2(56.0, 12.0)
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap.clip_text = true
+		cap.add_theme_font_size_override("font_size", 9)
+		cap.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+		cap.add_theme_color_override("font_outline_color", _UiTheme.COLOR_OUTLINE)
+		cap.add_theme_constant_override("outline_size", 2)
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		radial_canvas.add_child(cap)
+
+		_equip_buttons[eq_key] = ebtn
+		_equip_desc_labels[eq_key] = cap
+	left_vbox.add_child(radial_canvas)
+
+	var sum_panel := PanelContainer.new()
+	sum_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sum_panel.add_theme_stylebox_override("panel", _style_skill_card)
+	_equip_summary_label = Label.new()
+	_equip_summary_label.text = "Tambang 1.00x • Tebang 1.00x\nGali 1.00x • Lava -0%\nPanas +0 • Dingin +0 • Hujan 0%"
+	_equip_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_equip_summary_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_equip_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_equip_summary_label.clip_text = true
+	_equip_summary_label.add_theme_font_size_override("font_size", 10)
+	_equip_summary_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	sum_panel.add_child(_equip_summary_label)
+	left_vbox.add_child(sum_panel)
+
+	# --- MIDDLE COLUMN (172px): Live STATS card + vertical category tabs + URUTKAN button ---
+	var mid_col := VBoxContainer.new()
+	mid_col.custom_minimum_size = Vector2(172, 0)
+	mid_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_col.add_theme_constant_override("separation", 8)
+	body_hbox.add_child(mid_col)
+
+	var stats_card := PanelContainer.new()
+	stats_card.add_theme_stylebox_override("panel", _style_column_box)
+	var stats_vbox := VBoxContainer.new()
+	stats_vbox.add_theme_constant_override("separation", 5)
+	stats_card.add_child(stats_vbox)
+
+	var st_hdr := Label.new()
+	st_hdr.text = "STATS"
+	st_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	st_hdr.add_theme_font_size_override("font_size", 11)
+	st_hdr.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
+	stats_vbox.add_child(st_hdr)
+
+	var st_div := ColorRect.new()
+	st_div.custom_minimum_size = Vector2(0, 1)
+	st_div.color = _UiTheme.COLOR_KUNINGAN_DIM
+	st_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stats_vbox.add_child(st_div)
+
+	_menu_stat_labels.clear()
+	var stat_defs: Array = [
+		["hp", "hp", "HP", "100"],
+		["hunger", "lapar", "Lapar", "100"],
+		["thirst", "haus", "Haus", "100"],
+		["temp", "suhu", "Suhu", "52°"],
+		["stamina", "stamina", "Stamina", "100"],
+	]
+	for stdef in stat_defs:
+		var srow := HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 6)
+		var sico := TextureRect.new()
+		sico.texture = _UiTheme.get_texture(stdef[1])
+		sico.custom_minimum_size = Vector2(14, 14)
+		sico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		sico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		srow.add_child(sico)
+		var sname := Label.new()
+		sname.text = stdef[2]
+		sname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sname.add_theme_font_size_override("font_size", 11)
+		sname.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+		srow.add_child(sname)
+		var sval := Label.new()
+		sval.text = stdef[3]
+		sval.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		sval.add_theme_font_size_override("font_size", 11)
+		sval.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+		srow.add_child(sval)
+		stats_vbox.add_child(srow)
+		_menu_stat_labels[stdef[0]] = sval
+	mid_col.add_child(stats_card)
+
+	var menu_hdr := Label.new()
+	menu_hdr.text = "MENU"
+	menu_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu_hdr.add_theme_font_size_override("font_size", 10)
+	menu_hdr.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	mid_col.add_child(menu_hdr)
+
+	var tab_col := VBoxContainer.new()
+	tab_col.add_theme_constant_override("separation", 6)
+	var tab_defs: Array = [
+		["TAS", "tab_tas"],
+		["CRAFT", "tab_craft"],
+		["SKILL", "tab_skill"],
+	]
+	for i in range(tab_defs.size()):
 		var tbtn := Button.new()
-		tbtn.text = tab_names[i]
+		tbtn.text = tab_defs[i][0]
+		tbtn.icon = _UiTheme.get_texture(tab_defs[i][1])
+		tbtn.expand_icon = true
+		tbtn.add_theme_constant_override("icon_max_width", 18)
+		tbtn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		tbtn.focus_mode = Control.FOCUS_NONE
-		tbtn.custom_minimum_size = Vector2(210, 30)
-		tbtn.add_theme_font_size_override("font_size", 13)
-		_apply_button_theme(tbtn, true)
+		tbtn.custom_minimum_size = Vector2(172, 34)
+		tbtn.add_theme_font_size_override("font_size", 12)
+		_apply_button_theme(tbtn, false)
 		tbtn.pressed.connect(set_bag_tab.bind(i))
-		tab_bar.add_child(tbtn)
+		tab_col.add_child(tbtn)
 		_tab_buttons.append(tbtn)
-	main_vbox.add_child(tab_bar)
+	mid_col.add_child(tab_col)
+
+	var mid_spacer := Control.new()
+	mid_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mid_col.add_child(mid_spacer)
+
+	_sort_btn = Button.new()
+	_sort_btn.text = "URUTKAN →"
+	_sort_btn.focus_mode = Control.FOCUS_NONE
+	_sort_btn.custom_minimum_size = Vector2(172, 34)
+	_sort_btn.add_theme_font_size_override("font_size", 12)
+	_apply_button_theme(_sort_btn, true)
+	_sort_btn.pressed.connect(_on_sort_storage_pressed)
+	mid_col.add_child(_sort_btn)
+
+	# --- RIGHT COLUMN (expand_fill ~496px outer / ~484px inner): Active tab content ---
+	var right_panel := PanelContainer.new()
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_panel.add_theme_stylebox_override("panel", _style_column_box)
+	body_hbox.add_child(right_panel)
+
+	var right_stack := VBoxContainer.new()
+	right_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_panel.add_child(right_stack)
 
 	# --- TAB 0: TAS ---
 	var tab_bag := VBoxContainer.new()
-	tab_bag.add_theme_constant_override("separation", 6)
+	tab_bag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_bag.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tab_bag.add_theme_constant_override("separation", 5)
+
 	var bag_hint := Label.new()
-	bag_hint.text = "Arahkan kursor untuk detail • Klik alat/armor langsung pasang • Klik 2 slot untuk tukar"
+	bag_hint.text = "Klik alat/armor untuk pasang • Klik 2 slot untuk tukar"
 	bag_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bag_hint.add_theme_font_size_override("font_size", 12)
+	bag_hint.clip_text = true
+	bag_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	bag_hint.add_theme_font_size_override("font_size", 10)
 	bag_hint.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
 	tab_bag.add_child(bag_hint)
 
 	var storage_center := CenterContainer.new()
 	var storage_grid := GridContainer.new()
 	storage_grid.columns = 8
-	storage_grid.add_theme_constant_override("h_separation", 6)
-	storage_grid.add_theme_constant_override("v_separation", 6)
+	storage_grid.add_theme_constant_override("h_separation", 5)
+	storage_grid.add_theme_constant_override("v_separation", 5)
 	storage_center.add_child(storage_grid)
 	tab_bag.add_child(storage_center)
 
 	var sep_center := CenterContainer.new()
 	var sep_bar := ColorRect.new()
-	sep_bar.custom_minimum_size = Vector2(426, 2)
-	sep_bar.color = _UiTheme.COLOR_EMAS_DIM
+	sep_bar.custom_minimum_size = Vector2(419, 2)
+	sep_bar.color = _UiTheme.COLOR_KUNINGAN_DIM
 	sep_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sep_center.add_child(sep_bar)
 	tab_bag.add_child(sep_center)
 
+	var hb_lbl := Label.new()
+	hb_lbl.text = "HOTBAR (1–8)"
+	hb_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hb_lbl.add_theme_font_size_override("font_size", 10)
+	hb_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
+	tab_bag.add_child(hb_lbl)
+
 	var hb_center := CenterContainer.new()
 	var hb_grid := GridContainer.new()
 	hb_grid.columns = 8
-	hb_grid.add_theme_constant_override("h_separation", 6)
-	hb_grid.add_theme_constant_override("v_separation", 6)
+	hb_grid.add_theme_constant_override("h_separation", 5)
+	hb_grid.add_theme_constant_override("v_separation", 5)
 	hb_center.add_child(hb_grid)
 	tab_bag.add_child(hb_center)
 
@@ -819,18 +1129,23 @@ func _build_unified_bag_panel(root: Control) -> void:
 
 	_creative_section = VBoxContainer.new()
 	_creative_section.visible = false
-	_creative_section.add_theme_constant_override("separation", 4)
+	_creative_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_creative_section.add_theme_constant_override("separation", 3)
 	var cat_title := Label.new()
-	cat_title.text = "Katalog Kreatif Nusantara (Klik untuk taruh di slot hotbar aktif)"
+	cat_title.text = "Katalog Kreatif (Klik untuk taruh di hotbar aktif)"
 	cat_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cat_title.add_theme_font_size_override("font_size", 11)
-	cat_title.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	cat_title.clip_text = true
+	cat_title.add_theme_font_size_override("font_size", 10)
+	cat_title.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
 	_creative_section.add_child(cat_title)
 
 	var cat_scroll := ScrollContainer.new()
-	cat_scroll.custom_minimum_size = Vector2(780, 102)
+	cat_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cat_scroll.custom_minimum_size = Vector2(468, 108)
+	cat_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cat_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var cat_grid := GridContainer.new()
-	cat_grid.columns = 8
+	cat_grid.columns = 5
 	cat_grid.add_theme_constant_override("h_separation", 4)
 	cat_grid.add_theme_constant_override("v_separation", 4)
 	var catalog_ids: Array[int] = []
@@ -842,7 +1157,7 @@ func _build_unified_bag_panel(root: Control) -> void:
 	_creative_catalog_count = catalog_ids.size()
 	for bid in catalog_ids:
 		var cbtn := Button.new()
-		cbtn.custom_minimum_size = Vector2(92, 28)
+		cbtn.custom_minimum_size = Vector2(86, 26)
 		cbtn.clip_text = true
 		cbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		cbtn.icon = _Assets.get_item_icon(bid)
@@ -860,32 +1175,34 @@ func _build_unified_bag_panel(root: Control) -> void:
 	cat_scroll.add_child(cat_grid)
 	_creative_section.add_child(cat_scroll)
 	tab_bag.add_child(_creative_section)
-	main_vbox.add_child(tab_bag)
+	right_stack.add_child(tab_bag)
 	_tab_contents.append(tab_bag)
 
 	# --- TAB 1: CRAFT & TEMPA ---
 	var tab_craft := VBoxContainer.new()
 	tab_craft.visible = false
-	tab_craft.add_theme_constant_override("separation", 6)
+	tab_craft.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_craft.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tab_craft.add_theme_constant_override("separation", 5)
 
-	var craft_top := HBoxContainer.new()
-	craft_top.add_theme_constant_override("separation", 12)
 	_forge_status_label = Label.new()
 	_forge_status_label.text = "Mode: Kerajinan Tangan"
-	_forge_status_label.add_theme_font_size_override("font_size", 12)
-	craft_top.add_child(_forge_status_label)
+	_forge_status_label.clip_text = true
+	_forge_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_forge_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_forge_status_label.add_theme_font_size_override("font_size", 11)
+	tab_craft.add_child(_forge_status_label)
 
 	_catalyst_check = CheckBox.new()
 	_catalyst_check.text = "Katalis Batu Pusaka (+Langka/Pusaka)"
 	_catalyst_check.focus_mode = Control.FOCUS_NONE
-	_catalyst_check.add_theme_font_size_override("font_size", 12)
-	_catalyst_check.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	_catalyst_check.add_theme_font_size_override("font_size", 11)
+	_catalyst_check.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
 	_catalyst_check.toggled.connect(func(_v: bool) -> void: _refresh_craft_list())
-	craft_top.add_child(_catalyst_check)
-	tab_craft.add_child(craft_top)
+	tab_craft.add_child(_catalyst_check)
 
 	var filter_bar := HBoxContainer.new()
-	filter_bar.add_theme_constant_override("separation", 6)
+	filter_bar.add_theme_constant_override("separation", 5)
 	var filter_defs: Array = [
 		["all", "Semua"],
 		["craftable", "Bisa Dibuat"],
@@ -897,7 +1214,9 @@ func _build_unified_bag_panel(root: Control) -> void:
 		var fbtn := Button.new()
 		fbtn.text = fdef[1]
 		fbtn.focus_mode = Control.FOCUS_NONE
-		fbtn.custom_minimum_size = Vector2(110, 26)
+		fbtn.custom_minimum_size = Vector2(96, 24)
+		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fbtn.clip_text = true
 		fbtn.add_theme_font_size_override("font_size", 11)
 		_apply_button_theme(fbtn, false)
 		fbtn.pressed.connect(set_craft_filter.bind(fkey))
@@ -907,40 +1226,49 @@ func _build_unified_bag_panel(root: Control) -> void:
 
 	_forge_progress_row = HBoxContainer.new()
 	_forge_progress_row.add_theme_constant_override("separation", 8)
-	_forge_progress_row.custom_minimum_size = Vector2(785, 20)
+	_forge_progress_row.custom_minimum_size = Vector2(476, 20)
 	_forge_progress_bar = ProgressBar.new()
 	_forge_progress_bar.min_value = 0.0
 	_forge_progress_bar.max_value = 1.0
 	_forge_progress_bar.value = 0.0
 	_forge_progress_bar.show_percentage = false
-	_forge_progress_bar.custom_minimum_size = Vector2(260, 12)
+	_forge_progress_bar.custom_minimum_size = Vector2(180, 12)
 	_forge_progress_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_forge_progress_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_EMAS_DIM, 1, 0))
-	_forge_progress_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(_UiTheme.COLOR_EMAS, Color(0, 0, 0, 0), 0, 0))
+	_forge_progress_bar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_KUNINGAN_DIM, 1, 0))
+	_forge_progress_bar.add_theme_stylebox_override("fill", _UiTheme.make_flat_style(_UiTheme.COLOR_KUNINGAN, Color(0, 0, 0, 0), 0, 0))
 	_forge_progress_bar.visible = false
 	_forge_progress_row.add_child(_forge_progress_bar)
 	_forge_progress_label = Label.new()
 	_forge_progress_label.text = ""
+	_forge_progress_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_forge_progress_label.clip_text = true
+	_forge_progress_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_forge_progress_label.add_theme_font_size_override("font_size", 11)
-	_forge_progress_label.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
+	_forge_progress_label.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
 	_forge_progress_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_forge_progress_row.add_child(_forge_progress_label)
 	tab_craft.add_child(_forge_progress_row)
 
-	var r_scroll := ScrollContainer.new()
-	r_scroll.custom_minimum_size = Vector2(785, 276)
+	_craft_scroll = ScrollContainer.new()
+	_craft_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_craft_scroll.custom_minimum_size = Vector2(476, 280)
+	_craft_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_craft_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var r_vbox := VBoxContainer.new()
+	r_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r_vbox.add_theme_constant_override("separation", 4)
-	r_scroll.add_child(r_vbox)
+	_craft_scroll.add_child(r_vbox)
 	for rec in _Recipes.get_all_recipes():
 		var row_panel := PanelContainer.new()
-		row_panel.add_theme_stylebox_override("panel", _UiTheme.make_flat_style(Color(0.14, 0.11, 0.08, 0.88), Color(0.32, 0.25, 0.16, 0.8), 1, 4))
+		row_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row_panel.add_theme_stylebox_override("panel", _style_recipe_row)
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
+		row.add_theme_constant_override("separation", 6)
 		row_panel.add_child(row)
 
 		var icon_rect := TextureRect.new()
-		icon_rect.custom_minimum_size = Vector2(26, 26)
+		icon_rect.custom_minimum_size = Vector2(24, 24)
+		icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -948,125 +1276,97 @@ func _build_unified_bag_panel(root: Control) -> void:
 		row.add_child(icon_rect)
 
 		var name_lbl := Label.new()
-		name_lbl.custom_minimum_size = Vector2(195, 26)
+		name_lbl.custom_minimum_size = Vector2(112, 24)
 		name_lbl.clip_text = true
 		name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		name_lbl.add_theme_font_size_override("font_size", 12)
+		name_lbl.add_theme_font_size_override("font_size", 11)
 		name_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
 		row.add_child(name_lbl)
 
-		var ing_box := HBoxContainer.new()
-		ing_box.custom_minimum_size = Vector2(395, 26)
+		var ing_box := HFlowContainer.new()
+		ing_box.custom_minimum_size = Vector2(0, 24)
 		ing_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ing_box.add_theme_constant_override("separation", 8)
+		ing_box.add_theme_constant_override("h_separation", 6)
+		ing_box.add_theme_constant_override("v_separation", 1)
 		row.add_child(ing_box)
 
 		var cbtn := Button.new()
-		cbtn.custom_minimum_size = Vector2(96, 26)
+		cbtn.custom_minimum_size = Vector2(64, 26)
+		cbtn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cbtn.clip_text = true
 		cbtn.focus_mode = Control.FOCUS_NONE
 		cbtn.text = "Tempa" if bool(rec.requires_forge) else "Buat"
-		cbtn.add_theme_font_size_override("font_size", 12)
+		cbtn.add_theme_font_size_override("font_size", 11)
 		_apply_button_theme(cbtn, bool(rec.requires_forge))
 		cbtn.pressed.connect(_on_craft_recipe_pressed.bind(str(rec.id)))
 		row.add_child(cbtn)
 
 		r_vbox.add_child(row_panel)
 		_recipe_rows.append({"recipe": rec, "row_node": row_panel, "icon": icon_rect, "name_lbl": name_lbl, "ing_box": ing_box, "btn": cbtn})
-	tab_craft.add_child(r_scroll)
-	main_vbox.add_child(tab_craft)
+	tab_craft.add_child(_craft_scroll)
+	right_stack.add_child(tab_craft)
 	_tab_contents.append(tab_craft)
 
-	# --- TAB 2: EQUIPMENT & SKILL ---
-	var tab_eq := VBoxContainer.new()
-	tab_eq.visible = false
-	tab_eq.add_theme_constant_override("separation", 8)
-
-	var eq_title := Label.new()
-	eq_title.text = "Slot Equipment Aktif (Klik slot terisi untuk melepas ke Tas)"
-	eq_title.add_theme_font_size_override("font_size", 13)
-	eq_title.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
-	tab_eq.add_child(eq_title)
-
-	var eq_grid := GridContainer.new()
-	eq_grid.columns = 3
-	eq_grid.add_theme_constant_override("h_separation", 10)
-	eq_grid.add_theme_constant_override("v_separation", 6)
-	var eq_meta: Array = [
-		["pickaxe", "Beliung (Tambang)"],
-		["axe", "Kapak (Tebang)"],
-		["shovel", "Sekop (Gali)"],
-		["head", "Kepala"],
-		["body", "Badan"],
-	]
-	for pair in eq_meta:
-		var key: String = pair[0]
-		var box := VBoxContainer.new()
-		box.custom_minimum_size = Vector2(248, 54)
-		var btn := Button.new()
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(244, 32)
-		btn.clip_text = true
-		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		btn.expand_icon = true
-		btn.add_theme_constant_override("icon_max_width", 20)
-		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		btn.add_theme_font_size_override("font_size", 11)
-		_apply_button_theme(btn, false)
-		btn.pressed.connect(_on_unequip_pressed.bind(key))
-		btn.mouse_entered.connect(_on_equip_slot_hover.bind(key))
-		btn.mouse_exited.connect(_hide_tooltip)
-		box.add_child(btn)
-		var dlbl := Label.new()
-		dlbl.clip_text = true
-		dlbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		dlbl.add_theme_font_size_override("font_size", 10)
-		dlbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
-		box.add_child(dlbl)
-		eq_grid.add_child(box)
-		_equip_buttons[key] = btn
-		_equip_desc_labels[key] = dlbl
-	tab_eq.add_child(eq_grid)
-
-	var sum_panel := PanelContainer.new()
-	sum_panel.add_theme_stylebox_override("panel", _style_pill)
-	_equip_summary_label = Label.new()
-	_equip_summary_label.text = "Stat Aktif: Tambang 1.00x • Tebang 1.00x • Gali 1.00x • Panas +0 • Dingin +0 • Hujan 0%"
-	_equip_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_equip_summary_label.add_theme_font_size_override("font_size", 11)
-	_equip_summary_label.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
-	sum_panel.add_child(_equip_summary_label)
-	tab_eq.add_child(sum_panel)
+	# --- TAB 2: SKILL ---
+	var tab_sk := VBoxContainer.new()
+	tab_sk.visible = false
+	tab_sk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_sk.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tab_sk.add_theme_constant_override("separation", 10)
 
 	var sk_title := Label.new()
-	sk_title.text = "Skill Nusantara (Lv 1–10: +5% cepat, -3% stamina/Lv, +10% bonus drop tiap 3 Lv)"
+	sk_title.text = "SKILL NUSANTARA"
 	sk_title.add_theme_font_size_override("font_size", 12)
-	sk_title.add_theme_color_override("font_color", _UiTheme.COLOR_EMAS)
-	tab_eq.add_child(sk_title)
+	sk_title.add_theme_color_override("font_color", _UiTheme.COLOR_KUNINGAN)
+	tab_sk.add_child(sk_title)
+
+	var sk_legend := Label.new()
+	sk_legend.text = "Lv 1–10: +5% kecepatan aksi & -3% stamina per Lv, +10% bonus drop tiap 3 Lv."
+	sk_legend.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sk_legend.add_theme_font_size_override("font_size", 10)
+	sk_legend.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	tab_sk.add_child(sk_legend)
 
 	for sid in [_Skills.SKILL_MENAMBANG, _Skills.SKILL_MENEBANG, _Skills.SKILL_BERTARUNG]:
-		var srow := HBoxContainer.new()
-		srow.add_theme_constant_override("separation", 10)
+		var scard := PanelContainer.new()
+		scard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scard.add_theme_stylebox_override("panel", _style_skill_card)
+		var scol := VBoxContainer.new()
+		scol.add_theme_constant_override("separation", 5)
+		scard.add_child(scol)
+
 		var slbl := Label.new()
-		slbl.custom_minimum_size = Vector2(460, 22)
-		slbl.add_theme_font_size_override("font_size", 12)
+		slbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slbl.clip_text = true
+		slbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		slbl.add_theme_font_size_override("font_size", 11)
 		slbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
-		srow.add_child(slbl)
+		scol.add_child(slbl)
+
 		var sbar := ProgressBar.new()
-		sbar.custom_minimum_size = Vector2(280, 14)
-		sbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sbar.custom_minimum_size = Vector2(0, 14)
+		sbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sbar.show_percentage = false
 		var sfill := _UiTheme.make_flat_style(_UiTheme.COLOR_BAMBU, Color(0, 0, 0, 0), 0, 0)
-		sbar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_EMAS_DIM, 1, 0))
+		sbar.add_theme_stylebox_override("background", _UiTheme.make_flat_style(_UiTheme.COLOR_BAR_BG, _UiTheme.COLOR_KUNINGAN_DIM, 1, 0))
 		sbar.add_theme_stylebox_override("fill", sfill)
-		srow.add_child(sbar)
-		tab_eq.add_child(srow)
+		scol.add_child(sbar)
+
+		tab_sk.add_child(scard)
 		_skill_labels[sid] = slbl
 		_skill_bars[sid] = sbar
 		_skill_fill_styles[sid] = sfill
 
-	main_vbox.add_child(tab_eq)
-	_tab_contents.append(tab_eq)
+	var sk_note := Label.new()
+	sk_note.text = "Tip: Slot perlengkapan radial & Pasif Aktif di panel kiri selalu aktif di semua tab. Klik slot terisi untuk melepas ke Tas."
+	sk_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sk_note.add_theme_font_size_override("font_size", 10)
+	sk_note.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	tab_sk.add_child(sk_note)
+
+	right_stack.add_child(tab_sk)
+	_tab_contents.append(tab_sk)
 
 	root.add_child(_bag_panel)
 
@@ -1184,6 +1484,68 @@ func _make_station_slot_cell(
 
 	parent.add_child(btn)
 	return {"btn": btn, "cnt": cnt_lbl}
+
+
+func _build_header_bar(
+	parent: VBoxContainer,
+	icon_key: String,
+	title_text: String,
+	subtitle_text: String,
+	close_cb: Callable
+) -> HBoxContainer:
+	var bar := PanelContainer.new()
+	bar.custom_minimum_size = Vector2(0, 38)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_theme_stylebox_override("panel", _style_header_bar if _style_header_bar != null else _UiTheme.make_nine_patch_style("header_bar", 4, 4))
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	bar.add_child(header)
+
+	if not icon_key.is_empty():
+		var ico := TextureRect.new()
+		ico.texture = _UiTheme.get_texture(icon_key)
+		ico.custom_minimum_size = Vector2(20, 20)
+		ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		header.add_child(ico)
+
+	var text_col := VBoxContainer.new()
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	text_col.add_theme_constant_override("separation", 0)
+	var title := Label.new()
+	title.text = title_text
+	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	text_col.add_child(title)
+	if not subtitle_text.is_empty():
+		var sub := Label.new()
+		sub.text = subtitle_text
+		sub.clip_text = true
+		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		sub.add_theme_font_size_override("font_size", 10)
+		sub.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+		text_col.add_child(sub)
+	header.add_child(text_col)
+
+	var close_btn := Button.new()
+	close_btn.text = "X"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.custom_minimum_size = Vector2(28, 24)
+	close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	close_btn.add_theme_font_size_override("font_size", 11)
+	_apply_button_theme(close_btn, false)
+	close_btn.pressed.connect(close_cb)
+	header.add_child(close_btn)
+
+	parent.add_child(bar)
+	return header
 
 
 func _build_panel_header(parent: VBoxContainer, title_text: String, close_cb: Callable) -> void:
@@ -1865,6 +2227,41 @@ func _on_equip_slot_hover(equip_key: String) -> void:
 	var vp := get_viewport()
 	var mpos: Vector2 = vp.get_mouse_position() if vp != null else Vector2(200.0, 200.0)
 	_show_tooltip_item(bid, int(eq.get("rarity", 0)), int(eq.get("passive_id", 0)), 1, mpos, true)
+
+
+func _on_passive_socket_hover(p_idx: int) -> void:
+	if not _bag_open or p_idx < 0 or p_idx >= _passive_socket_meta.size():
+		return
+	var meta: Dictionary = _passive_socket_meta[p_idx]
+	if meta.is_empty():
+		_hide_tooltip()
+		return
+	var pv: int = int(meta.get("passive_id", 0))
+	var bid: int = int(meta.get("block_id", _Blocks.UDARA))
+	var rv: int = int(meta.get("rarity", 0))
+	if pv == _Items.PASSIVE_NONE or bid == _Blocks.UDARA:
+		_hide_tooltip()
+		return
+	var txt: String = "Pasif: %s\n%s\nSumber: %s" % [
+		_Items.get_passive_name(pv),
+		_Items.get_passive_desc(pv),
+		_Items.get_display_name(bid, rv),
+	]
+	var vp := get_viewport()
+	var mpos: Vector2 = vp.get_mouse_position() if vp != null else Vector2(200.0, 200.0)
+	_show_tooltip_text(txt, mpos)
+
+
+func _on_sort_storage_pressed() -> void:
+	if inventory == null:
+		return
+	_hide_tooltip()
+	if inventory.sort_storage_slots():
+		_push_text_toast("sort", "Tas dirapikan")
+		if _sort_btn != null:
+			_flash_button(_sort_btn)
+	else:
+		_push_text_toast("sort", "Tas sudah rapi")
 
 
 func _animate_panel(panel: Control, open: bool, use_pause_process: bool = false) -> void:
@@ -2781,10 +3178,11 @@ func _refresh_all_panels() -> void:
 	_flush_pending_forge_deliveries()
 	_hide_tooltip()
 	_refresh_slots()
+	_refresh_survival_bars()
+	if _bag_open:
+		_refresh_equipment_and_skills()
 	if _bag_open and _active_tab == 1:
 		_refresh_craft_list()
-	elif _bag_open and _active_tab == 2:
-		_refresh_equipment_and_skills()
 	elif _chest_open:
 		_refresh_chest_panel()
 	elif _furnace_open:
@@ -2801,11 +3199,29 @@ func _refresh_survival_bars() -> void:
 	_thirst_bar.value = float(survival_stats.thirst)
 	var temp_val: float = float(survival_stats.temperature)
 	_temp_bar.value = temp_val
+	var temp_col: Color = compute_temp_bar_color(temp_val)
 	if _temp_fill_style != null:
-		_temp_fill_style.bg_color = compute_temp_bar_color(temp_val)
+		_temp_fill_style.bg_color = temp_col
 	_stamina_bar.value = float(survival_stats.stamina)
 	if _temp_label != null:
 		_temp_label.text = survival_stats.get_temp_status_id()
+	if not _menu_stat_labels.is_empty():
+		var hp_l: Label = _menu_stat_labels.get("hp", null)
+		var hu_l: Label = _menu_stat_labels.get("hunger", null)
+		var th_l: Label = _menu_stat_labels.get("thirst", null)
+		var te_l: Label = _menu_stat_labels.get("temp", null)
+		var st_l: Label = _menu_stat_labels.get("stamina", null)
+		if hp_l != null:
+			hp_l.text = str(int(round(float(survival_stats.hp))))
+		if hu_l != null:
+			hu_l.text = str(int(round(float(survival_stats.hunger))))
+		if th_l != null:
+			th_l.text = str(int(round(float(survival_stats.thirst))))
+		if te_l != null:
+			te_l.text = "%d°" % int(round(temp_val))
+			te_l.add_theme_color_override("font_color", temp_col)
+		if st_l != null:
+			st_l.text = str(int(round(float(survival_stats.stamina))))
 
 
 func _refresh_slots() -> void:
@@ -2947,7 +3363,7 @@ func _refresh_craft_list() -> void:
 		var rec: Dictionary = entry.recipe
 		var row_node: Control = entry.row_node
 		var name_lbl: Label = entry.name_lbl
-		var ing_box: HBoxContainer = entry.ing_box
+		var ing_box: Control = entry.ing_box
 		var btn: Button = entry.btn
 		var req_forge: bool = bool(rec.requires_forge)
 		var craftable: bool = _Recipes.can_craft(str(rec.id), inventory, at_forge, use_cat)
@@ -2976,7 +3392,7 @@ func _refresh_craft_list() -> void:
 			var ilbl := Label.new()
 			ilbl.text = "%s %d/%d" % [_Recipes.get_ingredient_label(ing), have, need]
 			ilbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			ilbl.add_theme_font_size_override("font_size", 11)
+			ilbl.add_theme_font_size_override("font_size", 10)
 			ilbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_OK if (is_creative or have >= need) else _UiTheme.COLOR_TEXT_MISSING)
 			ing_box.add_child(ilbl)
 		if is_creative:
@@ -2991,50 +3407,60 @@ func _refresh_craft_list() -> void:
 
 
 func _refresh_equipment_and_skills() -> void:
-	var labels_map := {"pickaxe": "Beliung", "axe": "Kapak", "shovel": "Sekop", "head": "Kepala", "body": "Badan"}
+	var labels_map := {"head": "KEPALA", "pickaxe": "BELIUNG", "axe": "KAPAK", "shovel": "SEKOP", "body": "BADAN"}
+	var active_passives: Array[Dictionary] = []
 	if inventory != null and inventory.has_method("get_equipment"):
 		for k in labels_map.keys():
 			var eq: Dictionary = inventory.get_equipment(k)
 			var btn: Button = _equip_buttons.get(k, null)
-			var dlbl: Label = _equip_desc_labels.get(k, null)
-			if btn == null or dlbl == null:
+			var cap: Label = _equip_desc_labels.get(k, null)
+			if btn == null or cap == null:
 				continue
 			var bid: int = int(eq.block_id)
+			btn.text = ""
+			cap.text = labels_map[k]
 			if bid == _Blocks.UDARA:
 				btn.icon = null
-				btn.text = "%s: (Kosong)" % labels_map[k]
-				btn.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
-				_apply_button_theme(btn, false)
-				dlbl.text = "Pasang dari tab Tas"
+				btn.add_theme_stylebox_override("normal", _style_slot_socket)
+				cap.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
 			else:
 				var rv: int = int(eq.get("rarity", 0))
 				var pv: int = int(eq.get("passive_id", 0))
 				btn.icon = _Assets.get_item_icon(bid)
-				btn.text = "%s: %s [Klik Lepas]" % [labels_map[k], _Items.get_display_name(bid, rv)]
-				var rcol: Color = _Items.get_rarity_color(rv)
-				btn.add_theme_color_override("font_color", rcol)
-				if rv >= _Items.RARITY_LANGKA:
-					btn.add_theme_stylebox_override("normal", _get_rarity_slot_style(rv))
-				else:
-					_apply_button_theme(btn, false)
-				var p_txt: String = "%s (%s)" % [_Items.get_passive_name(pv), _Items.get_passive_desc(pv)] if pv != 0 else "Efek Pasif: -"
-				dlbl.text = p_txt
+				btn.add_theme_stylebox_override("normal", _get_rarity_slot_style(rv) if rv >= _Items.RARITY_LANGKA else _style_slot_socket_active)
+				cap.add_theme_color_override("font_color", _Items.get_rarity_color(rv))
+				if pv != _Items.PASSIVE_NONE:
+					active_passives.append({"block_id": bid, "rarity": rv, "passive_id": pv})
 
 		if _equip_summary_label != null and inventory.has_method("get_equipment_modifiers"):
 			var m: Dictionary = inventory.get_equipment_modifiers()
 			var lava_red: int = int(round((1.0 - float(m.get("lava_dmg_mult", 1.0))) * 100.0))
 			_equip_summary_label.text = (
-				"Stat Aktif: Tambang %.2fx • Tebang %.2fx • Gali %.2fx • Panas +%d • Dingin +%d • Hujan %d%% • Lava -%d%%"
+				"Tambang %.2fx • Tebang %.2fx\nGali %.2fx • Lava -%d%%\nPanas +%d • Dingin +%d • Hujan %d%%"
 				% [
 					float(m.get("pickaxe_speed", 1.0)),
 					float(m.get("axe_speed", 1.0)),
 					float(m.get("shovel_speed", 1.0)),
+					lava_red,
 					int(m.get("heat_protect", 0.0)),
 					int(m.get("cold_protect", 0.0)),
 					int(round(float(m.get("rain_protect", 0.0)) * 100.0)),
-					lava_red,
 				]
 			)
+
+	for p_idx in range(_passive_socket_buttons.size()):
+		var pbtn: Button = _passive_socket_buttons[p_idx]
+		pbtn.text = ""
+		if p_idx < active_passives.size():
+			var pm: Dictionary = active_passives[p_idx]
+			var prv: int = int(pm.get("rarity", 0))
+			pbtn.icon = _Assets.get_item_icon(int(pm.get("block_id", _Blocks.UDARA)))
+			pbtn.add_theme_stylebox_override("normal", _get_rarity_slot_style(prv) if prv >= _Items.RARITY_LANGKA else _style_slot_socket_active)
+			_passive_socket_meta[p_idx] = pm
+		else:
+			pbtn.icon = null
+			pbtn.add_theme_stylebox_override("normal", _style_slot_socket)
+			_passive_socket_meta[p_idx] = {}
 
 	for sid in [_Skills.SKILL_MENAMBANG, _Skills.SKILL_MENEBANG, _Skills.SKILL_BERTARUNG]:
 		var slbl: Label = _skill_labels.get(sid, null)
@@ -3164,6 +3590,8 @@ func _process(delta: float) -> void:
 			fl.remaining = rem
 			if rem <= 0.0:
 				fbtn.scale = Vector2.ONE
+				if fbtn == _sort_btn:
+					_apply_button_theme(_sort_btn, true)
 				_slot_flashes.remove_at(fi)
 				flash_expired = true
 			else:
@@ -3431,3 +3859,43 @@ func trigger_dock_button_for_test(key: String) -> void:
 			_dock_bag_medallion.pressed.emit()
 	elif _dock_menu_buttons.has(key) and _dock_menu_buttons[key] != null:
 		(_dock_menu_buttons[key] as Button).pressed.emit()
+
+
+func get_bag_panel_width_for_test() -> float:
+	return (_bag_panel.offset_right - _bag_panel.offset_left) if _bag_panel != null else 0.0
+
+
+func trigger_sort_button_for_test() -> void:
+	if _sort_btn != null:
+		_sort_btn.pressed.emit()
+
+
+func get_passive_socket_count_for_test() -> int:
+	var n: int = 0
+	for i in range(_passive_socket_buttons.size()):
+		var meta: Dictionary = _passive_socket_meta[i] if i < _passive_socket_meta.size() else {}
+		if int(meta.get("passive_id", 0)) != _Items.PASSIVE_NONE and _passive_socket_buttons[i].icon != null:
+			n += 1
+	return n
+
+
+func are_craft_buttons_inside_panel_for_test() -> bool:
+	if _bag_panel == null or _craft_scroll == null or _recipe_rows.is_empty():
+		return false
+	var right_inner_limit: float = _craft_scroll.custom_minimum_size.x - 16.0
+	var panel_limit_w: float = get_bag_panel_width_for_test()
+	if _bag_panel.get_combined_minimum_size().x > panel_limit_w:
+		return false
+	for entry in _recipe_rows:
+		var rn: Control = entry.get("row_node", null)
+		var btn: Button = entry.get("btn", null)
+		if rn == null or btn == null:
+			return false
+		if rn.get_combined_minimum_size().x > right_inner_limit:
+			return false
+		if btn.get_combined_minimum_size().x > 70.0:
+			return false
+		if btn.size.x > 0.0 and _bag_panel.size.x > 0.0:
+			if btn.get_global_rect().end.x > _bag_panel.get_global_rect().end.x:
+				return false
+	return true

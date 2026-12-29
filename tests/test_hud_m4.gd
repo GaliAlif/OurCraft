@@ -907,3 +907,107 @@ func test_qian_kun_unified_dock_menu_badge_and_rarity() -> String:
 	if slot1_style != hud._style_slot_pusaka:
 		return "Expected inactive RARITY_PUSAKA hotbar slot 1 to use _style_slot_pusaka"
 	return "OK"
+
+
+func test_tatsu_three_column_menu_radial_equip_stats_and_sort() -> String:
+	var _Surv := preload("res://scripts/survival/survival_stats.gd")
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var surv = _Surv.new()
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.skill_system = sk
+	hud.survival_stats = surv
+	add_child(inv); add_child(sk); add_child(surv); add_child(hud)
+	hud._ready()
+
+	# 1. Bounds: 960px wide, bottom strictly clears Qian Kun dock top (552px).
+	var panel_w: float = hud.get_bag_panel_width_for_test()
+	var bag_bottom_648: float = 324.0 + hud.get_bag_panel_offset_bottom_for_test()
+
+	# 2. Equip BELIUNG_PUSAKA with PASSIVE_BELIUNG_BARA; verify radial slots & passive socket stay visible across tabs 0, 1, 2.
+	inv.add_item(_Items.BELIUNG_PUSAKA, 1, _Items.RARITY_PUSAKA, _Items.PASSIVE_BELIUNG_BARA)
+	inv.equip_from_slot(0)
+	hud._set_bag_open(true)
+	var eq_keys: Array[String] = ["head", "pickaxe", "axe", "shovel", "body"]
+	var equip_visible_all_tabs: bool = true
+	var tab1_gold_ok: bool = false
+	for t in range(3):
+		hud.set_bag_tab(t)
+		for k in eq_keys:
+			var eb: Button = hud._equip_buttons.get(k, null)
+			if eb == null or eb.focus_mode != Control.FOCUS_NONE:
+				equip_visible_all_tabs = false
+				continue
+			# SceneTree._initialize() runs before root enters tree, so check ancestor visibility chain to _bag_panel.
+			var cur: Node = eb
+			var reached_bag: bool = false
+			while cur != null:
+				if cur is CanvasItem and not (cur as CanvasItem).visible:
+					equip_visible_all_tabs = false
+					break
+				if hud._tab_contents.has(cur):
+					equip_visible_all_tabs = false
+					break
+				if cur == hud._bag_panel:
+					reached_bag = true
+					break
+				cur = cur.get_parent()
+			if not reached_bag:
+				equip_visible_all_tabs = false
+		if t == 1:
+			var t1_col: Color = hud._tab_buttons[1].get_theme_color("font_disabled_color")
+			tab1_gold_ok = t1_col.r > 0.90 and t1_col.g > 0.85
+
+	var passive_cnt: int = hud.get_passive_socket_count_for_test()
+
+	# 3. Craft rows & buttons fit strictly inside Tab 1 right column (~496px).
+	hud.set_bag_tab(1)
+	var craft_inside_ok: bool = hud.are_craft_buttons_inside_panel_for_test()
+
+	# 4. Sort button merges & sorts storage 8..31 while preserving hotbar 0..7 intact.
+	hud.set_bag_tab(0)
+	inv.clear_all()
+	inv.set_slot_creative(0, _Blocks.BATU)
+	inv.set_slot_creative(3, _Blocks.PASIR)
+	inv._slots[10] = {"block_id": _Blocks.BATU, "count": 5, "rarity": 0, "passive_id": 0}
+	inv._slots[14] = {"block_id": _Blocks.KAYU_TROPIS, "count": 2, "rarity": 0, "passive_id": 0}
+	inv._slots[20] = {"block_id": _Blocks.BATU, "count": 3, "rarity": 0, "passive_id": 0}
+	var hb0_before: int = int(inv.get_slot(0).block_id)
+	var hb3_before: int = int(inv.get_slot(3).block_id)
+	hud.trigger_sort_button_for_test()
+	hud._process(0.25)
+	var sort_style_restored: bool = hud._sort_btn != null and hud._sort_btn.get_theme_stylebox("normal") == hud._style_btn_accent
+	var hb_preserved: bool = int(inv.get_slot(0).block_id) == hb0_before and int(inv.get_slot(3).block_id) == hb3_before
+	var merged_batu: int = 0
+	var slot8_filled: bool = int(inv.get_slot(8).block_id) != _Blocks.UDARA
+	var slot20_cleared: bool = int(inv.get_slot(20).block_id) == _Blocks.UDARA
+	for si in range(8, 32):
+		var s: Dictionary = inv.get_slot(si)
+		if int(s.block_id) == _Blocks.BATU:
+			merged_batu += int(s.count)
+
+	# 5. Live STATS column updates when survival_stats changes.
+	surv.hp = 64.0
+	surv.stats_changed.emit()
+	var hp_lbl: Label = hud._menu_stat_labels.get("hp", null)
+	var hp_txt: String = hp_lbl.text if hp_lbl != null else ""
+
+	hud.queue_free(); surv.free(); sk.free(); inv.free()
+	if not is_equal_approx(panel_w, 960.0):
+		return "Expected _bag_panel width 960.0, got %.1f" % panel_w
+	if bag_bottom_648 >= 552.0:
+		return "Expected _bag_panel bottom at 648p < 552.0, got %.1f" % bag_bottom_648
+	if not equip_visible_all_tabs:
+		return "All 5 radial _equip_buttons must stay visible (FOCUS_NONE) on tabs 0, 1, and 2"
+	if passive_cnt < 1:
+		return "Expected >= 1 populated passive socket for PASSIVE_BELIUNG_BARA, got %d" % passive_cnt
+	if not tab1_gold_ok:
+		return "Vertical tab 1 must keep bright gold active font_disabled_color"
+	if not craft_inside_ok:
+		return "Tab 1 recipe rows/buttons overflow the right column width"
+	if not hb_preserved or not slot8_filled or not slot20_cleared or merged_batu != 8 or not sort_style_restored:
+		return "Sort button failed (hb=%s, s8=%s, s20_clear=%s, merged_batu=%d, style_ok=%s)" % [str(hb_preserved), str(slot8_filled), str(slot20_cleared), merged_batu, str(sort_style_restored)]
+	if not hp_txt.contains("64"):
+		return "Expected _menu_stat_labels['hp'] to show '64', got '%s'" % hp_txt
+	return "OK"
