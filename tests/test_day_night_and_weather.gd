@@ -106,3 +106,25 @@ func test_day_night_continuous_at_midnight_and_rain_not_brighter_at_night() -> S
 	if not is_equal_approx(night_storm_top.a, 1.0):
 		return "sky color alpha must be 1.0, got %.2f" % night_storm_top.a
 	return "OK"
+
+
+func test_skip_to_morning_advances_night_to_dawn() -> String:
+	var dn: Node = DayNightScript.new()
+	add_child(dn)
+	dn.time_of_day = 0.85
+	dn.day_count = 1
+	dn.skip_to_morning()
+	var t1: float = dn.time_of_day
+	var d1: int = dn.day_count
+
+	dn.time_of_day = 0.10
+	dn.skip_to_morning()
+	var t2: float = dn.time_of_day
+	var d2: int = dn.day_count
+	dn.queue_free()
+
+	if not is_equal_approx(t1, 0.25) or d1 != 2:
+		return "expected night 0.85 day 1 -> 0.25 day 2, got %.2f day %d" % [t1, d1]
+	if not is_equal_approx(t2, 0.25) or d2 != 2:
+		return "expected pre-dawn 0.10 day 2 -> 0.25 day 2, got %.2f day %d" % [t2, d2]
+	return "OK"

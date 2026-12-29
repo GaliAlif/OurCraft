@@ -1340,3 +1340,102 @@ func test_drag_move_merge_equip_and_drop_via_drag_or_button() -> String:
 	if bag_bottom_648 >= 552.0:
 		return "Adding BUANG button pushed Menu E into dock (bottom=%.1f)" % bag_bottom_648
 	return "OK"
+
+
+func test_death_overlay_modal_and_contextual_oxygen_bar() -> String:
+	var _Survival := preload("res://scripts/survival/survival_stats.gd")
+	var inv = _Inventory.new()
+	var stats = _Survival.new()
+	var player = _Player.new()
+	player.death_screen_enabled = true
+	player.inventory = inv
+	player.survival_stats = stats
+	var hud = _Hud.new()
+	hud.inventory = inv
+	hud.survival_stats = stats
+	hud.player_body = player
+	add_child(inv); add_child(stats); add_child(player); add_child(hud)
+	player._ready()
+	hud._ready()
+
+	var respawn_calls: Array[bool] = []
+	hud.respawn_confirmed.connect(func(drop_inv: bool) -> void:
+		respawn_calls.append(drop_inv)
+	)
+
+	# 1. Contextual Oxygen Bar hidden at 100%, visible at 50%, hidden in creative.
+	stats.oxygen = 100.0
+	stats.stats_changed.emit()
+	var oxy_hidden_full: bool = hud._oxygen_panel != null and not hud._oxygen_panel.visible
+
+	stats.oxygen = 50.0
+	stats.stats_changed.emit()
+	var oxy_vis_half: bool = hud._oxygen_panel != null and hud._oxygen_panel.visible
+	var oxy_val_half: float = hud._oxygen_bar.value if hud._oxygen_bar != null else -1.0
+
+	var oxy_clears_stats: bool = hud._oxygen_panel != null and hud._oxygen_panel.offset_bottom <= hud._stats_panel.offset_top
+	var stats_clears_dock: bool = hud._stats_panel.offset_bottom <= hud._hotbar_dock.offset_top
+	var hint_ok: bool = hud._hint_label.offset_top >= 44.0
+	var warn_ok: bool = hud._warning_banner.offset_top >= hud._hint_label.offset_top + 22.0
+	var bag_cnt_ok: bool = hud._bag_buttons.size() == 32
+
+	stats.set_creative_mode(true)
+	var oxy_hidden_creative: bool = hud._oxygen_panel != null and not hud._oxygen_panel.visible
+	stats.set_creative_mode(false)
+
+	# 2. Death Overlay Modal: opens cleanly above dock, default "Simpan Tas" -> drop_inventory=false.
+	hud.show_death_screen("Terjatuh dari ketinggian")
+	var open_1: bool = hud.is_death_screen_open()
+	var death_bottom_648: float = 324.0 + hud._death_panel.offset_bottom if hud._death_panel != null else 999.0
+	var cause_shown: bool = hud._death_cause_label != null and hud._death_cause_label.text.contains("Terjatuh dari ketinggian")
+	var default_keep: bool = hud._death_keep_bag_check != null and hud._death_keep_bag_check.button_pressed
+	if hud._death_respawn_btn != null:
+		hud._death_respawn_btn.pressed.emit()
+	var closed_after_click_1: bool = not hud.is_death_screen_open()
+
+	# 3. Unchecking "Simpan Tas" emits respawn_confirmed(true) and closes modal.
+	hud.show_death_screen("Tenggelam di dalam air")
+	if hud._death_keep_bag_check != null:
+		hud._death_keep_bag_check.button_pressed = false
+	if hud._death_respawn_btn != null:
+		hud._death_respawn_btn.pressed.emit()
+	var closed_after_click_2: bool = not hud.is_death_screen_open()
+
+	# 4. reset_session_ui hides death screen if open.
+	hud.show_death_screen("Test reset")
+	hud.reset_session_ui()
+	var closed_after_reset: bool = not hud.is_death_screen_open()
+
+	# 5. PlayerController death_screen_enabled + confirm_respawn(drop_inventory).
+	var died_causes: Array[String] = []
+	player.player_died.connect(func(c: String) -> void: died_causes.append(c))
+	inv.add_item(_Blocks.BATU, 5)
+	stats.apply_damage(999.0, "Terjatuh dari ketinggian", true)
+	var dead_flag_on: bool = player.is_dead
+	var dumped: Array[Dictionary] = player.confirm_respawn(true)
+	var dead_flag_off: bool = not player.is_dead
+	var inv_empty_after_drop: bool = inv.count_item(_Blocks.BATU) == 0
+
+	hud.queue_free(); player.queue_free(); stats.free(); inv.free()
+
+	if not oxy_hidden_full or not oxy_vis_half or not is_equal_approx(oxy_val_half, 50.0) or not oxy_hidden_creative:
+		return "Contextual oxygen bar visibility/value failed (full_hidden=%s half_vis=%s val=%.1f creative_hidden=%s)" % [
+			str(oxy_hidden_full), str(oxy_vis_half), oxy_val_half, str(oxy_hidden_creative),
+		]
+	if not oxy_clears_stats or not stats_clears_dock or not hint_ok or not warn_ok or not bag_cnt_ok:
+		return "HUD layout invariant broken (oxy_stats=%s stats_dock=%s hint=%s warn=%s bag=%s)" % [
+			str(oxy_clears_stats), str(stats_clears_dock), str(hint_ok), str(warn_ok), str(bag_cnt_ok),
+		]
+	if not open_1 or death_bottom_648 >= 552.0 or death_bottom_648 > 524.0 or not cause_shown or not default_keep:
+		return "Death modal open/bounds/cause/default failed (open=%s bot=%.1f cause=%s keep=%s)" % [
+			str(open_1), death_bottom_648, str(cause_shown), str(default_keep),
+		]
+	if not closed_after_click_1 or not closed_after_click_2 or not closed_after_reset:
+		return "Death modal close failed (c1=%s c2=%s reset=%s)" % [str(closed_after_click_1), str(closed_after_click_2), str(closed_after_reset)]
+	if respawn_calls != [false, true]:
+		return "Expected respawn_confirmed signals [false, true], got %s" % str(respawn_calls)
+	if died_causes != ["Terjatuh dari ketinggian"] or not dead_flag_on or not dead_flag_off or dumped.size() != 1 or not inv_empty_after_drop:
+		return "PlayerController death/confirm_respawn failed (causes=%s dead_on=%s dead_off=%s dumped=%d empty=%s)" % [
+			str(died_causes), str(dead_flag_on), str(dead_flag_off), dumped.size(), str(inv_empty_after_drop),
+		]
+	return "OK"

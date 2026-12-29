@@ -32,6 +32,13 @@ func advance_hours(hours: float) -> void:
 	_apply_atmosphere()
 
 
+func skip_to_morning() -> void:
+	if time_of_day >= 0.72:
+		day_count += 1
+	time_of_day = 0.25
+	_apply_atmosphere()
+
+
 func get_clock_string() -> String:
 	var total_mins: int = int(floor(time_of_day * 1440.0)) % 1440
 	var hh: int = int(total_mins / 60)

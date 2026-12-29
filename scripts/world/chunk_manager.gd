@@ -65,6 +65,8 @@ var _campfires: Dictionary = {} # Vector3i -> bool
 var _torches: Dictionary = {} # Vector3i -> bool
 var _last_campfire_pos: Vector3i = Vector3i.ZERO
 var _has_last_campfire: bool = false
+var _bed_spawn_pos: Vector3i = Vector3i.ZERO
+var _has_bed_spawn: bool = false
 var _station_light_pool: Array[OmniLight3D] = []
 var _active_station_lights: int = 0
 var _active_campfire_lights: int = 0
@@ -782,7 +784,48 @@ func is_near_lava(world_pos: Vector3, radius: int = 4) -> bool:
 	return false
 
 
+func set_bed_spawn(wpos: Vector3i) -> void:
+	_bed_spawn_pos = wpos
+	_has_bed_spawn = true
+
+
+func clear_bed_spawn_if_at(wpos: Vector3i) -> void:
+	if _has_bed_spawn and _bed_spawn_pos == wpos:
+		_has_bed_spawn = false
+
+
+func get_bed_spawn_snapshot() -> Array:
+	if not _has_bed_spawn:
+		return []
+	return [_bed_spawn_pos.x, _bed_spawn_pos.y, _bed_spawn_pos.z]
+
+
+func set_bed_spawn_from_snapshot(arr: Variant) -> void:
+	_has_bed_spawn = false
+	_bed_spawn_pos = Vector3i.ZERO
+	if not (arr is Array) or arr.size() != 3:
+		return
+	if not ((arr[0] is int or arr[0] is float) and (arr[1] is int or arr[1] is float) and (arr[2] is int or arr[2] is float)):
+		return
+	var pos := Vector3i(int(arr[0]), int(arr[1]), int(arr[2]))
+	if pos.y < 0 or pos.y >= _Math.CHUNK_H:
+		return
+	_bed_spawn_pos = pos
+	_has_bed_spawn = true
+
+
 func get_respawn_position(default_spawn: Vector3) -> Vector3:
+	if _has_bed_spawn:
+		var bpos: Vector3i = _bed_spawn_pos
+		var bcoord := _Math.world_to_chunk(bpos.x, bpos.z)
+		ensure_chunk_sync(bcoord)
+		var b_id: int = get_block_world(bpos)
+		var head1: int = get_block_world(bpos + Vector3i(0, 1, 0))
+		var head2: int = get_block_world(bpos + Vector3i(0, 2, 0))
+		if b_id == _Blocks.TIKAR_TIDUR and not _Blocks.is_solid(head1) and not _Blocks.is_solid(head2):
+			return Vector3(float(bpos.x) + 0.5, float(bpos.y) + 1.05, float(bpos.z) + 0.5)
+		_has_bed_spawn = false
+
 	if not _has_last_campfire or not _campfires.has(_last_campfire_pos):
 		return default_spawn
 	var cpos: Vector3i = _last_campfire_pos
@@ -829,6 +872,9 @@ func set_block_world(wpos: Vector3i, block_id: int, immediate: bool = false) -> 
 		_torches[wpos] = true
 	elif prev_id == _Blocks.OBOR_BAMBU:
 		_torches.erase(wpos)
+
+	if prev_id == _Blocks.TIKAR_TIDUR and block_id != _Blocks.TIKAR_TIDUR:
+		clear_bed_spawn_if_at(wpos)
 
 	if not _deltas.has(coord):
 		_deltas[coord] = {}
@@ -1014,6 +1060,8 @@ func reset_world(new_seed: int, delta_snapshot: Dictionary = {}, campfire_coords
 	_campfires.clear()
 	_torches.clear()
 	_has_last_campfire = false
+	_has_bed_spawn = false
+	_bed_spawn_pos = Vector3i.ZERO
 	_active_station_lights = 0
 	_active_campfire_lights = 0
 	for light in _station_light_pool:

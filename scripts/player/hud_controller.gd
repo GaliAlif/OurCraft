@@ -9,6 +9,7 @@ signal forge_started(world_pos: Vector3i, output_id: int, rarity: int)
 signal forge_completed(world_pos: Vector3i, output_id: int, rarity: int, passive_id: int)
 signal chest_panel_toggled(wpos: Vector3i, open: bool)
 signal item_drop_requested(item_id: int, count: int, rarity: int, passive_id: int)
+signal respawn_confirmed(drop_inventory: bool)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
@@ -139,7 +140,14 @@ var _vol_slider: HSlider
 var _vol_value_label: Label
 var _mute_check: CheckBox
 
+var _death_panel: PanelContainer
+var _death_cause_label: Label
+var _death_keep_bag_check: CheckBox
+var _death_respawn_btn: Button
+
 var _stats_panel: PanelContainer
+var _oxygen_panel: PanelContainer
+var _oxygen_bar: ProgressBar
 var _hp_bar: ProgressBar
 var _hunger_bar: ProgressBar
 var _thirst_bar: ProgressBar
@@ -185,6 +193,7 @@ var _bag_open: bool = false
 var _chest_open: bool = false
 var _furnace_open: bool = false
 var _pause_open: bool = false
+var _death_open: bool = false
 var _chest_pos: Vector3i = Vector3i.ZERO
 var _furnace_pos: Vector3i = Vector3i.ZERO
 var _furnace_last_in: Vector2i = Vector2i(-1, -1)
@@ -619,6 +628,28 @@ func _build_ui() -> void:
 	_stamina_bar = _make_icon_bar(s_hbox, "stamina", Color(0.82, 0.88, 0.28), 94.0)[1]
 	root.add_child(_stats_panel)
 
+	# Contextual Oxygen bar tucked above _stats_panel left edge (visible only when oxygen < 99.5).
+	_oxygen_panel = PanelContainer.new()
+	_oxygen_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_oxygen_panel.offset_left = -345; _oxygen_panel.offset_top = -120
+	_oxygen_panel.offset_right = -185; _oxygen_panel.offset_bottom = -98
+	_oxygen_panel.visible = false
+	_oxygen_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_oxygen_panel.add_theme_stylebox_override("panel", _style_stats_band)
+	var oxy_hbox := HBoxContainer.new()
+	oxy_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	oxy_hbox.add_theme_constant_override("separation", 5)
+	oxy_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_oxygen_panel.add_child(oxy_hbox)
+	var oxy_lbl := Label.new()
+	oxy_lbl.text = "O2"
+	oxy_lbl.add_theme_font_size_override("font_size", 10)
+	oxy_lbl.add_theme_color_override("font_color", Color(0.68, 0.92, 1.0, 1.0))
+	oxy_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	oxy_hbox.add_child(oxy_lbl)
+	_oxygen_bar = _make_icon_bar(oxy_hbox, "haus", Color(0.30, 0.80, 0.98), 98.0)[1]
+	root.add_child(_oxygen_panel)
+
 	# Aggregated toast pill feed (bottom-right, clears unified dock)
 	_toast_box = VBoxContainer.new()
 	_toast_box.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -820,6 +851,7 @@ func _build_ui() -> void:
 	_build_furnace_panel(root)
 	_build_forge_result_card(root)
 	_build_pause_panel(root)
+	_build_death_panel(root)
 
 
 func _build_unified_bag_panel(root: Control) -> void:
@@ -2084,6 +2116,121 @@ func _build_pause_panel(root: Control) -> void:
 	root.add_child(_pause_panel)
 
 
+func _build_death_panel(root: Control) -> void:
+	_death_panel = PanelContainer.new()
+	_death_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_death_panel.offset_left = -210; _death_panel.offset_top = -155
+	_death_panel.offset_right = 210; _death_panel.offset_bottom = 75
+	_death_panel.visible = false
+	_death_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_death_panel.add_theme_stylebox_override("panel", _style_panel_frame)
+
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 10)
+	_death_panel.add_child(dv)
+
+	var hdr_box := PanelContainer.new()
+	hdr_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_box.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hdr_box.add_theme_stylebox_override("panel", _style_header_bar)
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 8)
+	hdr_box.add_child(hdr_row)
+	var hdr_icon := TextureRect.new()
+	hdr_icon.texture = _UiTheme.get_texture("hp")
+	hdr_icon.custom_minimum_size = Vector2(20, 20)
+	hdr_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hdr_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	hdr_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	hdr_row.add_child(hdr_icon)
+	var hdr_txt := VBoxContainer.new()
+	hdr_txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_txt.add_theme_constant_override("separation", 0)
+	hdr_row.add_child(hdr_txt)
+	var title_lbl := Label.new()
+	title_lbl.text = "KAMU TUMBANG"
+	title_lbl.add_theme_font_size_override("font_size", 15)
+	title_lbl.add_theme_color_override("font_color", Color(0.98, 0.78, 0.62, 1.0))
+	hdr_txt.add_child(title_lbl)
+	var sub_lbl := Label.new()
+	sub_lbl.text = "Bangkit kembali di titik spawn terakhir"
+	sub_lbl.add_theme_font_size_override("font_size", 11)
+	sub_lbl.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_MUTED)
+	hdr_txt.add_child(sub_lbl)
+	dv.add_child(hdr_box)
+
+	var cause_box := PanelContainer.new()
+	cause_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cause_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cause_box.add_theme_stylebox_override("panel", _style_column_box)
+	_death_cause_label = Label.new()
+	_death_cause_label.text = "Kamu tumbang!"
+	_death_cause_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_death_cause_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_death_cause_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_death_cause_label.add_theme_font_size_override("font_size", 14)
+	_death_cause_label.add_theme_color_override("font_color", Color(0.98, 0.72, 0.66, 1.0))
+	cause_box.add_child(_death_cause_label)
+	dv.add_child(cause_box)
+
+	_death_keep_bag_check = CheckBox.new()
+	_death_keep_bag_check.text = "Simpan Tas"
+	_death_keep_bag_check.button_pressed = true
+	_death_keep_bag_check.focus_mode = Control.FOCUS_NONE
+	_death_keep_bag_check.add_theme_font_size_override("font_size", 13)
+	_death_keep_bag_check.add_theme_color_override("font_color", _UiTheme.COLOR_TEXT_WARM)
+	dv.add_child(_death_keep_bag_check)
+
+	_death_respawn_btn = Button.new()
+	_death_respawn_btn.text = "Bangun Kembali"
+	_death_respawn_btn.focus_mode = Control.FOCUS_NONE
+	_death_respawn_btn.custom_minimum_size = Vector2(360, 36)
+	_death_respawn_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_apply_button_theme(_death_respawn_btn, true)
+	_death_respawn_btn.pressed.connect(_on_death_respawn_pressed)
+	dv.add_child(_death_respawn_btn)
+
+	root.add_child(_death_panel)
+
+
+func show_death_screen(cause: String) -> void:
+	_hide_tooltip()
+	_close_bag_implicitly()
+	if _chest_open:
+		var prev_pos: Vector3i = _chest_pos
+		_chest_open = false
+		_animate_panel(_chest_panel, false)
+		chest_panel_toggled.emit(prev_pos, false)
+	if _furnace_open:
+		_furnace_open = false
+		_animate_panel(_furnace_panel, false)
+	if _pause_open:
+		_pause_open = false
+		_animate_panel(_pause_panel, false)
+		_set_tree_paused(false)
+	if _death_cause_label != null:
+		_death_cause_label.text = cause if not cause.is_empty() else "Kamu tumbang!"
+	_death_open = true
+	_animate_panel(_death_panel, true)
+	_sync_ui_cursor_state()
+
+
+func hide_death_screen() -> void:
+	_death_open = false
+	_animate_panel(_death_panel, false)
+	_sync_ui_cursor_state()
+
+
+func is_death_screen_open() -> bool:
+	return _death_open
+
+
+func _on_death_respawn_pressed() -> void:
+	var keep_bag: bool = _death_keep_bag_check == null or _death_keep_bag_check.button_pressed
+	hide_death_screen()
+	respawn_confirmed.emit(not keep_bag)
+
+
 func show_toast_message(msg: String) -> void:
 	_push_text_toast("msg_%d" % Time.get_ticks_msec(), msg)
 
@@ -2238,6 +2385,8 @@ func _on_dock_menu_hover(key: String, txt: String) -> void:
 
 
 func _on_dock_menu_pressed(key: String) -> void:
+	if _death_open:
+		return
 	_hide_tooltip()
 	if _dock_menu_buttons.has(key):
 		_pop_control(_dock_menu_buttons[key] as Control, 1.12, 0.14)
@@ -2267,7 +2416,7 @@ func _on_dock_menu_pressed(key: String) -> void:
 
 
 func _on_dock_bag_medallion_pressed() -> void:
-	if _pause_open:
+	if _pause_open or _death_open:
 		return
 	_hide_tooltip()
 	pulse_dock_medallion()
@@ -2643,9 +2792,9 @@ func _set_bag_open(open: bool) -> void:
 
 
 func _sync_ui_cursor_state() -> void:
-	var any_open: bool = _bag_open or _chest_open or _furnace_open or _pause_open
+	var any_open: bool = _bag_open or _chest_open or _furnace_open or _pause_open or _death_open
 	if _drag_drop_backdrop != null:
-		_drag_drop_backdrop.visible = (_bag_open or _chest_open or _furnace_open) and not _pause_open
+		_drag_drop_backdrop.visible = (_bag_open or _chest_open or _furnace_open) and not _pause_open and not _death_open
 	if not _bag_open:
 		_hovered_bag_slot = -1
 	if player_body != null:
@@ -2655,6 +2804,8 @@ func _sync_ui_cursor_state() -> void:
 
 
 func handle_escape_key() -> void:
+	if _death_open:
+		return
 	if _chest_open:
 		_set_chest_open(false)
 	elif _furnace_open:
@@ -2738,6 +2889,7 @@ func reset_session_ui() -> void:
 	_set_chest_open(false)
 	_set_furnace_open(false)
 	_set_bag_open(false)
+	hide_death_screen()
 	_forge_world_pos = Vector3i.ZERO
 	_has_forge_world_pos = false
 	_forced_forge_mode = false
@@ -3398,6 +3550,10 @@ func _refresh_survival_bars() -> void:
 	if _temp_fill_style != null:
 		_temp_fill_style.bg_color = temp_col
 	_stamina_bar.value = float(survival_stats.stamina)
+	if _oxygen_panel != null and _oxygen_bar != null:
+		var oxy_val: float = float(survival_stats.oxygen) if ("oxygen" in survival_stats) else 100.0
+		_oxygen_panel.visible = (not is_creative) and oxy_val < 99.5
+		_oxygen_bar.value = clampf(oxy_val, 0.0, 100.0)
 	if _temp_label != null:
 		_temp_label.text = survival_stats.get_temp_status_id()
 	if not _menu_stat_labels.is_empty():
@@ -3688,7 +3844,7 @@ func _input(event: InputEvent) -> void:
 		handle_escape_key()
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("toggle_inventory") and not _pause_open:
+	if event.is_action_pressed("toggle_inventory") and not _pause_open and not _death_open:
 		if _chest_open:
 			_set_chest_open(false)
 		elif _furnace_open:
@@ -3697,7 +3853,7 @@ func _input(event: InputEvent) -> void:
 			_set_bag_open(not _bag_open)
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("drop_item") and _bag_open and not _pause_open:
+	if event.is_action_pressed("drop_item") and _bag_open and not _pause_open and not _death_open:
 		var drop_all: bool = (event is InputEventWithModifiers) and ((event as InputEventWithModifiers).ctrl_pressed or (event as InputEventWithModifiers).shift_pressed)
 		var target_slot: int = _hovered_bag_slot if _hovered_bag_slot >= 0 else (_swap_source if _swap_source >= 0 else _selected_hotbar)
 		_drop_inventory_slot(target_slot, drop_all)
@@ -3838,7 +3994,7 @@ func _process(delta: float) -> void:
 	if _furnace_open and not _pause_open:
 		_update_furnace_live_ui(false)
 
-	var any_modal_open: bool = _bag_open or _chest_open or _furnace_open
+	var any_modal_open: bool = _bag_open or _chest_open or _furnace_open or _death_open
 	if _tooltip_panel != null and _tooltip_panel.visible and DisplayServer.get_name() != "headless":
 		var vp := get_viewport()
 		if vp != null:

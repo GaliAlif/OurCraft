@@ -16,6 +16,7 @@ signal cooking_done(wpos: Vector3i)
 signal station_interacted(wpos: Vector3i, kind: String)
 signal food_eaten()
 signal water_drunk()
+signal sleep_requested(wpos: Vector3i)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
@@ -40,6 +41,8 @@ const _CRACK_END_COLOR := Color(0.96, 0.24, 0.06, 0.52)
 @export var skill_system: Node
 @export var station_store: Node
 @export var dropped_item_manager: Node3D
+@export var mob_manager: Node3D
+@export var day_night: Node
 
 var _fallback_hotbar: Array[int] = []
 var _selected_slot: int = 0
@@ -178,10 +181,14 @@ func get_interact_prompt() -> String:
 			return "[F] Buka Tungku"
 		if hit_bid == _Blocks.MEJA_TEMPA:
 			return "[F] Buka Meja Tempa"
+		if hit_bid == _Blocks.TIKAR_TIDUR:
+			return "[F] Tidur / Set Titik Spawn"
 		if hit_bid == _Blocks.API_UNGGUN:
+			if selected == _Items.DAGING_MENTAH:
+				return "[F] Panggang Daging Mentah"
 			if selected == _Blocks.PADI_LIAR:
 				return "[F] Panggang Padi Liar"
-			return "[F] Api Unggun (Pegang Padi Liar)"
+			return "[F] Api Unggun (Pegang Padi/Daging)"
 	if _current_liquid_hit.get("hit", false) and int(_current_liquid_hit.get("block_id", _Blocks.UDARA)) == _Blocks.AIR:
 		if selected == _Items.TABUNG_AIR:
 			return "[F] Isi Tabung Air"
@@ -190,6 +197,8 @@ func get_interact_prompt() -> String:
 		return "[F] Minum Tabung Air"
 	if _Blocks.is_edible(selected):
 		return "[F] Makan %s" % _Blocks.get_name_id(selected)
+	if _Items.is_edible_item(selected):
+		return "[F] Makan %s" % _Items.get_item_name(selected)
 	return ""
 
 
@@ -612,16 +621,21 @@ func _try_eat_selected() -> bool:
 	if survival_stats == null or inventory == null:
 		return false
 	var bid: int = get_selected_block()
-	if not _Blocks.is_edible(bid):
+	var is_block_food: bool = _Blocks.is_edible(bid)
+	var is_item_food: bool = _Items.is_edible_item(bid)
+	if not is_block_food and not is_item_food:
 		return false
 	if not inventory.consume_slot(_selected_slot, 1):
 		return false
 	survival_stats.consume_food(bid)
 	food_eaten.emit()
+	var fname: String = _Blocks.get_name_id(bid) if is_block_food else _Items.get_item_name(bid)
+	var h_add: float = _Blocks.get_food_hunger(bid) if is_block_food else _Items.get_item_hunger(bid)
+	var t_add: float = _Blocks.get_food_thirst(bid) if is_block_food else _Items.get_item_thirst(bid)
 	interaction_feedback.emit("Makan %s (+%d Lapar%s)" % [
-		_Blocks.get_name_id(bid),
-		int(_Blocks.get_food_hunger(bid)),
-		(", +%d Haus" % int(_Blocks.get_food_thirst(bid))) if _Blocks.get_food_thirst(bid) > 0.0 else "",
+		fname,
+		int(h_add),
+		(", +%d Haus" % int(t_add)) if t_add > 0.0 else "",
 	])
 	return true
 
@@ -706,8 +720,36 @@ func _try_interact() -> void:
 			forge_opened.emit()
 			station_interacted.emit(hit_pos, "forge")
 			return
+		if hit_bid == _Blocks.TIKAR_TIDUR:
+			swing_triggered.emit()
+			if chunk_manager != null and chunk_manager.has_method("set_bed_spawn"):
+				chunk_manager.set_bed_spawn(hit_pos)
+			var is_night_now: bool = day_night != null and (
+				(day_night.has_method("is_night") and bool(day_night.is_night()))
+				or ("time_of_day" in day_night and float(day_night.time_of_day) >= 0.72)
+			)
+			if not is_night_now:
+				interaction_feedback.emit("Titik tidur disimpan (tidur hanya saat malam).")
+				return
+			if mob_manager != null and mob_manager.has_method("has_hostile_near") and player_body != null and bool(mob_manager.has_hostile_near(player_body.position, 8.0)):
+				interaction_feedback.emit("Tidak bisa tidur, ada monster di dekatmu!")
+				return
+			sleep_requested.emit(hit_pos)
+			return
 		if hit_bid == _Blocks.API_UNGGUN:
 			swing_triggered.emit()
+			if selected == _Items.DAGING_MENTAH and inventory != null:
+				var sl: Dictionary = inventory.get_slot(_selected_slot)
+				var frees_slot: bool = (not bool(inventory.creative_mode)) and int(sl.get("count", 0)) == 1
+				if not frees_slot and inventory.has_method("_has_space_for") and not bool(inventory._has_space_for(_Items.DAGING_PANGGANG, 1)):
+					interaction_feedback.emit("Tas penuh untuk Daging Panggang!")
+					return
+				if inventory.consume_slot(_selected_slot, 1):
+					inventory.add_item(_Items.DAGING_PANGGANG, 1)
+					cooking_done.emit(hit_pos)
+					station_interacted.emit(hit_pos, "campfire")
+					interaction_feedback.emit("Daging Panggang matang!")
+				return
 			if selected == _Blocks.PADI_LIAR and inventory != null:
 				if inventory.cook_rice_in_slot(_selected_slot):
 					cooking_done.emit(hit_pos)
@@ -715,7 +757,7 @@ func _try_interact() -> void:
 					interaction_feedback.emit("Memanggang: +1 Nasi Panggang")
 				return
 			station_interacted.emit(hit_pos, "campfire")
-			interaction_feedback.emit("Pegang Padi Liar lalu tekan F untuk memanggang")
+			interaction_feedback.emit("Pegang Padi Liar atau Daging Mentah lalu tekan F untuk memanggang")
 			return
 
 	# 1. Looking at Air (water): fill Tabung Air if held, else drink directly.
@@ -736,5 +778,5 @@ func _try_interact() -> void:
 		return
 
 	# 3. Holding edible food: eat it.
-	if _Blocks.is_edible(selected):
+	if _Blocks.is_edible(selected) or _Items.is_edible_item(selected):
 		_try_eat_selected()

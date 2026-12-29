@@ -250,8 +250,8 @@ func test_interact_prompt_matches_target_and_held_item() -> String:
 		return "Expected '[F] Buka Tungku', got '%s'" % p_furnace
 	if p_forge != "[F] Buka Meja Tempa":
 		return "Expected '[F] Buka Meja Tempa', got '%s'" % p_forge
-	if p_camp_empty != "[F] Api Unggun (Pegang Padi Liar)":
-		return "Expected '[F] Api Unggun (Pegang Padi Liar)', got '%s'" % p_camp_empty
+	if p_camp_empty != "[F] Api Unggun (Pegang Padi/Daging)":
+		return "Expected '[F] Api Unggun (Pegang Padi/Daging)', got '%s'" % p_camp_empty
 	if p_camp_rice != "[F] Panggang Padi Liar":
 		return "Expected '[F] Panggang Padi Liar', got '%s'" % p_camp_rice
 	if p_fill_tube != "[F] Isi Tabung Air":
@@ -699,4 +699,128 @@ func test_try_drop_selected_single_and_stack_emits_item_dropped() -> String:
 		]
 	if dropped.size() != 2 or dropped[0] != [_Blocks.BATU, 1, 0, 0] or dropped[1] != [_Blocks.BATU, 5, 0, 0] or swings.n != 2:
 		return "Unexpected drop events or swings: dropped=%s swings=%d" % [str(dropped), swings.n]
+	return "OK"
+
+
+class _MockMobManager extends Node3D:
+	var hostile_pos: Vector3 = Vector3(100.0, 20.0, 100.0)
+
+	func has_hostile_near(world_pos: Vector3, radius: float = 8.0) -> bool:
+		return hostile_pos.distance_to(world_pos) <= radius
+
+
+func test_tikar_tidur_sets_spawn_blocks_if_hostile_near_and_falls_back_when_broken() -> String:
+	var _DayNight := preload("res://scripts/survival/day_night_cycle.gd")
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	cm.render_distance = 3
+	var inv := _Inventory.new()
+	var stats := _Survival.new()
+	var dn: Node = _DayNight.new()
+	var mobs := _MockMobManager.new()
+	var body := CharacterBody3D.new()
+	body.position = Vector3(8.5, 21.0, 8.5)
+	var inter := InteractorScript.new()
+	inter.chunk_manager = cm
+	inter.inventory = inv
+	inter.survival_stats = stats
+	inter.day_night = dn
+	inter.mob_manager = mobs
+	inter.player_body = body
+	add_child(cm); add_child(inv); add_child(stats); add_child(dn); add_child(mobs); add_child(body); add_child(inter)
+
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+	var bed_pos := Vector3i(8, 20, 8)
+	cm.set_block_world(Vector3i(8, 19, 8), _Blocks.BATU)
+	cm.set_block_world(bed_pos, _Blocks.TIKAR_TIDUR)
+	cm.set_block_world(Vector3i(8, 21, 8), _Blocks.UDARA)
+	cm.set_block_world(Vector3i(8, 22, 8), _Blocks.UDARA)
+
+	var sleep_events: Array[Vector3i] = []
+	var feedbacks: Array[String] = []
+	var cook_events: Array[Vector3i] = []
+	var ate := {"n": 0}
+	inter.sleep_requested.connect(func(p: Vector3i) -> void: sleep_events.append(p))
+	inter.interaction_feedback.connect(func(m: String) -> void: feedbacks.append(m))
+	inter.cooking_done.connect(func(p: Vector3i) -> void: cook_events.append(p))
+	inter.food_eaten.connect(func() -> void: ate.n += 1)
+
+	inter._current_hit = {"hit": true, "block": bed_pos, "block_id": _Blocks.TIKAR_TIDUR}
+	var p_bed: String = inter.get_interact_prompt()
+
+	# 1. Daytime interact: sets bed spawn, does NOT emit sleep_requested.
+	dn.time_of_day = 0.50
+	inter._try_interact()
+	var snap_after_day: Array = cm.get_bed_spawn_snapshot()
+	var sleep_count_day: int = sleep_events.size()
+
+	# 2. Night with hostile at 5m: rejects sleep with "monster" feedback.
+	dn.time_of_day = 0.85
+	mobs.hostile_pos = Vector3(13.5, 21.0, 8.5)
+	feedbacks.clear()
+	inter._try_interact()
+	var sleep_count_hostile: int = sleep_events.size()
+	var hostile_msg: String = feedbacks[feedbacks.size() - 1] if not feedbacks.is_empty() else ""
+
+	# 3. Night with hostile at 12m: emits sleep_requested(Vector3i(8, 20, 8)).
+	mobs.hostile_pos = Vector3(20.5, 21.0, 8.5)
+	inter._try_interact()
+	var sleep_count_clear: int = sleep_events.size()
+	var sleep_target: Vector3i = sleep_events[0] if not sleep_events.is_empty() else Vector3i.ZERO
+
+	# 4. ChunkManager.get_respawn_position returns bed while intact, falls back when broken.
+	var fallback := Vector3(2.5, 30.0, 2.5)
+	var respawn_with_bed: Vector3 = cm.get_respawn_position(fallback)
+	cm.set_block_world(bed_pos, _Blocks.UDARA)
+	var snap_after_break: Array = cm.get_bed_spawn_snapshot()
+	var respawn_after_break: Vector3 = cm.get_respawn_position(fallback)
+
+	# 5. Cook DAGING_MENTAH -> DAGING_PANGGANG on API_UNGGUN and eat DAGING_PANGGANG.
+	var camp_pos := Vector3i(10, 20, 8)
+	cm.set_block_world(camp_pos, _Blocks.API_UNGGUN)
+	inv.clear_all()
+	inv.add_item(_Items.DAGING_MENTAH, 2)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": camp_pos, "block_id": _Blocks.API_UNGGUN}
+	var p_cook_meat: String = inter.get_interact_prompt()
+	feedbacks.clear()
+	inter._try_interact()
+	var raw_left: int = inv.count_item(_Items.DAGING_MENTAH)
+	var cooked_cnt: int = inv.count_item(_Items.DAGING_PANGGANG)
+	var cook_msg: String = feedbacks[feedbacks.size() - 1] if not feedbacks.is_empty() else ""
+
+	# Switch to DAGING_PANGGANG slot and eat it.
+	inv.clear_all()
+	inv.add_item(_Items.DAGING_PANGGANG, 1)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": false}
+	inter._current_liquid_hit = {"hit": false}
+	var p_eat_meat: String = inter.get_interact_prompt()
+	stats.hunger = 30.0
+	inter._try_interact()
+	var hunger_after_eat: float = stats.hunger
+	var cooked_after_eat: int = inv.count_item(_Items.DAGING_PANGGANG)
+
+	inter.queue_free(); body.queue_free(); mobs.queue_free(); dn.queue_free(); stats.free(); inv.free(); cm.queue_free()
+
+	if p_bed != "[F] Tidur / Set Titik Spawn":
+		return "Expected '[F] Tidur / Set Titik Spawn', got '%s'" % p_bed
+	if snap_after_day != [8, 20, 8] or sleep_count_day != 0:
+		return "Daytime TIKAR_TIDUR interact failed (snap=%s, sleeps=%d)" % [str(snap_after_day), sleep_count_day]
+	if sleep_count_hostile != 0 or not hostile_msg.to_lower().contains("monster"):
+		return "Hostile near bed must reject sleep with monster feedback (sleeps=%d, msg='%s')" % [sleep_count_hostile, hostile_msg]
+	if sleep_count_clear != 1 or sleep_target != bed_pos:
+		return "Clear night must emit sleep_requested(%s) (count=%d, target=%s)" % [str(bed_pos), sleep_count_clear, str(sleep_target)]
+	if not respawn_with_bed.is_equal_approx(Vector3(8.5, 21.05, 8.5)):
+		return "Expected bed respawn (8.5, 21.05, 8.5), got %s" % str(respawn_with_bed)
+	if not snap_after_break.is_empty() or not respawn_after_break.is_equal_approx(fallback):
+		return "Breaking TIKAR_TIDUR must clear bed spawn and fall back (snap=%s, pos=%s)" % [str(snap_after_break), str(respawn_after_break)]
+	if p_cook_meat != "[F] Panggang Daging Mentah":
+		return "Expected '[F] Panggang Daging Mentah', got '%s'" % p_cook_meat
+	if raw_left != 1 or cooked_cnt != 1 or cook_events.size() != 1 or cook_msg != "Daging Panggang matang!":
+		return "Cooking meat on campfire failed (raw=%d cooked=%d events=%d msg='%s')" % [raw_left, cooked_cnt, cook_events.size(), cook_msg]
+	if p_eat_meat != "[F] Makan Daging Panggang":
+		return "Expected '[F] Makan Daging Panggang', got '%s'" % p_eat_meat
+	if ate.n != 1 or cooked_after_eat != 0 or hunger_after_eat <= 30.0:
+		return "Eating DAGING_PANGGANG failed (ate=%d left=%d hunger=%.1f)" % [ate.n, cooked_after_eat, hunger_after_eat]
 	return "OK"

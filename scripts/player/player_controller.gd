@@ -6,6 +6,7 @@ signal respawned(msg: String)
 signal footstep_triggered(surface_block_id: int)
 signal landed_from_fall(fall_distance: float, damage_dealt: float)
 signal camera_mode_changed(is_third_person: bool)
+signal player_died(cause: String)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Biomes := preload("res://scripts/world/biome_registry.gd")
@@ -32,8 +33,10 @@ const KNOCKBACK_LOCK_SEC: float = 0.18
 @export var inventory: Node
 @export var day_night: Node
 @export var weather_system: Node
+@export var death_screen_enabled: bool = false
 
 var ui_open: bool = false
+var is_dead: bool = false
 var is_sheltered: bool = false
 var pause_handled_externally: bool = false
 var is_sneaking: bool = false
@@ -146,7 +149,7 @@ func _ready() -> void:
 	floor_snap_length = 0.2
 	floor_max_angle = deg_to_rad(46.0)
 	_fall_peak_y = position.y
-	if survival_stats != null and survival_stats.has_signal("player_fainted"):
+	if survival_stats != null and survival_stats.has_signal("player_fainted") and not survival_stats.player_fainted.is_connected(_on_player_fainted):
 		survival_stats.player_fainted.connect(_on_player_fainted)
 	if DisplayServer.get_name() != "headless":
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -381,6 +384,7 @@ func spawn_in_world() -> void:
 		_spawn_point = chunk_manager.initialize_spawn()
 		position = _spawn_point
 		velocity = Vector3.ZERO
+		is_dead = false
 		rotation.y = 0.0
 		_pitch = 0.0
 		reset_env_cache()
@@ -393,6 +397,19 @@ func spawn_in_world() -> void:
 
 
 func _on_player_fainted() -> void:
+	if death_screen_enabled:
+		is_dead = true
+		ui_open = true
+		velocity = Vector3.ZERO
+		if DisplayServer.get_name() != "headless":
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var cause: String = "Kamu tumbang!"
+		if survival_stats != null and "last_death_cause" in survival_stats:
+			var raw_cause: String = str(survival_stats.last_death_cause)
+			if not raw_cause.is_empty():
+				cause = raw_cause
+		player_died.emit(cause)
+		return
 	var target: Vector3 = _spawn_point
 	if chunk_manager != null and chunk_manager.has_method("get_respawn_position"):
 		target = chunk_manager.get_respawn_position(_spawn_point)
@@ -405,6 +422,32 @@ func _on_player_fainted() -> void:
 		survival_stats.reset_after_respawn()
 	var at_camp: bool = target.distance_to(_spawn_point) > 1.5
 	respawned.emit("Kamu pingsan! Bangun di %s (tas aman)" % ("Api Unggun" if at_camp else "Titik Awal"))
+
+
+func confirm_respawn(drop_inventory: bool = false) -> Array[Dictionary]:
+	var dropped: Array[Dictionary] = []
+	if drop_inventory and inventory != null and inventory.has_method("dump_all_items"):
+		dropped = inventory.dump_all_items()
+	var target: Vector3 = _spawn_point
+	if chunk_manager != null and chunk_manager.has_method("get_respawn_position"):
+		target = chunk_manager.get_respawn_position(_spawn_point)
+	if chunk_manager != null and chunk_manager.has_method("ensure_chunk_collision_at"):
+		chunk_manager.ensure_chunk_collision_at(target)
+	position = target
+	velocity = Vector3.ZERO
+	is_dead = false
+	ui_open = false
+	reset_env_cache()
+	if survival_stats != null and survival_stats.has_method("reset_after_respawn"):
+		survival_stats.reset_after_respawn()
+	if DisplayServer.get_name() != "headless":
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	var at_custom: bool = target.distance_to(_spawn_point) > 1.5
+	respawned.emit("Bangun kembali di %s%s" % [
+		"Titik Spawn" if at_custom else "Titik Awal",
+		" (tas dijatuhkan)" if drop_inventory else " (tas aman)",
+	])
+	return dropped
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -448,7 +491,7 @@ func _is_block_at(y_offset: float, block_id: int) -> bool:
 
 
 func _physics_process(delta: float) -> void:
-	if not _ready_for_physics:
+	if not _ready_for_physics or is_dead:
 		return
 
 	if position.y < -15.0:
