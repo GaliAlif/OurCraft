@@ -234,18 +234,27 @@ func test_unloaded_chunk_suspension_and_daylight_burn_roof_check() -> String:
 	mgr.auto_spawn_enabled = false
 	add_child(mgr)
 
+	# 1. Mob in unloaded chunk within DESPAWN_DIST stays suspended at exact y=20.0.
 	var suspended_id: int = mgr.spawn_mob(_MobReg.BABI_HUTAN, Vector3(50.0, 20.0, 50.0))
+	mgr.step_simulation(1.0, Vector3(42.0, 20.0, 42.0), false, true)
+	var susp_near_state: Dictionary = mgr.get_mob_state(suspended_id)
+	if susp_near_state.is_empty() or not is_equal_approx((susp_near_state.pos as Vector3).y, 20.0):
+		mgr.queue_free()
+		cm.queue_free()
+		return "Expected mob in unloaded chunk within DESPAWN_DIST to stay suspended at y=20.0, got %s" % str(susp_near_state)
+
+	# 2. Moving player > DESPAWN_DIST away despawns unloaded-chunk mob & recycles slot,
+	#    while loaded mobs undergo daylight burn with roof / leaf-canopy / fire-immune checks.
 	var exposed_hantu_id: int = mgr.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(0.0, 10.0, 0.0))
 	var shaded_hantu_id: int = mgr.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(6.0, 10.0, 0.0))
 	var canopy_hantu_id: int = mgr.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(-6.0, 10.0, 0.0))
 	var bara_id: int = mgr.spawn_mob(_MobReg.BARA_API, Vector3(12.0, 10.0, 0.0))
 
-	# Keep player far enough not to trigger melee aggro/movement out from under roof,
-	# while keeping all loaded mobs within DESPAWN_DIST (48m).
 	var player_pos := Vector3(6.0, 10.0, 28.0)
 	mgr.step_simulation(1.0, player_pos, false, true)
 
-	var susp_state: Dictionary = mgr.get_mob_state(suspended_id)
+	var susp_far_state: Dictionary = mgr.get_mob_state(suspended_id)
+	var active_after: int = mgr.get_active_mob_count()
 	var exposed_state: Dictionary = mgr.get_mob_state(exposed_hantu_id)
 	var shaded_state: Dictionary = mgr.get_mob_state(shaded_hantu_id)
 	var canopy_state: Dictionary = mgr.get_mob_state(canopy_hantu_id)
@@ -254,8 +263,8 @@ func test_unloaded_chunk_suspension_and_daylight_burn_roof_check() -> String:
 	mgr.queue_free()
 	cm.queue_free()
 
-	if susp_state.is_empty() or not is_equal_approx((susp_state.pos as Vector3).y, 20.0):
-		return "Expected mob in unloaded chunk to stay suspended at y=20.0, got %s" % str(susp_state)
+	if not susp_far_state.is_empty() or active_after != 4:
+		return "Expected unloaded-chunk mob beyond DESPAWN_DIST to despawn & free slot (state=%s, active=%d)" % [str(susp_far_state), active_after]
 	var exp_hp: float = float(exposed_state.get("hp", -1.0))
 	if absf(exp_hp - 32.0) > 0.25:
 		return "Expected open-sky HANTU_RIMBA to lose ~4.0 HP during 1.0s daylight (36 -> ~32), got %.3f" % exp_hp

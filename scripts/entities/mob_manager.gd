@@ -609,12 +609,13 @@ func _step_substep(dt: float, player_pos: Vector3, is_night: bool, is_creative: 
 			continue
 		var p: Vector3 = s.pos as Vector3
 
-		# Suspend gravity, AI, and despawn while in an unloaded chunk so mobs never fall into void.
-		if not _is_chunk_loaded_at(p):
-			continue
-
+		# Always recycle pool slots beyond DESPAWN_DIST even if the mob's chunk is unloaded.
 		if p.distance_to(player_pos) > DESPAWN_DIST:
 			_deactivate_slot(s)
+			continue
+
+		# Suspend gravity and AI while within range in an unloaded chunk so mobs never fall into void.
+		if not _is_chunk_loaded_at(p):
 			continue
 
 		var kind: int = int(s.kind)
