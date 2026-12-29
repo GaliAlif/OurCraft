@@ -4,19 +4,29 @@ extends RefCounted
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
 
-# Voxel Nusantara Hangat color palette
-const COLOR_JATI := Color(0.18, 0.13, 0.09, 0.96)
-const COLOR_JATI_MID := Color(0.26, 0.19, 0.13, 0.96)
-const COLOR_CANDI := Color(0.16, 0.15, 0.13, 0.92)
-const COLOR_EMAS := Color(0.85, 0.71, 0.34, 1.0)
-const COLOR_EMAS_DIM := Color(0.64, 0.52, 0.25, 0.92)
+# Jati-Rimba & Kuningan Antik color palette (v1.2)
+const COLOR_RIMBA := Color(0x1B / 255.0, 0x31 / 255.0, 0x20 / 255.0, 0.97)
+const COLOR_RIMBA_HI := Color(0x2B / 255.0, 0x4B / 255.0, 0x30 / 255.0, 1.0)
+const COLOR_CHARCOAL := Color(0x0D / 255.0, 0x11 / 255.0, 0x10 / 255.0, 0.96)
+const COLOR_SLOT_SLATE := Color(0x2D / 255.0, 0x32 / 255.0, 0x33 / 255.0, 1.0)
+const COLOR_SLOT_SLATE_HI := Color(0x44 / 255.0, 0x4B / 255.0, 0x4D / 255.0, 1.0)
+const COLOR_KUNINGAN := Color(0xD4 / 255.0, 0xAF / 255.0, 0x52 / 255.0, 1.0)
+const COLOR_KUNINGAN_DIM := Color(0x92 / 255.0, 0x74 / 255.0, 0x33 / 255.0, 1.0)
+const COLOR_OUTLINE := Color(0x05 / 255.0, 0x07 / 255.0, 0x08 / 255.0, 1.0)
+
+# Aligned legacy aliases so existing callers adopt the Jati-Rimba palette seamlessly
+const COLOR_JATI := COLOR_CHARCOAL
+const COLOR_JATI_MID := COLOR_RIMBA
+const COLOR_CANDI := COLOR_SLOT_SLATE
+const COLOR_EMAS := COLOR_KUNINGAN
+const COLOR_EMAS_DIM := COLOR_KUNINGAN_DIM
 const COLOR_BAMBU := Color(0.37, 0.61, 0.28, 1.0)
-const COLOR_TEXT_WARM := Color(0.96, 0.92, 0.80, 1.0)
-const COLOR_TEXT_MUTED := Color(0.75, 0.72, 0.64, 0.92)
+const COLOR_TEXT_WARM := Color(0xF5 / 255.0, 0xEA / 255.0, 0xCC / 255.0, 1.0)
+const COLOR_TEXT_MUTED := Color(0xAB / 255.0, 0xA8 / 255.0, 0x9D / 255.0, 1.0)
 const COLOR_TEXT_OK := Color(0.56, 0.85, 0.44, 1.0)
 const COLOR_TEXT_MISSING := Color(0.94, 0.54, 0.50, 1.0)
-const COLOR_BAR_BG := Color(0.09, 0.07, 0.06, 0.92)
-const COLOR_BORDER_DARK := Color(0.07, 0.05, 0.04, 0.98)
+const COLOR_BAR_BG := COLOR_CHARCOAL
+const COLOR_BORDER_DARK := COLOR_OUTLINE
 
 const UI_ASSETS: Array[String] = [
 	"panel_frame",
@@ -34,7 +44,19 @@ const UI_ASSETS: Array[String] = [
 	"senja",
 	"malam",
 	"hujan",
+	"header_bar",
+	"slot_socket",
+	"dock_frame",
+	"dock_divider",
+	"dock_medallion",
+	"tab_tas",
+	"tab_craft",
+	"tab_equip",
+	"tab_skill",
+	"tab_pause",
 ]
+
+const PAPERDOLL_ASSET_PATH := "res://assets/textures/ui/player_paperdoll.png"
 
 # Main-thread only cache (never touch from WorkerThreadPool).
 static var _tex_cache: Dictionary = {} # String -> Texture2D
@@ -63,6 +85,18 @@ static func get_texture(asset_name: String) -> Texture2D:
 		return null
 	var tex := ImageTexture.create_from_image(img)
 	_tex_cache[asset_name] = tex
+	return tex
+
+
+static func get_paperdoll_texture() -> Texture2D:
+	const CACHE_KEY := "__player_paperdoll__"
+	if _tex_cache.has(CACHE_KEY):
+		return _tex_cache[CACHE_KEY]
+	var img: Image = _load_png_image(PAPERDOLL_ASSET_PATH)
+	if img == null:
+		return null
+	var tex := ImageTexture.create_from_image(img)
+	_tex_cache[CACHE_KEY] = tex
 	return tex
 
 

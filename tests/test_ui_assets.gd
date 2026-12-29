@@ -5,15 +5,34 @@ const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
 
 
-func test_ui_theme_loads_all_15_textures() -> String:
-	if _UiTheme.UI_ASSETS.size() != 15:
-		return "Expected 15 UI_ASSETS entries, got %d" % _UiTheme.UI_ASSETS.size()
+func test_ui_theme_loads_all_25_textures() -> String:
+	if _UiTheme.UI_ASSETS.size() != 25:
+		return "Expected 25 UI_ASSETS entries, got %d" % _UiTheme.UI_ASSETS.size()
 	for key in _UiTheme.UI_ASSETS:
 		var tex: Texture2D = _UiTheme.get_texture(key)
 		if tex == null:
 			return "Missing UI texture for key: %s" % key
 		if tex.get_width() != 16 or tex.get_height() != 16:
 			return "Expected 16x16 UI texture for %s, got %dx%d" % [key, tex.get_width(), tex.get_height()]
+	return "OK"
+
+
+func test_paperdoll_and_jati_rimba_tokens() -> String:
+	var pd: Texture2D = _UiTheme.get_paperdoll_texture()
+	if pd == null:
+		return "Expected non-null paperdoll texture"
+	if pd.get_width() != 32 or pd.get_height() != 48:
+		return "Expected 32x48 paperdoll texture, got %dx%d" % [pd.get_width(), pd.get_height()]
+	if not (_UiTheme.COLOR_RIMBA.g > _UiTheme.COLOR_RIMBA.r):
+		return "Expected COLOR_RIMBA green > red, got %s" % str(_UiTheme.COLOR_RIMBA)
+	if not (_UiTheme.COLOR_KUNINGAN.r > _UiTheme.COLOR_KUNINGAN.b):
+		return "Expected COLOR_KUNINGAN red > blue, got %s" % str(_UiTheme.COLOR_KUNINGAN)
+	var dock_sb: StyleBox = _UiTheme.make_nine_patch_style("dock_frame", 4, 6)
+	if not (dock_sb is StyleBoxTexture):
+		return "Expected StyleBoxTexture for dock_frame 9-slice"
+	var header_sb: StyleBox = _UiTheme.make_nine_patch_style("header_bar", 4, 6)
+	if not (header_sb is StyleBoxTexture):
+		return "Expected StyleBoxTexture for header_bar 9-slice"
 	return "OK"
 
 
