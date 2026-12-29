@@ -68,7 +68,7 @@ func on_block_broken(wpos: Vector3i, broken_id: int) -> void:
 	var above_bid: int = int(chunk_manager.get_block_world(above))
 	if above_bid == _Blocks.BAMBU:
 		_queue_bamboo_collapse(wpos)
-	elif above_bid == _Blocks.PADI_LIAR:
+	elif above_bid == _Blocks.PADI_LIAR or above_bid == _Blocks.OBOR_BAMBU or above_bid == _Blocks.SEMAK_KERING:
 		_enqueue_felling(above)
 	elif _Blocks.is_falling_block(above_bid):
 		_enqueue_falling(above)

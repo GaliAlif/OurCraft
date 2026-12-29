@@ -259,3 +259,105 @@ func test_lava_emits_to_emissive_surface_no_collision() -> String:
 	if not is_equal_approx(max_y, 10.875):
 		return "expected lowered lava top at 10.875, got %f" % max_y
 	return "OK"
+
+
+func test_obor_bambu_emits_to_emissive_cutout_no_collision() -> String:
+	var empty_c = ChunkDataScript.new(Vector2i.ZERO)
+	var empty_mesh: Dictionary = ChunkMesherScript.build_mesh_data(empty_c, {})
+	if not empty_mesh.has("emissive_cutout"):
+		return "empty mesh data must include emissive_cutout key"
+
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.OBOR_BAMBU)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if not mesh.has("emissive_cutout"):
+		return "mesh data must include emissive_cutout surface for OBOR_BAMBU"
+	if mesh.emissive_cutout.verts.size() != 8 or mesh.emissive_cutout.indices.size() != 12:
+		return "expected 8 verts / 12 indices for OBOR_BAMBU, got %d / %d" % [
+			mesh.emissive_cutout.verts.size(), mesh.emissive_cutout.indices.size()
+		]
+	if mesh.opaque.verts.size() != 0 or mesh.cutout.verts.size() != 0 or mesh.translucent.verts.size() != 0 or mesh.emissive.verts.size() != 0:
+		return "OBOR_BAMBU must only emit to emissive_cutout surface"
+	if mesh.collision_faces.size() != 0:
+		return "OBOR_BAMBU must emit 0 collision faces"
+	var min_x: float = 999.0
+	var max_x: float = -999.0
+	var max_y: float = -999.0
+	for v in mesh.emissive_cutout.verts:
+		min_x = minf(min_x, v.x)
+		max_x = maxf(max_x, v.x)
+		max_y = maxf(max_y, v.y)
+	if max_y >= 10.9 or max_y <= 10.5 or (max_x - min_x) >= 0.6:
+		return "OBOR_BAMBU cross-quad size unexpected: width=%.2f max_y=%.2f" % [max_x - min_x, max_y]
+	var expected_uv: Vector2 = BlockRegistryScript.tile_uv_rect(40).position
+	if not mesh.emissive_cutout.uvs[0].is_equal_approx(expected_uv):
+		return "OBOR_BAMBU UV mismatch: got %s expected %s" % [mesh.emissive_cutout.uvs[0], expected_uv]
+	return "OK"
+
+
+func test_kaca_emits_to_translucent_with_collision_and_culls_same_block() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.KACA)
+	var mesh: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if mesh.translucent.verts.size() != 24 or mesh.translucent.indices.size() != 36:
+		return "expected 24 verts / 36 indices for single KACA, got %d / %d" % [
+			mesh.translucent.verts.size(), mesh.translucent.indices.size()
+		]
+	if mesh.collision_faces.size() != 36:
+		return "expected 36 collision verts for single KACA, got %d" % mesh.collision_faces.size()
+	if mesh.opaque.verts.size() != 0 or mesh.cutout.verts.size() != 0 or mesh.emissive.verts.size() != 0 or mesh.emissive_cutout.verts.size() != 0:
+		return "KACA must only emit to translucent surface"
+	var max_y: float = -1.0
+	for v in mesh.translucent.verts:
+		max_y = maxf(max_y, v.y)
+	if not is_equal_approx(max_y, 11.0):
+		return "KACA must stay full height 11.0, got %f" % max_y
+
+	var c2 = ChunkDataScript.new(Vector2i.ZERO)
+	c2.set_block(5, 10, 5, BlockRegistryScript.KACA)
+	c2.set_block(6, 10, 5, BlockRegistryScript.KACA)
+	var mesh2: Dictionary = ChunkMesherScript.build_mesh_data(c2, {})
+	if mesh2.translucent.verts.size() != 40 or mesh2.collision_faces.size() != 60:
+		return "adjacent KACA must cull shared face (expected 40 verts / 60 col, got %d / %d)" % [
+			mesh2.translucent.verts.size(), mesh2.collision_faces.size()
+		]
+
+	var c3 = ChunkDataScript.new(Vector2i.ZERO)
+	c3.set_block(5, 10, 5, BlockRegistryScript.KACA)
+	c3.set_block(6, 10, 5, BlockRegistryScript.BATU)
+	var mesh3: Dictionary = ChunkMesherScript.build_mesh_data(c3, {})
+	if mesh3.translucent.verts.size() != 20 or mesh3.opaque.verts.size() != 24:
+		return "KACA next to BATU expected 20 translucent / 24 opaque verts, got %d / %d" % [
+			mesh3.translucent.verts.size(), mesh3.opaque.verts.size()
+		]
+	return "OK"
+
+
+func test_lit_tungku_emits_only_front_face_to_emissive() -> String:
+	var c = ChunkDataScript.new(Vector2i.ZERO)
+	c.set_block(5, 10, 5, BlockRegistryScript.TUNGKU)
+
+	var unlit: Dictionary = ChunkMesherScript.build_mesh_data(c, {})
+	if unlit.opaque.verts.size() != 24 or unlit.emissive.verts.size() != 0 or unlit.collision_faces.size() != 36:
+		return "unlit TUNGKU expected 24 opaque / 0 emissive / 36 col, got %d / %d / %d" % [
+			unlit.opaque.verts.size(), unlit.emissive.verts.size(), unlit.collision_faces.size()
+		]
+
+	var lit: Dictionary = ChunkMesherScript.build_mesh_data(c, {}, {Vector3i(5, 10, 5): true})
+	if lit.emissive.verts.size() != 4 or lit.emissive.indices.size() != 6:
+		return "lit TUNGKU expected 4 emissive verts / 6 indices, got %d / %d" % [
+			lit.emissive.verts.size(), lit.emissive.indices.size()
+		]
+	if lit.opaque.verts.size() != 20 or lit.opaque.indices.size() != 30:
+		return "lit TUNGKU expected 20 opaque verts / 30 indices, got %d / %d" % [
+			lit.opaque.verts.size(), lit.opaque.indices.size()
+		]
+	if lit.collision_faces.size() != 36:
+		return "lit TUNGKU must keep 36 collision verts, got %d" % lit.collision_faces.size()
+	for n in lit.emissive.normals:
+		if n != Vector3(0, 0, 1):
+			return "lit TUNGKU emissive face must be +Z (BACK), got normal %s" % [n]
+	var expected_uv: Vector2 = BlockRegistryScript.tile_uv_rect(44).position
+	if not lit.emissive.uvs[0].is_equal_approx(expected_uv):
+		return "lit TUNGKU front UV mismatch: got %s expected %s" % [lit.emissive.uvs[0], expected_uv]
+	return "OK"

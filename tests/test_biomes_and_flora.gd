@@ -123,3 +123,71 @@ func test_ores_and_volcanic_lava_generate() -> String:
 	if not has_lava:
 		return "no lava generated across sampled chunks"
 	return "OK"
+
+
+func test_anti_softlock_gravel_and_dry_bush_generate() -> String:
+	var gen = WorldGenScript.new(1337)
+	var all_biomes: Array[int] = [
+		BiomeRegistryScript.HUTAN_TROPIS,
+		BiomeRegistryScript.RAWA_BAMBU,
+		BiomeRegistryScript.SAVANA_SAWAH,
+		BiomeRegistryScript.GUNUNG_BERAPI,
+	]
+	var gravel_by_biome: Dictionary = {}
+	var dry_bush_by_biome: Dictionary = {}
+	var land_by_biome: Dictionary = {}
+	var chunks_per_biome: Dictionary = {}
+	for b in all_biomes:
+		gravel_by_biome[b] = 0
+		dry_bush_by_biome[b] = 0
+		land_by_biome[b] = 0
+		chunks_per_biome[b] = 0
+
+	var target_chunks_per_biome: int = 4
+	for cz in range(-20, 21):
+		var done: bool = true
+		for b in all_biomes:
+			if int(chunks_per_biome[b]) < target_chunks_per_biome:
+				done = false
+				break
+		if done:
+			break
+		for cx in range(-20, 21):
+			var center_wx: int = cx * VoxelMathScript.CHUNK_W + 8
+			var center_wz: int = cz * VoxelMathScript.CHUNK_D + 8
+			var cb: int = gen.get_biome_at(center_wx, center_wz)
+			if int(chunks_per_biome[cb]) >= target_chunks_per_biome:
+				continue
+			if gen.get_surface_height(center_wx, center_wz) <= VoxelMathScript.SEA_LEVEL:
+				continue
+			chunks_per_biome[cb] = int(chunks_per_biome[cb]) + 1
+			var c = gen.generate_chunk(Vector2i(cx, cz))
+			for lz in range(VoxelMathScript.CHUNK_D):
+				var wz: int = cz * VoxelMathScript.CHUNK_D + lz
+				for lx in range(VoxelMathScript.CHUNK_W):
+					var wx: int = cx * VoxelMathScript.CHUNK_W + lx
+					var h: int = gen.get_surface_height(wx, wz)
+					if h <= VoxelMathScript.SEA_LEVEL:
+						continue
+					var b: int = gen.get_biome_at(wx, wz)
+					land_by_biome[b] = int(land_by_biome[b]) + 1
+					if c.get_block(lx, h, lz) == BlockRegistryScript.KERIKIL:
+						gravel_by_biome[b] = int(gravel_by_biome[b]) + 1
+					if h + 1 < VoxelMathScript.CHUNK_H and c.get_block(lx, h + 1, lz) == BlockRegistryScript.SEMAK_KERING:
+						dry_bush_by_biome[b] = int(dry_bush_by_biome[b]) + 1
+
+	for b in all_biomes:
+		var bname: String = BiomeRegistryScript.get_biome_name_id(b)
+		if int(land_by_biome[b]) == 0:
+			return "no land columns sampled for biome %s" % bname
+		if int(gravel_by_biome[b]) == 0:
+			return "no surface KERIKIL found in biome %s (%d land cells)" % [bname, int(land_by_biome[b])]
+	for b in [BiomeRegistryScript.GUNUNG_BERAPI, BiomeRegistryScript.SAVANA_SAWAH]:
+		var bname: String = BiomeRegistryScript.get_biome_name_id(b)
+		if int(dry_bush_by_biome[b]) == 0:
+			return "no SEMAK_KERING found in biome %s (%d land cells)" % [bname, int(land_by_biome[b])]
+	for b in [BiomeRegistryScript.HUTAN_TROPIS, BiomeRegistryScript.RAWA_BAMBU]:
+		var bname: String = BiomeRegistryScript.get_biome_name_id(b)
+		if int(dry_bush_by_biome[b]) != 0:
+			return "unexpected SEMAK_KERING in biome %s (%d)" % [bname, int(dry_bush_by_biome[b])]
+	return "OK"

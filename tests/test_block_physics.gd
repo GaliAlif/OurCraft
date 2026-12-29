@@ -252,3 +252,46 @@ func test_breaking_ground_under_bamboo_and_padi_collapses_plants() -> String:
 	if bam1 != BlockRegistryScript.UDARA or bam3 != BlockRegistryScript.UDARA:
 		return "BAMBU remained floating after ground broken"
 	return "OK"
+
+
+func test_breaking_ground_under_torch_and_dry_bush_collapses_and_harvests() -> String:
+	var pair := _setup_world()
+	var cm: Node3D = pair[0]
+	var bp: Node = pair[1]
+
+	var harvested: Dictionary = {}
+	bp.blocks_harvested.connect(func(bid: int, cnt: int) -> void:
+		harvested[bid] = int(harvested.get(bid, 0)) + cnt
+	)
+
+	cm.set_block_world(Vector3i(5, 60, 7), BlockRegistryScript.BATU)
+	cm.set_block_world(Vector3i(5, 61, 7), BlockRegistryScript.OBOR_BAMBU)
+	cm.set_block_world(Vector3i(9, 60, 7), BlockRegistryScript.BATU_VULKANIK)
+	cm.set_block_world(Vector3i(9, 61, 7), BlockRegistryScript.SEMAK_KERING)
+
+	cm.set_block_world(Vector3i(5, 60, 7), BlockRegistryScript.UDARA)
+	bp.on_block_broken(Vector3i(5, 60, 7), BlockRegistryScript.BATU)
+	cm.set_block_world(Vector3i(9, 60, 7), BlockRegistryScript.UDARA)
+	bp.on_block_broken(Vector3i(9, 60, 7), BlockRegistryScript.BATU_VULKANIK)
+
+	var guard: int = 0
+	while bp.get_pending_count() > 0 and guard < 30:
+		bp.step_felling_tick()
+		guard += 1
+
+	var torch_left: int = cm.get_block_world(Vector3i(5, 61, 7))
+	var bush_left: int = cm.get_block_world(Vector3i(9, 61, 7))
+	var torch_drops: int = int(harvested.get(BlockRegistryScript.OBOR_BAMBU, 0))
+	var bush_drops: int = int(harvested.get(BlockRegistryScript.SEMAK_KERING, 0))
+	bp.queue_free()
+	cm.queue_free()
+
+	if torch_left != BlockRegistryScript.UDARA:
+		return "OBOR_BAMBU remained floating after support broken"
+	if bush_left != BlockRegistryScript.UDARA:
+		return "SEMAK_KERING remained floating after support broken"
+	if torch_drops != 1:
+		return "expected 1 OBOR_BAMBU harvested, got %d" % torch_drops
+	if bush_drops != 1:
+		return "expected 1 SEMAK_KERING harvested, got %d" % bush_drops
+	return "OK"

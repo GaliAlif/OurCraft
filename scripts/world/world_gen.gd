@@ -223,6 +223,12 @@ func generate_chunk(coord: Vector2i, deltas: Dictionary = {}) -> RefCounted:
 					sub_block = _Blocks.TANAH
 					top_block = _Blocks.RUMPUT
 
+			# Anti soft-lock: scatter ~6% surface KERIKIL patches on land above sea level in all biomes.
+			if h > _Math.SEA_LEVEL and not is_caldera:
+				var gravel_hash: int = _hash2(wx, wz, world_seed + 1777) % 100
+				if gravel_hash < 6:
+					top_block = _Blocks.KERIKIL
+
 			for ly in range(stone_top + 1, h):
 				blocks[col_xy + ly * _Math.CHUNK_AREA] = sub_block
 			blocks[col_xy + h * _Math.CHUNK_AREA] = top_block
@@ -244,7 +250,7 @@ func generate_chunk(coord: Vector2i, deltas: Dictionary = {}) -> RefCounted:
 
 
 func _generate_flora_pass(blocks: PackedByteArray, base_wx: int, base_wz: int, top_y: int) -> int:
-	# 1. Surface cross plants inside this chunk (BAMBU & PADI_LIAR).
+	# 1. Surface cross plants inside this chunk (BAMBU, PADI_LIAR & SEMAK_KERING).
 	for lz in range(_Math.CHUNK_D):
 		var wz: int = base_wz + lz
 		for lx in range(_Math.CHUNK_W):
@@ -262,6 +268,14 @@ func _generate_flora_pass(blocks: PackedByteArray, base_wx: int, base_wz: int, t
 						top_y = y_set
 			elif biome == _Biomes.SAVANA_SAWAH and h <= _Math.SEA_LEVEL + 6 and r < 22:
 				var y_set: int = _set_in_chunk(blocks, lx, h + 1, lz, _Blocks.PADI_LIAR, false)
+				if y_set > top_y:
+					top_y = y_set
+			elif biome == _Biomes.GUNUNG_BERAPI and r < 10:
+				var y_set: int = _set_in_chunk(blocks, lx, h + 1, lz, _Blocks.SEMAK_KERING, false)
+				if y_set > top_y:
+					top_y = y_set
+			elif biome == _Biomes.SAVANA_SAWAH and r >= 22 and r < 28:
+				var y_set: int = _set_in_chunk(blocks, lx, h + 1, lz, _Blocks.SEMAK_KERING, false)
 				if y_set > top_y:
 					top_y = y_set
 
