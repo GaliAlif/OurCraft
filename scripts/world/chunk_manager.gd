@@ -15,6 +15,8 @@ const CARDINAL_DIRS: Array[Vector2i] = [
 ]
 const MAX_CAMPFIRE_LIGHTS: int = 6
 const CAMPFIRE_LIGHT_RANGE: float = 24.0
+const PRIORITY_EXTRA_UPLOADS: int = 4
+const PRIORITY_EXTRA_INFLIGHT: int = 1
 
 @export var world_seed: int = 1337
 @export_range(3, 8) var render_distance: int = 5
@@ -319,7 +321,10 @@ func _drain_completed_gen() -> void:
 
 
 func _schedule_mesh_tasks() -> void:
-	if _inflight_mesh.size() >= max_inflight_mesh:
+	var prio_cap: int = max_inflight_mesh + PRIORITY_EXTRA_INFLIGHT
+	if _inflight_mesh.size() >= prio_cap:
+		return
+	if _priority_dirty.is_empty() and _inflight_mesh.size() >= max_inflight_mesh:
 		return
 	var candidates: Array[Vector2i] = []
 	for coord in _priority_dirty.keys():
@@ -339,9 +344,13 @@ func _schedule_mesh_tasks() -> void:
 	)
 
 	for coord in candidates:
-		if _inflight_mesh.size() >= max_inflight_mesh:
-			break
 		var is_prio: bool = _priority_dirty.has(coord)
+		if is_prio:
+			if _inflight_mesh.size() >= prio_cap:
+				break
+		else:
+			if _inflight_mesh.size() >= max_inflight_mesh:
+				break
 		_dirty_mesh.erase(coord)
 		_priority_dirty.erase(coord)
 		_inflight_mesh[coord] = true
@@ -380,8 +389,9 @@ func drain_completed_mesh_now() -> void:
 		return Vector2i(a.coord).distance_squared_to(center) < Vector2i(b.coord).distance_squared_to(center)
 	)
 
-	var budget: int = maxi(1, max_uploads_per_frame)
-	var uploaded: int = 0
+	var normal_budget: int = maxi(1, max_uploads_per_frame)
+	var normal_uploaded: int = 0
+	var prio_uploaded: int = 0
 	var col_sq: int = collision_radius * collision_radius
 	var leftover: Array[Dictionary] = []
 
@@ -394,12 +404,19 @@ func drain_completed_mesh_now() -> void:
 		if int(item.version) < cur_ver:
 			# Discard stale async mesh without overwriting fresh sync/newer mesh or spending budget.
 			continue
-		if uploaded >= budget:
-			leftover.append(item)
-			continue
+		var is_prio: bool = bool(item.get("priority", false))
+		if is_prio:
+			if prio_uploaded >= PRIORITY_EXTRA_UPLOADS:
+				leftover.append(item)
+				continue
+			prio_uploaded += 1
+		else:
+			if normal_uploaded >= normal_budget:
+				leftover.append(item)
+				continue
+			normal_uploaded += 1
 		var need_col: bool = coord.distance_squared_to(_viewer_chunk) <= col_sq
 		_upload_chunk_mesh(coord, item.mesh, need_col)
-		uploaded += 1
 
 	if not leftover.is_empty():
 		_mutex.lock()
@@ -586,7 +603,7 @@ func get_respawn_position(default_spawn: Vector3) -> Vector3:
 	return Vector3(float(cpos.x) + 0.5, float(cpos.y) + 1.05, float(cpos.z) + 0.5)
 
 
-func set_block_world(wpos: Vector3i, block_id: int) -> bool:
+func set_block_world(wpos: Vector3i, block_id: int, immediate: bool = false) -> bool:
 	if wpos.y < 0 or wpos.y >= _Math.CHUNK_H:
 		return false
 	var coord := _Math.world_to_chunk(wpos.x, wpos.z)
@@ -611,16 +628,26 @@ func set_block_world(wpos: Vector3i, block_id: int) -> bool:
 	if not _deltas.has(coord):
 		_deltas[coord] = {}
 	_deltas[coord][_Math.local_to_index(local.x, local.y, local.z)] = block_id
-	_mark_dirty(coord, true)
 
+	var neighbors: Array[Vector2i] = []
 	if local.x == 0 and _chunks.has(coord + Vector2i(-1, 0)):
-		_mark_dirty(coord + Vector2i(-1, 0), true)
+		neighbors.append(coord + Vector2i(-1, 0))
 	elif local.x == _Math.CHUNK_W - 1 and _chunks.has(coord + Vector2i(1, 0)):
-		_mark_dirty(coord + Vector2i(1, 0), true)
+		neighbors.append(coord + Vector2i(1, 0))
 	if local.z == 0 and _chunks.has(coord + Vector2i(0, -1)):
-		_mark_dirty(coord + Vector2i(0, -1), true)
+		neighbors.append(coord + Vector2i(0, -1))
 	elif local.z == _Math.CHUNK_D - 1 and _chunks.has(coord + Vector2i(0, 1)):
-		_mark_dirty(coord + Vector2i(0, 1), true)
+		neighbors.append(coord + Vector2i(0, 1))
+
+	if immediate:
+		var col_sq: int = collision_radius * collision_radius
+		_remesh_chunk_sync(coord, coord.distance_squared_to(_viewer_chunk) <= col_sq)
+		for nb in neighbors:
+			_remesh_chunk_sync(nb, nb.distance_squared_to(_viewer_chunk) <= col_sq)
+	else:
+		_mark_dirty(coord, true)
+		for nb in neighbors:
+			_mark_dirty(nb, true)
 
 	return true
 

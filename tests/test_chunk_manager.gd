@@ -254,3 +254,62 @@ func test_respawn_falls_back_if_campfire_broken() -> String:
 	if after_break != default_spawn:
 		return "expected fallback to default_spawn after campfire broken, got %s" % [after_break]
 	return "OK"
+
+
+func test_immediate_border_place_updates_mesh_and_collision_same_frame() -> String:
+	var cm := _make_manager()
+	cm.initialize_spawn()
+	cm.ensure_chunk_sync(Vector2i(-1, 0))
+	cm.remesh_chunk_sync_for_test(Vector2i(-1, 0), true)
+	cm.clear_dirty_for_test()
+
+	var ver0_before: int = cm.get_chunk_version_for_test(Vector2i(0, 0))
+	var ver_nb_before: int = cm.get_chunk_version_for_test(Vector2i(-1, 0))
+	var ok: bool = cm.set_block_world(Vector3i(0, 40, 5), BlockRegistryScript.PAPAN_KAYU, true)
+	if not ok:
+		cm.queue_free()
+		return "immediate set_block_world returned false"
+	if cm.has_dirty_chunk(Vector2i(0, 0)) or cm.has_dirty_chunk(Vector2i(-1, 0)):
+		cm.queue_free()
+		return "immediate border edit left origin or neighbor chunk dirty instead of remeshing synchronously"
+
+	var ver0_after: int = cm.get_chunk_version_for_test(Vector2i(0, 0))
+	var ver_nb_after: int = cm.get_chunk_version_for_test(Vector2i(-1, 0))
+	var mi0: MeshInstance3D = cm.get_chunk_node_for_test(Vector2i(0, 0))
+	var mi_nb: MeshInstance3D = cm.get_chunk_node_for_test(Vector2i(-1, 0))
+	var has_mesh_and_col: bool = (
+		mi0 != null and mi0.mesh != null and mi0.mesh.get_surface_count() > 0 and mi0.has_node("Body")
+		and mi_nb != null and mi_nb.mesh != null and mi_nb.mesh.get_surface_count() > 0 and mi_nb.has_node("Body")
+	)
+	cm.queue_free()
+	if ver0_after <= ver0_before or ver_nb_after <= ver_nb_before:
+		return "immediate border edit did not bump & remesh both chunks (0:%d->%d, -1:%d->%d)" % [ver0_before, ver0_after, ver_nb_before, ver_nb_after]
+	if not has_mesh_and_col:
+		return "immediate border edit missing live mesh or collision body"
+	return "OK"
+
+
+func test_priority_completed_mesh_bypasses_normal_upload_budget() -> String:
+	var cm := _make_manager()
+	cm.max_uploads_per_frame = 1
+	cm.initialize_spawn()
+	cm.ensure_chunk_sync(Vector2i(1, 0))
+	cm.ensure_chunk_sync(Vector2i(0, 1))
+
+	var MesherScript := preload("res://scripts/world/chunk_mesher.gd")
+	var m00: Dictionary = MesherScript.build_mesh_data(cm.get_chunk_data_for_test(Vector2i(0, 0)), {})
+	var m10: Dictionary = MesherScript.build_mesh_data(cm.get_chunk_data_for_test(Vector2i(1, 0)), {})
+	var m01: Dictionary = MesherScript.build_mesh_data(cm.get_chunk_data_for_test(Vector2i(0, 1)), {})
+
+	cm.inject_completed_mesh_for_test(Vector2i(0, 1), m01, cm.get_chunk_version_for_test(Vector2i(0, 1)), false)
+	cm.inject_completed_mesh_for_test(Vector2i(0, 0), m00, cm.get_chunk_version_for_test(Vector2i(0, 0)), true)
+	cm.inject_completed_mesh_for_test(Vector2i(1, 0), m10, cm.get_chunk_version_for_test(Vector2i(1, 0)), true)
+	cm.drain_completed_mesh_now()
+
+	var leftover: int = cm.get_completed_mesh_queue_size_for_test()
+	var mi10: MeshInstance3D = cm.get_chunk_node_for_test(Vector2i(1, 0))
+	var ok10: bool = mi10 != null and mi10.mesh != null and mi10.mesh.get_surface_count() > 0
+	cm.queue_free()
+	if not ok10 or leftover != 0:
+		return "priority meshes must bypass normal upload budget=1 (ok10=%s, leftover=%d)" % [str(ok10), leftover]
+	return "OK"

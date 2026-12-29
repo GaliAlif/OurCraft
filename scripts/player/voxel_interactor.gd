@@ -298,7 +298,7 @@ func _try_break_start() -> void:
 func _complete_break(pos: Vector3i, bid: int) -> void:
 	if chunk_manager == null or not _Blocks.is_breakable(bid):
 		return
-	if not chunk_manager.set_block_world(pos, _Blocks.UDARA):
+	if not chunk_manager.set_block_world(pos, _Blocks.UDARA, true):
 		return
 
 	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
@@ -372,7 +372,7 @@ func _try_place() -> void:
 	if _Blocks.is_solid(bid) and player_body != null:
 		if overlaps_player(place_pos, player_body.global_position):
 			return
-	if chunk_manager.set_block_world(place_pos, bid):
+	if chunk_manager.set_block_world(place_pos, bid, true):
 		if inventory != null and inventory.has_method("consume_slot"):
 			inventory.consume_slot(_selected_slot, 1)
 		if block_physics != null and block_physics.has_method("on_block_placed"):
