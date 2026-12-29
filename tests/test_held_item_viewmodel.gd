@@ -11,6 +11,7 @@ func test_smart_hand_resolves_hotbar_mining_tool_and_bare_arm() -> String:
 	var empty_eq := {
 		"pickaxe": empty_slot,
 		"axe": empty_slot,
+		"shovel": empty_slot,
 		"head": empty_slot,
 		"body": empty_slot,
 	}
@@ -24,6 +25,7 @@ func test_smart_hand_resolves_hotbar_mining_tool_and_bare_arm() -> String:
 	var eq_both := {
 		"pickaxe": {"block_id": _Items.BELIUNG_BESI, "count": 1, "rarity": _Items.RARITY_PUSAKA, "passive_id": _Items.PASSIVE_BELIUNG_BARA},
 		"axe": {"block_id": _Items.KAPAK_BATU, "count": 1, "rarity": _Items.RARITY_LANGKA, "passive_id": _Items.PASSIVE_KAPAK_RIMBA},
+		"shovel": empty_slot,
 		"head": empty_slot,
 		"body": empty_slot,
 	}
@@ -216,4 +218,76 @@ func test_held_block_pose_compact_and_within_capsule() -> String:
 		return "Held block AABB too large (size=%s, expected x,y < 0.145)" % str(idle_box.size)
 	if not (min_z > -0.35 and max_z < -0.052):
 		return "Held block Z range [%.3f, %.3f] clips near plane or capsule" % [min_z, max_z]
+	return "OK"
+
+
+func test_shovel_autodraw_and_materials_for_glass_and_torch() -> String:
+	var empty_slot := {"block_id": _Blocks.UDARA, "count": 0, "rarity": 0, "passive_id": 0}
+	var eq_shovel := {
+		"pickaxe": empty_slot,
+		"axe": empty_slot,
+		"shovel": {"block_id": _Items.SEKOP_BATU, "count": 1, "rarity": _Items.RARITY_BIASA, "passive_id": 0},
+		"head": empty_slot,
+		"body": empty_slot,
+	}
+	var plank_slot := {"block_id": _Blocks.PAPAN_KAYU, "count": 4, "rarity": 0, "passive_id": 0}
+	var r_idle_dirt: Dictionary = _Viewmodel.resolve_display_item(empty_slot, eq_shovel, _Blocks.TANAH, false)
+	var r_mine_dirt: Dictionary = _Viewmodel.resolve_display_item(plank_slot, eq_shovel, _Blocks.TANAH, true)
+	var shovel_slot := {"block_id": _Items.SEKOP_BATU, "count": 1, "rarity": _Items.RARITY_BIASA, "passive_id": 0}
+	var r_hb_shovel: Dictionary = _Viewmodel.resolve_display_item(shovel_slot, eq_shovel, _Blocks.UDARA, false)
+
+	var vm = _Viewmodel.new()
+	add_child(vm)
+	vm._ready()
+	var mat_glass: StandardMaterial3D = vm._material_for_item(_Blocks.KACA, "block")
+	var mat_torch: StandardMaterial3D = vm._material_for_item(_Blocks.OBOR_BAMBU, "block")
+	vm.queue_free()
+
+	if int(r_idle_dirt.item_id) != _Items.SEKOP_BATU or str(r_idle_dirt.mode) != "tool":
+		return "Empty hotbar targeting TANAH must draw equipped SEKOP_BATU (got %s)" % str(r_idle_dirt)
+	if int(r_mine_dirt.item_id) != _Items.SEKOP_BATU or str(r_mine_dirt.mode) != "tool":
+		return "Mining TANAH must auto-draw equipped SEKOP_BATU (got %s)" % str(r_mine_dirt)
+	if int(r_hb_shovel.item_id) != _Items.SEKOP_BATU or str(r_hb_shovel.mode) != "tool":
+		return "Hotbar SEKOP_BATU must resolve with mode='tool' (got %s)" % str(r_hb_shovel)
+	if mat_glass.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA or mat_glass.cull_mode != BaseMaterial3D.CULL_DISABLED:
+		return "KACA material must use translucent alpha & CULL_DISABLED"
+	if not mat_torch.emission_enabled or mat_torch.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or mat_torch.cull_mode != BaseMaterial3D.CULL_DISABLED:
+		return "OBOR_BAMBU material must use emissive_cutout (ALPHA_SCISSOR + emission + CULL_DISABLED)"
+	return "OK"
+
+
+func test_trigger_scoop_animates_within_capsule_and_clears_on_swap() -> String:
+	var inv = _Inventory.new()
+	var vm = _Viewmodel.new()
+	vm.inventory = inv
+	add_child(inv)
+	add_child(vm)
+	vm._ready()
+
+	inv.add_item(_Items.TABUNG_AIR, 1)
+	vm._process(0.05)
+	vm.trigger_scoop()
+	var started_at: float = vm.get_scoop_timer_for_test()
+	var min_z: float = 0.0
+	var max_z: float = -99.0
+	for _i in range(12):
+		vm._process(0.025)
+		var b: AABB = vm.get_world_mesh_aabb_in_camera_for_test()
+		min_z = minf(min_z, b.position.z)
+		max_z = maxf(max_z, b.end.z)
+
+	vm.trigger_scoop()
+	vm._process(0.02)
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 4)
+	vm._process(0.02)
+	var scoop_cleared: bool = is_equal_approx(vm.get_scoop_timer_for_test(), 0.0)
+
+	vm.queue_free(); inv.free()
+	if not is_equal_approx(started_at, 1.0):
+		return "trigger_scoop() must set scoop timer to 1.0 (got %.3f)" % started_at
+	if not (min_z > -0.35 and max_z < -0.052):
+		return "Scoop Z range [%.3f, %.3f] clips near plane or capsule" % [min_z, max_z]
+	if not scoop_cleared:
+		return "Switching items must cancel scoop animation"
 	return "OK"

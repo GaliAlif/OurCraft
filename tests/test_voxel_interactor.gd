@@ -5,6 +5,9 @@ const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Inventory := preload("res://scripts/player/inventory.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
+const _Stations := preload("res://scripts/world/station_store.gd")
+const _Survival := preload("res://scripts/survival/survival_stats.gd")
+const _ChunkMgr := preload("res://scripts/world/chunk_manager.gd")
 
 
 func test_place_rejects_player_overlap() -> String:
@@ -29,29 +32,118 @@ func test_obsidian_requires_iron_pickaxe_and_tools_speed_up() -> String:
 	var inter = InteractorScript.new()
 	inter.inventory = inv
 	inter.skill_system = sk
+	var msgs: Array[String] = []
+	inter.interaction_feedback.connect(func(m: String) -> void: msgs.append(m))
+	var dummy_cm := Node3D.new()
+	inter.chunk_manager = dummy_cm
 
-	var bare_obs: float = inter.compute_break_duration(_Blocks.OBSIDIAN)
-	var bare_stone: float = inter.compute_break_duration(_Blocks.BATU)
-	if bare_obs >= 0.0:
-		inter.free(); inv.free(); sk.free()
-		return "Bare hands must NOT be able to break OBSIDIAN (expected < 0, got %.2f)" % bare_obs
+	# Bare hands: Option B gates logs (T1), stone/coal (T1), copper (T2), iron (T3), obsidian (T4); shovel dirt is T0.
+	if inter.compute_break_duration(_Blocks.BATU) >= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "Bare hands must NOT break BATU under Option B"
+	if inter.compute_break_duration(_Blocks.BIJIH_TEMBAGA) >= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "Bare hands must NOT break BIJIH_TEMBAGA"
+	if inter.compute_break_duration(_Blocks.BIJIH_BESI) >= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "Bare hands must NOT break BIJIH_BESI"
+	if inter.compute_break_duration(_Blocks.OBSIDIAN) >= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "Bare hands must NOT break OBSIDIAN"
+	if inter.compute_break_duration(_Blocks.KAYU_TROPIS) >= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "Bare hands must NOT break KAYU_TROPIS"
+	var bare_tanah: float = inter.compute_break_duration(_Blocks.TANAH)
+	if bare_tanah <= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "Bare hands must be able to dig TANAH (T0)"
 
-	inv.add_item(_Items.BELIUNG_BESI, 1, _Items.RARITY_BIASA, _Items.PASSIVE_NONE)
+	# Verify Indonesian tier gate feedback strings via _try_break_start().
+	var expected_msgs := [
+		[_Blocks.KAYU_TROPIS, "Butuh minimal Kapak Batu Kasar untuk menebang kayu!"],
+		[_Blocks.BATU, "Butuh minimal Beliung Batu Kasar untuk menggali Batu!"],
+		[_Blocks.BIJIH_TEMBAGA, "Butuh minimal Beliung Batu untuk menggali Bijih Tembaga!"],
+		[_Blocks.BIJIH_BESI, "Butuh minimal Beliung Tembaga untuk menggali Bijih Besi!"],
+		[_Blocks.OBSIDIAN, "Butuh minimal Beliung Besi untuk menggali Obsidian!"],
+	]
+	for pair in expected_msgs:
+		msgs.clear()
+		inter._tier_warn_cd = 0.0
+		inter._current_hit = {"hit": true, "block": Vector3i(4, 25, 4), "block_id": int(pair[0])}
+		inter._try_break_start()
+		if msgs.is_empty() or msgs[0] != str(pair[1]):
+			inter.free(); inv.free(); sk.free(); dummy_cm.free()
+			return "Tier gate msg for %d expected '%s', got '%s'" % [int(pair[0]), str(pair[1]), str(msgs)]
+
+	# T1 primitive tools break BATU and KAYU_TROPIS, but not T2+ ores.
+	inv.clear_all()
+	inv.add_item(_Items.BELIUNG_KASAR, 1)
+	inv.equip_from_slot(0)
+	var kasar_stone: float = inter.compute_break_duration(_Blocks.BATU)
+	if kasar_stone <= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "BELIUNG_KASAR must break BATU"
+	if inter.compute_break_duration(_Blocks.BIJIH_TEMBAGA) >= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "BELIUNG_KASAR (T1) must NOT break BIJIH_TEMBAGA (T2)"
+
+	inv.clear_all()
+	inv.add_item(_Items.KAPAK_KASAR, 1)
+	inv.equip_from_slot(0)
+	if inter.compute_break_duration(_Blocks.KAYU_TROPIS) <= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "KAPAK_KASAR must break KAYU_TROPIS"
+
+	# T2 BELIUNG_BATU breaks copper, not iron.
+	inv.clear_all()
+	inv.add_item(_Items.BELIUNG_BATU, 1)
+	inv.equip_from_slot(0)
+	if inter.compute_break_duration(_Blocks.BIJIH_TEMBAGA) <= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "BELIUNG_BATU (T2) must break BIJIH_TEMBAGA"
+	if inter.compute_break_duration(_Blocks.BIJIH_BESI) >= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "BELIUNG_BATU (T2) must NOT break BIJIH_BESI (T3)"
+
+	# T3 BELIUNG_TEMBAGA breaks iron, not obsidian.
+	inv.clear_all()
+	inv.add_item(_Items.BELIUNG_TEMBAGA, 1)
+	inv.equip_from_slot(0)
+	if inter.compute_break_duration(_Blocks.BIJIH_BESI) <= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "BELIUNG_TEMBAGA (T3) must break BIJIH_BESI"
+	if inter.compute_break_duration(_Blocks.OBSIDIAN) >= 0.0:
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "BELIUNG_TEMBAGA (T3) must NOT break OBSIDIAN (T4)"
+
+	# T4 BELIUNG_BESI breaks obsidian and mines stone much faster than BELIUNG_KASAR.
+	inv.clear_all()
+	inv.add_item(_Items.BELIUNG_BESI, 1)
 	inv.equip_from_slot(0)
 	var iron_obs: float = inter.compute_break_duration(_Blocks.OBSIDIAN)
 	var iron_stone: float = inter.compute_break_duration(_Blocks.BATU)
 	if iron_obs <= 0.0:
-		inter.free(); inv.free(); sk.free()
-		return "Beliung Besi must be able to break OBSIDIAN"
-	if not (iron_stone < bare_stone * 0.5):
-		inter.free(); inv.free(); sk.free()
-		return "Beliung Besi should mine BATU much faster than bare hands (%.2f vs %.2f)" % [iron_stone, bare_stone]
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "Beliung Besi must break OBSIDIAN"
+	if not (iron_stone < kasar_stone * 0.5):
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "Beliung Besi should mine BATU much faster than Beliung Kasar (%.2f vs %.2f)" % [iron_stone, kasar_stone]
+
+	# Equipped shovel speeds up TOOL_SHOVEL blocks.
+	inv.clear_all()
+	inv.add_item(_Items.SEKOP_BATU, 1)
+	inv.equip_from_slot(0)
+	var shovel_tanah: float = inter.compute_break_duration(_Blocks.TANAH)
+	if not (shovel_tanah < bare_tanah):
+		inter.free(); inv.free(); sk.free(); dummy_cm.free()
+		return "SEKOP_BATU must dig TANAH faster than bare hands (%.2f vs %.2f)" % [shovel_tanah, bare_tanah]
 
 	inv.set_creative_mode(true)
 	var creative_obs: float = inter.compute_break_duration(_Blocks.OBSIDIAN)
-	inter.free(); inv.free(); sk.free()
-	if not is_equal_approx(creative_obs, 0.0):
-		return "Creative mode must break OBSIDIAN instantly (0.0s)"
+	var creative_log: float = inter.compute_break_duration(_Blocks.KAYU_TROPIS)
+	inter.free(); inv.free(); sk.free(); dummy_cm.free()
+	if not is_equal_approx(creative_obs, 0.0) or not is_equal_approx(creative_log, 0.0):
+		return "Creative mode must break OBSIDIAN and KAYU_TROPIS instantly (0.0s)"
 	return "OK"
 
 
@@ -115,6 +207,12 @@ func test_interact_prompt_matches_target_and_held_item() -> String:
 	var inter = InteractorScript.new()
 	inter.inventory = inv
 
+	inter._current_hit = {"hit": true, "block_id": _Blocks.PETI_KAYU}
+	var p_chest: String = inter.get_interact_prompt()
+
+	inter._current_hit = {"hit": true, "block_id": _Blocks.TUNGKU}
+	var p_furnace: String = inter.get_interact_prompt()
+
 	inter._current_hit = {"hit": true, "block_id": _Blocks.MEJA_TEMPA}
 	var p_forge: String = inter.get_interact_prompt()
 
@@ -128,7 +226,15 @@ func test_interact_prompt_matches_target_and_held_item() -> String:
 	inter._current_liquid_hit = {"hit": true, "block_id": _Blocks.AIR}
 	var p_water: String = inter.get_interact_prompt()
 
+	inv.clear_all()
+	inv.add_item(_Items.TABUNG_AIR, 1)
+	var p_fill_tube: String = inter.get_interact_prompt()
+
 	inter._current_liquid_hit = {"hit": false}
+	inv.clear_all()
+	inv.add_item(_Items.TABUNG_AIR_ISI, 1)
+	var p_drink_tube: String = inter.get_interact_prompt()
+
 	inv.clear_all()
 	inv.add_item(_Blocks.BUAH_KELAPA, 1)
 	var p_food: String = inter.get_interact_prompt()
@@ -138,16 +244,276 @@ func test_interact_prompt_matches_target_and_held_item() -> String:
 	var p_none: String = inter.get_interact_prompt()
 
 	inter.free(); inv.free()
+	if p_chest != "[F] Buka Peti Kayu":
+		return "Expected '[F] Buka Peti Kayu', got '%s'" % p_chest
+	if p_furnace != "[F] Buka Tungku":
+		return "Expected '[F] Buka Tungku', got '%s'" % p_furnace
 	if p_forge != "[F] Buka Meja Tempa":
 		return "Expected '[F] Buka Meja Tempa', got '%s'" % p_forge
 	if p_camp_empty != "[F] Api Unggun (Pegang Padi Liar)":
 		return "Expected '[F] Api Unggun (Pegang Padi Liar)', got '%s'" % p_camp_empty
 	if p_camp_rice != "[F] Panggang Padi Liar":
 		return "Expected '[F] Panggang Padi Liar', got '%s'" % p_camp_rice
+	if p_fill_tube != "[F] Isi Tabung Air":
+		return "Expected '[F] Isi Tabung Air', got '%s'" % p_fill_tube
 	if p_water != "[F] Minum Air":
 		return "Expected '[F] Minum Air', got '%s'" % p_water
+	if p_drink_tube != "[F] Minum Tabung Air":
+		return "Expected '[F] Minum Tabung Air', got '%s'" % p_drink_tube
 	if p_food != "[F] Makan Buah Kelapa":
 		return "Expected '[F] Makan Buah Kelapa', got '%s'" % p_food
 	if p_none != "":
 		return "Expected empty prompt for regular block, got '%s'" % p_none
+	return "OK"
+
+
+func test_nonempty_stations_refuse_break_and_empty_stations_cleanup() -> String:
+	var cm = _ChunkMgr.new()
+	add_child(cm)
+	cm.initialize_spawn()
+	var inv = _Inventory.new()
+	var st = _Stations.new()
+	var inter = InteractorScript.new()
+	inter.chunk_manager = cm
+	inter.inventory = inv
+	inter.station_store = st
+
+	var chest_pos := Vector3i(4, 30, 4)
+	var furn_pos := Vector3i(5, 30, 4)
+	var empty_furn_pos := Vector3i(6, 30, 4)
+	cm.set_block_world(chest_pos, _Blocks.PETI_KAYU)
+	cm.set_block_world(furn_pos, _Blocks.TUNGKU)
+	cm.set_block_world(empty_furn_pos, _Blocks.TUNGKU)
+
+	inv.add_item(_Blocks.BATU, 4)
+	st.transfer_inv_to_chest(chest_pos, inv, 0)
+	inv.add_item(_Blocks.BATU_BARA, 2)
+	st.insert_furnace_fuel(furn_pos, inv, 0)
+	var _unused_empty: Dictionary = st.get_furnace(empty_furn_pos)
+
+	var msgs: Array[String] = []
+	var mined := {"count": 0}
+	inter.interaction_feedback.connect(func(m: String) -> void: msgs.append(m))
+	inter.block_mined.connect(func(_b: int, _p: Vector3i) -> void: mined.count += 1)
+
+	inter._complete_break(chest_pos, _Blocks.PETI_KAYU)
+	var chest_still_there: bool = cm.get_block_world(chest_pos) == _Blocks.PETI_KAYU
+	var chest_msg: String = msgs[0] if not msgs.is_empty() else ""
+
+	msgs.clear()
+	inter._tier_warn_cd = 0.0
+	inter._complete_break(furn_pos, _Blocks.TUNGKU)
+	var furn_still_there: bool = cm.get_block_world(furn_pos) == _Blocks.TUNGKU
+	var furn_msg: String = msgs[0] if not msgs.is_empty() else ""
+
+	# Creative mode also protects non-empty station contents.
+	inv.set_creative_mode(true)
+	inter._complete_break(chest_pos, _Blocks.PETI_KAYU)
+	var chest_safe_in_creative: bool = cm.get_block_world(chest_pos) == _Blocks.PETI_KAYU
+	inv.set_creative_mode(false)
+	var blocked_mined_count: int = int(mined.count)
+
+	# Empty chest and empty furnace break cleanly and prune StationStore records.
+	st.transfer_chest_to_inv(chest_pos, 0, inv)
+	inter._complete_break(chest_pos, _Blocks.PETI_KAYU)
+	var chest_removed: bool = cm.get_block_world(chest_pos) == _Blocks.UDARA and not st._chests.has(chest_pos)
+
+	inter._complete_break(empty_furn_pos, _Blocks.TUNGKU)
+	var empty_furn_removed: bool = cm.get_block_world(empty_furn_pos) == _Blocks.UDARA and not st._furnaces.has(empty_furn_pos)
+
+	inter.free(); st.free(); inv.free(); cm.queue_free()
+	if not chest_still_there or chest_msg != "Kosongkan Peti Kayu terlebih dahulu!":
+		return "Non-empty PETI_KAYU must refuse break with warning (present=%s, msg='%s')" % [str(chest_still_there), chest_msg]
+	if not furn_still_there or furn_msg != "Kosongkan Tungku terlebih dahulu!":
+		return "Non-empty TUNGKU must refuse break with warning (present=%s, msg='%s')" % [str(furn_still_there), furn_msg]
+	if not chest_safe_in_creative or blocked_mined_count != 0:
+		return "Blocked station breaks must not remove block or emit block_mined (creative_safe=%s, mined=%d)" % [str(chest_safe_in_creative), blocked_mined_count]
+	if not chest_removed or not empty_furn_removed:
+		return "Empty stations must break and clean up StationStore (chest=%s, furnace=%s)" % [str(chest_removed), str(empty_furn_removed)]
+	return "OK"
+
+
+func test_plant_drops_semak_leaves_and_padi() -> String:
+	var cm = _ChunkMgr.new()
+	add_child(cm)
+	cm.initialize_spawn()
+	var inv = _Inventory.new()
+	var inter = InteractorScript.new()
+	inter.chunk_manager = cm
+	inter.inventory = inv
+	inter._rng.seed = 42
+
+	# SEMAK_KERING always drops 1 Tongkat + 1 Serat Alam, never the block itself.
+	var bush_pos := Vector3i(3, 30, 3)
+	cm.set_block_world(bush_pos, _Blocks.SEMAK_KERING)
+	inter._complete_break(bush_pos, _Blocks.SEMAK_KERING)
+	var b_stick: int = inv.count_item(_Items.TONGKAT)
+	var b_fiber: int = inv.count_item(_Items.SERAT_ALAM)
+	var b_bush: int = inv.count_item(_Blocks.SEMAK_KERING)
+
+	# 20 DAUN_TROPIS breaks drop 20 leaves + probabilistic sticks (45%) & fibers (65%).
+	inv.clear_all()
+	for i in range(20):
+		var lp := Vector3i(i % 10, 31, int(i / 10))
+		cm.set_block_world(lp, _Blocks.DAUN_TROPIS)
+		inter._complete_break(lp, _Blocks.DAUN_TROPIS)
+	var l_blocks: int = inv.count_item(_Blocks.DAUN_TROPIS)
+	var l_sticks: int = inv.count_item(_Items.TONGKAT)
+	var l_fibers: int = inv.count_item(_Items.SERAT_ALAM)
+
+	# 20 PADI_LIAR breaks drop 20 rice + probabilistic fibers (65%), no sticks.
+	inv.clear_all()
+	for i in range(20):
+		var rp := Vector3i(i % 10, 32, int(i / 10))
+		cm.set_block_world(rp, _Blocks.PADI_LIAR)
+		inter._complete_break(rp, _Blocks.PADI_LIAR)
+	var r_blocks: int = inv.count_item(_Blocks.PADI_LIAR)
+	var r_sticks: int = inv.count_item(_Items.TONGKAT)
+	var r_fibers: int = inv.count_item(_Items.SERAT_ALAM)
+
+	inter.free(); inv.free(); cm.queue_free()
+	if b_stick != 1 or b_fiber != 1 or b_bush != 0:
+		return "SEMAK_KERING must drop 1 Tongkat + 1 Serat Alam only (stick=%d fiber=%d bush=%d)" % [b_stick, b_fiber, b_bush]
+	if l_blocks != 20 or l_sticks <= 0 or l_sticks >= 20 or l_fibers <= 0 or l_fibers >= 20:
+		return "DAUN_TROPIS drops unexpected (leaves=%d stick=%d fiber=%d)" % [l_blocks, l_sticks, l_fibers]
+	if r_blocks != 20 or r_sticks != 0 or r_fibers <= 0 or r_fibers >= 20:
+		return "PADI_LIAR drops unexpected (rice=%d stick=%d fiber=%d)" % [r_blocks, r_sticks, r_fibers]
+	return "OK"
+
+
+func test_water_tube_fill_drink_and_station_signals() -> String:
+	var inv = _Inventory.new()
+	var stats = _Survival.new()
+	var inter = InteractorScript.new()
+	var cam := Camera3D.new()
+	var dummy_cm := Node3D.new()
+	inter.inventory = inv
+	inter.survival_stats = stats
+	inter.camera = cam
+	inter.chunk_manager = dummy_cm
+
+	var events: Array[String] = []
+	inter.chest_opened.connect(func(p: Vector3i) -> void: events.append("chest_opened:%s" % str(p)))
+	inter.furnace_opened.connect(func(p: Vector3i) -> void: events.append("furnace_opened:%s" % str(p)))
+	inter.forge_opened.connect(func() -> void: events.append("forge_opened"))
+	inter.cooking_done.connect(func(p: Vector3i) -> void: events.append("cooking_done:%s" % str(p)))
+	inter.water_bottled.connect(func(p: Vector3i) -> void: events.append("water_bottled:%s" % str(p)))
+	inter.water_drunk.connect(func() -> void: events.append("water_drunk"))
+	inter.station_interacted.connect(func(p: Vector3i, k: String) -> void: events.append("station:%s:%s" % [k, str(p)]))
+
+	# Place TABUNG_AIR in slot 3 while slots 0..2 are empty to verify slot preservation.
+	inv.add_item(_Items.TABUNG_AIR, 1)
+	inv.swap_slots(0, 3)
+	inter._select_slot(3)
+	var wpos := Vector3i(2, 20, 2)
+	inter._current_hit = {"hit": false}
+	inter._current_liquid_hit = {"hit": true, "block": wpos, "block_id": _Blocks.AIR}
+	inter._try_interact()
+	var filled_id: int = int(inv.get_slot(3).block_id)
+	var slot0_empty_after_fill: bool = int(inv.get_slot(0).block_id) == _Blocks.UDARA
+
+	# Drink filled tube (+35 thirst) -> swaps back to empty TABUNG_AIR in slot 3.
+	inter._current_liquid_hit = {"hit": false}
+	stats.thirst = 40.0
+	inter._try_interact()
+	var emptied_id: int = int(inv.get_slot(3).block_id)
+	var thirst_after: float = stats.thirst
+
+	# RMB fill & drink also work cleanly.
+	inter._current_liquid_hit = {"hit": true, "block": wpos, "block_id": _Blocks.AIR}
+	inter._try_place()
+	var rmb_filled_id: int = int(inv.get_slot(3).block_id)
+	inter._current_liquid_hit = {"hit": false}
+	inter._try_place()
+	var rmb_emptied_id: int = int(inv.get_slot(3).block_id)
+
+	# Station interactions emit dedicated + generic station_interacted signals.
+	events.clear()
+	var cp := Vector3i(1, 25, 1)
+	inter._current_hit = {"hit": true, "block": cp, "block_id": _Blocks.PETI_KAYU}
+	inter._try_interact()
+	var fp := Vector3i(2, 25, 1)
+	inter._current_hit = {"hit": true, "block": fp, "block_id": _Blocks.TUNGKU}
+	inter._try_interact()
+	var mp := Vector3i(3, 25, 1)
+	inter._current_hit = {"hit": true, "block": mp, "block_id": _Blocks.MEJA_TEMPA}
+	inter._try_interact()
+	var ap := Vector3i(4, 25, 1)
+	inv.clear_all()
+	inv.add_item(_Blocks.PADI_LIAR, 1)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": ap, "block_id": _Blocks.API_UNGGUN}
+	inter._try_interact()
+
+	inter.free(); cam.free(); dummy_cm.free(); stats.free(); inv.free()
+	if filled_id != _Items.TABUNG_AIR_ISI or not slot0_empty_after_fill:
+		return "Fill must replace slot 3 in-place with TABUNG_AIR_ISI (got %d, slot0_empty=%s)" % [filled_id, str(slot0_empty_after_fill)]
+	if emptied_id != _Items.TABUNG_AIR or not is_equal_approx(thirst_after, 75.0):
+		return "Drink must restore TABUNG_AIR and +35 thirst (id=%d, thirst=%.1f)" % [emptied_id, thirst_after]
+	if rmb_filled_id != _Items.TABUNG_AIR_ISI or rmb_emptied_id != _Items.TABUNG_AIR:
+		return "RMB fill/drink must cycle TABUNG_AIR <-> TABUNG_AIR_ISI (fill=%d empty=%d)" % [rmb_filled_id, rmb_emptied_id]
+	for expected in [
+		"chest_opened:%s" % str(cp), "station:chest:%s" % str(cp),
+		"furnace_opened:%s" % str(fp), "station:furnace:%s" % str(fp),
+		"forge_opened", "station:forge:%s" % str(mp),
+		"cooking_done:%s" % str(ap), "station:campfire:%s" % str(ap),
+	]:
+		if not events.has(expected):
+			return "Missing expected event '%s' in %s" % [expected, str(events)]
+	return "OK"
+
+
+func test_shovel_grants_mining_xp_and_target_highlight_animates() -> String:
+	var cm = _ChunkMgr.new()
+	add_child(cm)
+	cm.initialize_spawn()
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var cam := Camera3D.new()
+	add_child(cam)
+	var inter = InteractorScript.new()
+	inter.chunk_manager = cm
+	inter.inventory = inv
+	inter.skill_system = sk
+	inter.camera = cam
+	add_child(inter)
+	inter._ready()
+
+	inv.add_item(_Items.SEKOP_BATU, 1)
+	inv.equip_from_slot(0)
+	var dirt_pos := Vector3i(4, 30, 4)
+	cm.set_block_world(dirt_pos, _Blocks.TANAH_LIAT)
+	inter._complete_break(dirt_pos, _Blocks.TANAH_LIAT)
+	var xp_after_clay: int = sk.get_xp(_Skills.SKILL_MENAMBANG)
+
+	# TargetHighlight shifts color dark -> gold/orange during mining and resets when idle.
+	var stone_pos := Vector3i(4, 30, 0)
+	cm.set_block_world(stone_pos, _Blocks.BATU)
+	cam.look_at_from_position(Vector3(4.5, 30.5, 3.0), Vector3(4.5, 30.5, 0.5), Vector3.UP)
+	inter._current_hit = {"hit": true, "block": stone_pos, "block_id": _Blocks.BATU}
+	inter._update_highlight()
+	var base_col: Color = inter._highlight_mesh.mesh.surface_get_material(0).albedo_color
+	inter._mining_active = true
+	inter._mining_block = stone_pos
+	inter._mining_elapsed = 0.8
+	inter._mining_duration = 1.0
+	inter._rng.seed = 7
+	inter._update_highlight()
+	var mine_col: Color = inter._highlight_mesh.mesh.surface_get_material(0).albedo_color
+	var mine_pos: Vector3 = inter._highlight_mesh.position
+	inter._reset_mining()
+	inter._update_highlight()
+	var reset_col: Color = inter._highlight_mesh.mesh.surface_get_material(0).albedo_color
+	var reset_pos: Vector3 = inter._highlight_mesh.position
+
+	inter.queue_free(); cam.queue_free(); sk.free(); inv.free(); cm.queue_free()
+	if xp_after_clay != 2:
+		return "Shovel break on TANAH_LIAT must grant 2 mining XP (got %d)" % xp_after_clay
+	if not (mine_col.r > base_col.r + 0.35 and mine_col.g > base_col.g + 0.25):
+		return "TargetHighlight must shift toward gold/orange while mining (base=%s, mine=%s)" % [str(base_col), str(mine_col)]
+	var base_pos := Vector3(float(stone_pos.x), float(stone_pos.y), float(stone_pos.z))
+	if mine_pos.is_equal_approx(base_pos) or mine_pos.distance_to(base_pos) > 0.02:
+		return "TargetHighlight must jitter subtly while mining (base=%s, mine=%s)" % [str(base_pos), str(mine_pos)]
+	if not reset_col.is_equal_approx(base_col) or not reset_pos.is_equal_approx(base_pos):
+		return "TargetHighlight must reset color & pos when not mining (col=%s, pos=%s)" % [str(reset_col), str(reset_pos)]
 	return "OK"

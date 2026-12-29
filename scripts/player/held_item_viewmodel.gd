@@ -20,6 +20,7 @@ var _mat_block_opaque: StandardMaterial3D
 var _mat_block_cutout: StandardMaterial3D
 var _mat_block_translucent: StandardMaterial3D
 var _mat_block_emissive: StandardMaterial3D
+var _mat_block_emissive_cutout: StandardMaterial3D
 var _mat_voxel_item: StandardMaterial3D
 
 var _initialized: bool = false
@@ -33,6 +34,7 @@ var _walk_blend: float = 0.0
 var _equip_t: float = 1.0
 var _swing_t: float = 0.0
 var _consume_t: float = 0.0
+var _scoop_t: float = 0.0
 
 
 static func resolve_display_item(
@@ -47,36 +49,45 @@ static func resolve_display_item(
 
 	var pick_eq: Dictionary = equipment.get("pickaxe", {})
 	var axe_eq: Dictionary = equipment.get("axe", {})
+	var shovel_eq: Dictionary = equipment.get("shovel", {})
 	var pick_id: int = int(pick_eq.get("block_id", _Blocks.UDARA))
 	var axe_id: int = int(axe_eq.get("block_id", _Blocks.UDARA))
+	var shovel_id: int = int(shovel_eq.get("block_id", _Blocks.UDARA))
 
 	var pref_kind: int = _Blocks.get_preferred_tool_kind(target_block_id)
 
-	# 1. While actively mining, auto-draw the equipped matching tool (pickaxe/axe).
+	# 1. While actively mining, auto-draw the equipped matching tool (pickaxe/axe/shovel).
 	if is_mining:
 		if pref_kind == _Blocks.TOOL_PICKAXE and pick_id != _Blocks.UDARA:
 			return {"item_id": pick_id, "rarity": int(pick_eq.get("rarity", 0)), "mode": "tool"}
 		if pref_kind == _Blocks.TOOL_AXE and axe_id != _Blocks.UDARA:
 			return {"item_id": axe_id, "rarity": int(axe_eq.get("rarity", 0)), "mode": "tool"}
+		if pref_kind == _Blocks.TOOL_SHOVEL and shovel_id != _Blocks.UDARA:
+			return {"item_id": shovel_id, "rarity": int(shovel_eq.get("rarity", 0)), "mode": "tool"}
 
 	# 2. If hotbar slot holds an item, display it.
 	if has_hb:
 		var hb_rarity: int = int(hotbar_slot.get("rarity", 0))
-		if _Items.get_equip_slot(hb_id) == "pickaxe" or _Items.get_equip_slot(hb_id) == "axe":
+		var hb_slot_kind: String = _Items.get_equip_slot(hb_id)
+		if hb_slot_kind == "pickaxe" or hb_slot_kind == "axe" or hb_slot_kind == "shovel":
 			return {"item_id": hb_id, "rarity": hb_rarity, "mode": "tool"}
 		if _Assets.is_sprite_item(hb_id):
 			return {"item_id": hb_id, "rarity": hb_rarity, "mode": "sprite"}
 		return {"item_id": hb_id, "rarity": 0, "mode": "block"}
 
-	# 3. Empty hotbar slot: Smart Nusantara Hand draws matching equipped tool, else pickaxe/axe, else bare arm.
+	# 3. Empty hotbar slot: Smart Nusantara Hand draws matching equipped tool, else pickaxe/axe/shovel, else bare arm.
 	if pref_kind == _Blocks.TOOL_AXE and axe_id != _Blocks.UDARA:
 		return {"item_id": axe_id, "rarity": int(axe_eq.get("rarity", 0)), "mode": "tool"}
 	if pref_kind == _Blocks.TOOL_PICKAXE and pick_id != _Blocks.UDARA:
 		return {"item_id": pick_id, "rarity": int(pick_eq.get("rarity", 0)), "mode": "tool"}
+	if pref_kind == _Blocks.TOOL_SHOVEL and shovel_id != _Blocks.UDARA:
+		return {"item_id": shovel_id, "rarity": int(shovel_eq.get("rarity", 0)), "mode": "tool"}
 	if pick_id != _Blocks.UDARA:
 		return {"item_id": pick_id, "rarity": int(pick_eq.get("rarity", 0)), "mode": "tool"}
 	if axe_id != _Blocks.UDARA:
 		return {"item_id": axe_id, "rarity": int(axe_eq.get("rarity", 0)), "mode": "tool"}
+	if shovel_id != _Blocks.UDARA:
+		return {"item_id": shovel_id, "rarity": int(shovel_eq.get("rarity", 0)), "mode": "tool"}
 
 	return {"item_id": _Blocks.UDARA, "rarity": 0, "mode": "arm"}
 
@@ -134,6 +145,20 @@ func _init_materials() -> void:
 	_mat_block_emissive.emission_energy_multiplier = 1.45
 	_mat_block_emissive.roughness = 0.6
 
+	_mat_block_emissive_cutout = StandardMaterial3D.new()
+	_mat_block_emissive_cutout.albedo_texture = atlas
+	_mat_block_emissive_cutout.vertex_color_use_as_albedo = true
+	_mat_block_emissive_cutout.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_mat_block_emissive_cutout.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	_mat_block_emissive_cutout.alpha_scissor_threshold = 0.5
+	_mat_block_emissive_cutout.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_block_emissive_cutout.emission_enabled = true
+	_mat_block_emissive_cutout.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	_mat_block_emissive_cutout.emission = Color(1.0, 0.78, 0.42, 1.0)
+	_mat_block_emissive_cutout.emission_texture = atlas
+	_mat_block_emissive_cutout.emission_energy_multiplier = 1.6
+	_mat_block_emissive_cutout.roughness = 0.65
+
 	_mat_voxel_item = StandardMaterial3D.new()
 	_mat_voxel_item.vertex_color_use_as_albedo = true
 	_mat_voxel_item.roughness = 0.82
@@ -158,9 +183,11 @@ func _get_or_build_mesh(item_id: int) -> ArrayMesh:
 func _material_for_item(item_id: int, mode: String) -> StandardMaterial3D:
 	if mode != "block":
 		return _mat_voxel_item
+	if _Blocks.is_emissive_cutout(item_id):
+		return _mat_block_emissive_cutout
 	if _Blocks.is_emissive(item_id):
 		return _mat_block_emissive
-	if item_id == _Blocks.AIR:
+	if _Blocks.is_translucent_surface(item_id):
 		return _mat_block_translucent
 	if _Blocks.is_cutout(item_id):
 		return _mat_block_cutout
@@ -178,6 +205,7 @@ func _apply_resolved_item(
 	_displayed_rarity = rarity
 	_displayed_mode = mode
 	_consume_t = 0.0
+	_scoop_t = 0.0
 	if animate_equip:
 		if is_auto_mining_draw:
 			_equip_t = 1.0
@@ -194,6 +222,7 @@ func _apply_resolved_item(
 func reset_state() -> void:
 	_swing_t = 0.0
 	_consume_t = 0.0
+	_scoop_t = 0.0
 	_equip_t = 1.0
 	_walk_blend = 0.0
 	_walk_phase = 0.0
@@ -221,6 +250,10 @@ func trigger_swing() -> void:
 
 func trigger_consume() -> void:
 	_consume_t = 1.0
+
+
+func trigger_scoop() -> void:
+	_scoop_t = 1.0
 
 
 func get_displayed_item_id() -> int:
@@ -279,6 +312,8 @@ func _process(delta: float) -> void:
 		_swing_t = maxf(0.0, _swing_t - delta * 4.6)
 	if _consume_t > 0.0:
 		_consume_t = maxf(0.0, _consume_t - delta * 3.4)
+	if _scoop_t > 0.0:
+		_scoop_t = maxf(0.0, _scoop_t - delta * 3.8)
 
 	var horiz_speed: float = 0.0
 	if player_body != null:
@@ -336,6 +371,17 @@ func _process(delta: float) -> void:
 		pos.z += c * 0.06
 		rot.x += c * 0.35
 
+	# Scoop (fill Tabung Air)
+	if _scoop_t > 0.0:
+		var p: float = 1.0 - _scoop_t
+		var dip: float = sin(p * PI)
+		var tilt: float = sin(p * TAU) * 0.25
+		pos.x -= dip * 0.08
+		pos.y += (p - 0.35) * dip * 0.14 - dip * 0.07
+		pos.z -= dip * 0.06
+		rot.x -= dip * 0.48 + tilt * 0.35
+		rot.z += dip * 0.20
+
 	position = pos * VIEWMODEL_SCALE
 	rotation = rot
 	scale = Vector3(VIEWMODEL_SCALE, VIEWMODEL_SCALE, VIEWMODEL_SCALE)
@@ -343,6 +389,10 @@ func _process(delta: float) -> void:
 
 func get_consume_timer_for_test() -> float:
 	return _consume_t
+
+
+func get_scoop_timer_for_test() -> float:
+	return _scoop_t
 
 
 func get_world_mesh_aabb_in_camera_for_test() -> AABB:

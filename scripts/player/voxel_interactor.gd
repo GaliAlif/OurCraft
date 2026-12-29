@@ -8,15 +8,23 @@ signal mining_hit(block_id: int)
 signal block_placed(block_id: int, world_pos: Vector3i)
 signal swing_triggered()
 signal forge_opened()
+signal chest_opened(wpos: Vector3i)
+signal furnace_opened(wpos: Vector3i)
+signal water_bottled(wpos: Vector3i)
+signal cooking_done(wpos: Vector3i)
+signal station_interacted(wpos: Vector3i, kind: String)
 signal food_eaten()
 signal water_drunk()
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
+const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
 
 const PLAYER_HALF_W: float = 0.35
 const PLAYER_HEIGHT: float = 1.75
+const _HL_BASE_COLOR := Color(0.1, 0.08, 0.05, 0.9)
+const _HL_MINE_COLOR := Color(1.0, 0.62, 0.12, 0.95)
 
 @export var reach: float = 6.0
 @export var chunk_manager: Node3D
@@ -26,12 +34,14 @@ const PLAYER_HEIGHT: float = 1.75
 @export var block_physics: Node
 @export var survival_stats: Node
 @export var skill_system: Node
+@export var station_store: Node
 
 var _fallback_hotbar: Array[int] = []
 var _selected_slot: int = 0
 var _current_hit: Dictionary = {"hit": false}
 var _current_liquid_hit: Dictionary = {"hit": false}
 var _highlight_mesh: MeshInstance3D
+var _highlight_mat: StandardMaterial3D
 var _break_cooldown: float = 0.0
 
 var _mining_active: bool = false
@@ -95,10 +105,10 @@ func _create_highlight_box() -> void:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
 
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.1, 0.08, 0.05, 0.9)
-	mesh.surface_set_material(0, mat)
+	_highlight_mat = StandardMaterial3D.new()
+	_highlight_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_highlight_mat.albedo_color = _HL_BASE_COLOR
+	mesh.surface_set_material(0, _highlight_mat)
 
 	_highlight_mesh.mesh = mesh
 	add_child(_highlight_mesh)
@@ -137,6 +147,10 @@ func get_interact_prompt() -> String:
 	var selected: int = get_selected_block()
 	if _current_hit.get("hit", false):
 		var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
+		if hit_bid == _Blocks.PETI_KAYU:
+			return "[F] Buka Peti Kayu"
+		if hit_bid == _Blocks.TUNGKU:
+			return "[F] Buka Tungku"
 		if hit_bid == _Blocks.MEJA_TEMPA:
 			return "[F] Buka Meja Tempa"
 		if hit_bid == _Blocks.API_UNGGUN:
@@ -144,9 +158,40 @@ func get_interact_prompt() -> String:
 				return "[F] Panggang Padi Liar"
 			return "[F] Api Unggun (Pegang Padi Liar)"
 	if _current_liquid_hit.get("hit", false) and int(_current_liquid_hit.get("block_id", _Blocks.UDARA)) == _Blocks.AIR:
+		if selected == _Items.TABUNG_AIR:
+			return "[F] Isi Tabung Air"
 		return "[F] Minum Air"
+	if selected == _Items.TABUNG_AIR_ISI:
+		return "[F] Minum Tabung Air"
 	if _Blocks.is_edible(selected):
 		return "[F] Makan %s" % _Blocks.get_name_id(selected)
+	return ""
+
+
+static func _tier_gate_message(block_id: int) -> String:
+	var min_tier: int = _Blocks.get_min_tool_tier(block_id)
+	if min_tier <= 0:
+		return ""
+	var tool_kind: int = _Blocks.get_preferred_tool_kind(block_id)
+	if tool_kind == _Blocks.TOOL_AXE:
+		return "Butuh minimal Kapak Batu Kasar untuk menebang kayu!"
+	if tool_kind == _Blocks.TOOL_PICKAXE:
+		var name_str: String = _Blocks.get_name_id(block_id)
+		match min_tier:
+			1: return "Butuh minimal Beliung Batu Kasar untuk menggali %s!" % name_str
+			2: return "Butuh minimal Beliung Batu untuk menggali %s!" % name_str
+			3: return "Butuh minimal Beliung Tembaga untuk menggali %s!" % name_str
+			_: return "Butuh minimal Beliung Besi untuk menggali %s!" % name_str
+	return ""
+
+
+func _station_block_reason(pos: Vector3i, bid: int) -> String:
+	if station_store == null:
+		return ""
+	if bid == _Blocks.PETI_KAYU and station_store.has_method("is_chest_nonempty") and bool(station_store.is_chest_nonempty(pos)):
+		return "Kosongkan Peti Kayu terlebih dahulu!"
+	if bid == _Blocks.TUNGKU and station_store.has_method("is_furnace_nonempty") and bool(station_store.is_furnace_nonempty(pos)):
+		return "Kosongkan Tungku terlebih dahulu!"
 	return ""
 
 
@@ -166,12 +211,15 @@ func compute_break_duration(block_id: int) -> float:
 	var mods: Dictionary = {}
 	if inventory != null and inventory.has_method("get_equipment_modifiers"):
 		mods = inventory.get_equipment_modifiers()
-	var min_tier: int = _Blocks.get_min_pickaxe_tier(block_id)
-	if min_tier > 0 and int(mods.get("pickaxe_tier", 0)) < min_tier:
-		return -1.0
+	var min_tier: int = _Blocks.get_min_tool_tier(block_id)
+	var tool_kind: int = _Blocks.get_preferred_tool_kind(block_id)
+	if min_tier > 0:
+		if tool_kind == _Blocks.TOOL_AXE and int(mods.get("axe_tier", 0)) < min_tier:
+			return -1.0
+		if tool_kind == _Blocks.TOOL_PICKAXE and int(mods.get("pickaxe_tier", 0)) < min_tier:
+			return -1.0
 
 	var hardness: float = _Blocks.get_hardness(block_id)
-	var tool_kind: int = _Blocks.get_preferred_tool_kind(block_id)
 	var tool_speed: float = 1.0
 	var skill_speed: float = 1.0
 	if tool_kind == _Blocks.TOOL_PICKAXE:
@@ -182,6 +230,10 @@ func compute_break_duration(block_id: int) -> float:
 		tool_speed = maxf(1.0, float(mods.get("axe_speed", 1.0)))
 		if skill_system != null and skill_system.has_method("get_speed_mult"):
 			skill_speed = float(skill_system.get_speed_mult(_Skills.SKILL_MENEBANG))
+	elif tool_kind == _Blocks.TOOL_SHOVEL:
+		tool_speed = maxf(1.0, float(mods.get("shovel_speed", 1.0)))
+		if skill_system != null and skill_system.has_method("get_speed_mult"):
+			skill_speed = float(skill_system.get_speed_mult(_Skills.SKILL_MENAMBANG))
 
 	var exhausted_extra: float = float(survival_stats.get_break_cooldown()) if survival_stats != null else 0.0
 	return maxf(0.08, (hardness / (tool_speed * skill_speed)) + exhausted_extra)
@@ -212,18 +264,10 @@ func _process(delta: float) -> void:
 	var dir: Vector3 = -camera.global_transform.basis.z
 	_current_hit = _Math.raycast_dda(origin, dir, reach, chunk_manager.get_block_world)
 	var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA)) if _current_hit.get("hit", false) else _Blocks.UDARA
-	if hit_bid == _Blocks.MEJA_TEMPA or hit_bid == _Blocks.API_UNGGUN:
+	if hit_bid == _Blocks.MEJA_TEMPA or hit_bid == _Blocks.API_UNGGUN or hit_bid == _Blocks.PETI_KAYU or hit_bid == _Blocks.TUNGKU:
 		_current_liquid_hit = {"hit": false}
 	else:
 		_current_liquid_hit = _Math.raycast_dda(origin, dir, reach, chunk_manager.get_block_world, true)
-
-	if _highlight_mesh != null:
-		if _current_hit.get("hit", false):
-			var b: Vector3i = _current_hit.block
-			_highlight_mesh.global_position = Vector3(float(b.x), float(b.y), float(b.z))
-			_highlight_mesh.visible = true
-		else:
-			_highlight_mesh.visible = false
 
 	# Hold-to-mine loop when captured & pressing break_block.
 	var can_hold: bool = (
@@ -234,38 +278,74 @@ func _process(delta: float) -> void:
 	if can_hold and _current_hit.get("hit", false) and _break_cooldown <= 0.0:
 		var pos: Vector3i = _current_hit.block
 		var bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
-		var dur: float = compute_break_duration(bid)
-		if dur < 0.0:
+		var blocked_msg: String = _station_block_reason(pos, bid)
+		if blocked_msg != "":
 			_reset_mining()
-			if _Blocks.get_min_pickaxe_tier(bid) >= 4 and _tier_warn_cd <= 0.0:
+			if _tier_warn_cd <= 0.0:
 				_tier_warn_cd = 1.2
-				interaction_feedback.emit("Butuh minimal Beliung Besi untuk menggali %s!" % _Blocks.get_name_id(bid))
-		elif dur <= 0.01:
-			_reset_mining()
-			_complete_break(pos, bid)
-			_break_cooldown = 0.14
+				interaction_feedback.emit(blocked_msg)
 		else:
-			if not _mining_active or _mining_block != pos:
-				_mining_active = true
-				_mining_block = pos
-				_mining_elapsed = 0.0
-				_mining_duration = dur
-				_mining_hit_accum = 0.0
-				mining_hit.emit(bid)
-			else:
-				_mining_duration = dur
-			_mining_elapsed += delta
-			_mining_hit_accum += delta
-			if _mining_hit_accum >= 0.22:
-				_mining_hit_accum = 0.0
-				mining_hit.emit(bid)
-			if _mining_elapsed >= _mining_duration:
+			var dur: float = compute_break_duration(bid)
+			if dur < 0.0:
+				_reset_mining()
+				var warn_msg: String = _tier_gate_message(bid)
+				if warn_msg != "" and _tier_warn_cd <= 0.0:
+					_tier_warn_cd = 1.2
+					interaction_feedback.emit(warn_msg)
+			elif dur <= 0.01:
 				_reset_mining()
 				_complete_break(pos, bid)
-				_break_cooldown = 0.12
+				_break_cooldown = 0.14
+			else:
+				if not _mining_active or _mining_block != pos:
+					_mining_active = true
+					_mining_block = pos
+					_mining_elapsed = 0.0
+					_mining_duration = dur
+					_mining_hit_accum = 0.0
+					mining_hit.emit(bid)
+				else:
+					_mining_duration = dur
+				_mining_elapsed += delta
+				_mining_hit_accum += delta
+				if _mining_hit_accum >= 0.22:
+					_mining_hit_accum = 0.0
+					mining_hit.emit(bid)
+				if _mining_elapsed >= _mining_duration:
+					_reset_mining()
+					_complete_break(pos, bid)
+					_break_cooldown = 0.12
 	else:
 		if _mining_active:
 			_reset_mining()
+
+	_update_highlight()
+
+
+func _update_highlight() -> void:
+	if _highlight_mesh == null:
+		return
+	if _current_hit.get("hit", false):
+		var b: Vector3i = _current_hit.block
+		var base_pos := Vector3(float(b.x), float(b.y), float(b.z))
+		var prog: float = get_mining_progress() if (_mining_active and _mining_block == b) else 0.0
+		var next_pos: Vector3 = base_pos
+		if prog > 0.0:
+			var amp: float = 0.008 * prog
+			next_pos += Vector3(_rng.randf_range(-amp, amp), _rng.randf_range(-amp, amp), _rng.randf_range(-amp, amp))
+			if _highlight_mat != null:
+				_highlight_mat.albedo_color = _HL_BASE_COLOR.lerp(_HL_MINE_COLOR, prog)
+		elif _highlight_mat != null:
+			_highlight_mat.albedo_color = _HL_BASE_COLOR
+		if _highlight_mesh.is_inside_tree():
+			_highlight_mesh.global_position = next_pos
+		else:
+			_highlight_mesh.position = next_pos
+		_highlight_mesh.visible = true
+	else:
+		_highlight_mesh.visible = false
+		if _highlight_mat != null:
+			_highlight_mat.albedo_color = _HL_BASE_COLOR
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -299,11 +379,18 @@ func _try_break_start() -> void:
 		return
 	var bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
 	var pos: Vector3i = _current_hit.block
+	var blocked_msg: String = _station_block_reason(pos, bid)
+	if blocked_msg != "":
+		if _tier_warn_cd <= 0.0:
+			_tier_warn_cd = 1.2
+			interaction_feedback.emit(blocked_msg)
+		return
 	var dur: float = compute_break_duration(bid)
 	if dur < 0.0:
-		if _Blocks.get_min_pickaxe_tier(bid) >= 4 and _tier_warn_cd <= 0.0:
+		var warn_msg: String = _tier_gate_message(bid)
+		if warn_msg != "" and _tier_warn_cd <= 0.0:
 			_tier_warn_cd = 1.2
-			interaction_feedback.emit("Butuh minimal Beliung Besi untuk menggali %s!" % _Blocks.get_name_id(bid))
+			interaction_feedback.emit(warn_msg)
 		return
 	if dur <= 0.16:
 		_reset_mining()
@@ -321,8 +408,19 @@ func _try_break_start() -> void:
 func _complete_break(pos: Vector3i, bid: int) -> void:
 	if chunk_manager == null or not _Blocks.is_breakable(bid):
 		return
+	var blocked_msg: String = _station_block_reason(pos, bid)
+	if blocked_msg != "":
+		if _tier_warn_cd <= 0.0:
+			_tier_warn_cd = 1.2
+			interaction_feedback.emit(blocked_msg)
+		return
 	if not chunk_manager.set_block_world(pos, _Blocks.UDARA, true):
 		return
+	if station_store != null:
+		if bid == _Blocks.PETI_KAYU and station_store.has_method("remove_chest"):
+			station_store.remove_chest(pos)
+		elif bid == _Blocks.TUNGKU and station_store.has_method("remove_furnace"):
+			station_store.remove_furnace(pos)
 
 	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
 	var drop_count: int = 1
@@ -354,6 +452,11 @@ func _complete_break(pos: Vector3i, bid: int) -> void:
 				if _Blocks.is_natural_log(bid) or bid == _Blocks.BAMBU:
 					bonus_chance += float(mods.get("bonus_wood_chance", 0.0))
 					skill_system.add_xp(_Skills.SKILL_MENEBANG, 8)
+		elif tool_kind == _Blocks.TOOL_SHOVEL:
+			stamina_cost *= float(mods.get("shovel_stamina_mult", 1.0))
+			if skill_system != null:
+				stamina_cost *= float(skill_system.get_stamina_mult(_Skills.SKILL_MENAMBANG))
+				skill_system.add_xp(_Skills.SKILL_MENAMBANG, 2)
 		else:
 			if skill_system != null and (bid == _Blocks.TANAH or bid == _Blocks.PASIR or bid == _Blocks.KERIKIL):
 				skill_system.add_xp(_Skills.SKILL_MENAMBANG, 2)
@@ -366,7 +469,19 @@ func _complete_break(pos: Vector3i, bid: int) -> void:
 			drop_count = 2
 
 	if (not is_creative) and inventory != null and inventory.has_method("add_item"):
-		inventory.add_item(bid, drop_count)
+		if bid == _Blocks.SEMAK_KERING:
+			inventory.add_item(_Items.TONGKAT, 1)
+			inventory.add_item(_Items.SERAT_ALAM, 1)
+		else:
+			inventory.add_item(bid, drop_count)
+			if bid == _Blocks.DAUN_TROPIS or bid == _Blocks.DAUN_KELAPA or bid == _Blocks.DAUN_AKASIA:
+				if _rng.randf() < 0.45:
+					inventory.add_item(_Items.TONGKAT, 1)
+				if _rng.randf() < 0.65:
+					inventory.add_item(_Items.SERAT_ALAM, 1)
+			elif bid == _Blocks.PADI_LIAR:
+				if _rng.randf() < 0.65:
+					inventory.add_item(_Items.SERAT_ALAM, 1)
 	if block_physics != null and block_physics.has_method("on_block_broken"):
 		block_physics.on_block_broken(pos, bid)
 	block_mined.emit(bid, pos)
@@ -376,9 +491,13 @@ func _try_place() -> void:
 	var bid: int = get_selected_block()
 	if bid == _Blocks.UDARA:
 		return
-	# Non-placeable items: food can be eaten with RMB; gear (>=100) is never placed as a block.
+	# Non-placeable items: water tubes interact/drink, food can be eaten with RMB; gear (>=100) is never placed as a block.
 	if not _Blocks.is_placeable(bid):
-		if _Blocks.is_edible(bid):
+		if bid == _Items.TABUNG_AIR:
+			_try_fill_water_tube(_resolve_liquid_hit())
+		elif bid == _Items.TABUNG_AIR_ISI:
+			_try_drink_water_tube()
+		elif _Blocks.is_edible(bid):
 			_try_eat_selected()
 		return
 	if not _current_hit.get("hit", false) or chunk_manager == null:
@@ -425,34 +544,114 @@ func _try_eat_selected() -> bool:
 	return true
 
 
+func _resolve_liquid_hit() -> Dictionary:
+	if camera != null and chunk_manager != null and chunk_manager.has_method("get_block_world"):
+		return _Math.raycast_dda(
+			camera.global_position, -camera.global_transform.basis.z, reach, chunk_manager.get_block_world, true
+		)
+	return _current_liquid_hit
+
+
+func _replace_selected_single_item(expected_id: int, new_id: int) -> bool:
+	if inventory == null or not inventory.has_method("get_slot"):
+		return false
+	var s: Dictionary = inventory.get_slot(_selected_slot)
+	if int(s.get("block_id", _Blocks.UDARA)) != expected_id or int(s.get("count", 0)) <= 0:
+		return false
+	if bool(inventory.creative_mode):
+		if inventory.has_method("set_slot_creative"):
+			inventory.set_slot_creative(_selected_slot, new_id)
+		return true
+	if not inventory.consume_slot(_selected_slot, 1):
+		return false
+	var total: int = int(inventory.TOTAL_SLOTS)
+	var first_empty: int = _selected_slot
+	for i in range(total):
+		var sl: Dictionary = inventory.get_slot(i)
+		if int(sl.get("block_id", _Blocks.UDARA)) == _Blocks.UDARA or int(sl.get("count", 0)) <= 0:
+			first_empty = i
+			break
+	inventory.add_item(new_id, 1)
+	if first_empty != _selected_slot:
+		inventory.swap_slots(first_empty, _selected_slot)
+	return true
+
+
+func _try_fill_water_tube(liq_hit: Dictionary) -> bool:
+	if inventory == null or not liq_hit.get("hit", false):
+		return false
+	if int(liq_hit.get("block_id", _Blocks.UDARA)) != _Blocks.AIR:
+		return false
+	if not _replace_selected_single_item(_Items.TABUNG_AIR, _Items.TABUNG_AIR_ISI):
+		return false
+	var liq_pos: Vector3i = liq_hit.get("block", Vector3i.ZERO)
+	water_bottled.emit(liq_pos)
+	station_interacted.emit(liq_pos, "water")
+	interaction_feedback.emit("Tabung Air terisi!")
+	return true
+
+
+func _try_drink_water_tube() -> bool:
+	if inventory == null:
+		return false
+	if not _replace_selected_single_item(_Items.TABUNG_AIR_ISI, _Items.TABUNG_AIR):
+		return false
+	if survival_stats != null and survival_stats.has_method("drink_water"):
+		survival_stats.drink_water()
+	water_drunk.emit()
+	interaction_feedback.emit("Minum Tabung Air (+35 Haus)")
+	return true
+
+
 func _try_interact() -> void:
-	if chunk_manager == null or camera == null:
-		return
 	var selected: int = get_selected_block()
 
-	# 0. Looking at Meja Tempa: open unified Craft & Tempa tab in Forge mode.
-	if _current_hit.get("hit", false) and int(_current_hit.get("block_id", _Blocks.UDARA)) == _Blocks.MEJA_TEMPA:
-		forge_opened.emit()
-		return
-
-	# 1. Looking at Api Unggun: cook Padi Liar into Nasi Panggang.
-	if _current_hit.get("hit", false) and int(_current_hit.get("block_id", _Blocks.UDARA)) == _Blocks.API_UNGGUN:
-		if selected == _Blocks.PADI_LIAR and inventory != null:
-			if inventory.cook_rice_in_slot(_selected_slot):
-				interaction_feedback.emit("Memanggang: +1 Nasi Panggang")
+	# 0. Station targets: Peti Kayu, Tungku, Meja Tempa, Api Unggun.
+	if _current_hit.get("hit", false):
+		var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
+		var hit_pos: Vector3i = _current_hit.get("block", Vector3i.ZERO)
+		if hit_bid == _Blocks.PETI_KAYU:
+			swing_triggered.emit()
+			chest_opened.emit(hit_pos)
+			station_interacted.emit(hit_pos, "chest")
 			return
-		interaction_feedback.emit("Pegang Padi Liar lalu tekan F untuk memanggang")
-		return
+		if hit_bid == _Blocks.TUNGKU:
+			swing_triggered.emit()
+			furnace_opened.emit(hit_pos)
+			station_interacted.emit(hit_pos, "furnace")
+			return
+		if hit_bid == _Blocks.MEJA_TEMPA:
+			swing_triggered.emit()
+			forge_opened.emit()
+			station_interacted.emit(hit_pos, "forge")
+			return
+		if hit_bid == _Blocks.API_UNGGUN:
+			swing_triggered.emit()
+			if selected == _Blocks.PADI_LIAR and inventory != null:
+				if inventory.cook_rice_in_slot(_selected_slot):
+					cooking_done.emit(hit_pos)
+					station_interacted.emit(hit_pos, "campfire")
+					interaction_feedback.emit("Memanggang: +1 Nasi Panggang")
+				return
+			station_interacted.emit(hit_pos, "campfire")
+			interaction_feedback.emit("Pegang Padi Liar lalu tekan F untuk memanggang")
+			return
 
-	# 2. Looking at Air (water): drink directly.
-	var liq_hit: Dictionary = _Math.raycast_dda(
-		camera.global_position, -camera.global_transform.basis.z, reach, chunk_manager.get_block_world, true
-	)
+	# 1. Looking at Air (water): fill Tabung Air if held, else drink directly.
+	var liq_hit: Dictionary = _resolve_liquid_hit()
 	if liq_hit.get("hit", false) and int(liq_hit.get("block_id", _Blocks.UDARA)) == _Blocks.AIR:
+		if selected == _Items.TABUNG_AIR:
+			_try_fill_water_tube(liq_hit)
+			return
 		if survival_stats != null:
 			survival_stats.drink_water()
 			water_drunk.emit()
 			interaction_feedback.emit("Minum air segar (+35 Haus)")
+		return
+
+	# 2. Holding filled Tabung Air: drink it (+35 thirst) and swap back to empty tube.
+	if selected == _Items.TABUNG_AIR_ISI:
+		_try_drink_water_tube()
 		return
 
 	# 3. Holding edible food: eat it.
