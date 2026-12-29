@@ -66,6 +66,7 @@ static func _sample_block(
 
 static func _corner_ao(
 	blocks: PackedByteArray,
+	opaque_lut: PackedByteArray,
 	lx: int,
 	ly: int,
 	lz: int,
@@ -80,29 +81,33 @@ static func _corner_ao(
 	var ny: int = ly + dir.y
 	var nz: int = lz + dir.z
 
-	var t1 := Vector3i.ZERO
-	var t2 := Vector3i.ZERO
+	var t1x: int = 0
+	var t1y: int = 0
+	var t1z: int = 0
+	var t2x: int = 0
+	var t2y: int = 0
+	var t2z: int = 0
 	if dir.y != 0:
-		t1 = Vector3i(1 if corner.x > 0.5 else -1, 0, 0)
-		t2 = Vector3i(0, 0, 1 if corner.z > 0.5 else -1)
+		t1x = 1 if corner.x > 0.5 else -1
+		t2z = 1 if corner.z > 0.5 else -1
 	elif dir.x != 0:
-		t1 = Vector3i(0, 1 if corner.y > 0.5 else -1, 0)
-		t2 = Vector3i(0, 0, 1 if corner.z > 0.5 else -1)
+		t1y = 1 if corner.y > 0.5 else -1
+		t2z = 1 if corner.z > 0.5 else -1
 	else:
-		t1 = Vector3i(1 if corner.x > 0.5 else -1, 0, 0)
-		t2 = Vector3i(0, 1 if corner.y > 0.5 else -1, 0)
+		t1x = 1 if corner.x > 0.5 else -1
+		t2y = 1 if corner.y > 0.5 else -1
 
-	var s1: int = 1 if _Blocks.is_opaque(_sample_block(
-		blocks, nx + t1.x, ny + t1.y, nz + t1.z, slice_nx, slice_px, slice_nz, slice_pz, false
-	)) else 0
-	var s2: int = 1 if _Blocks.is_opaque(_sample_block(
-		blocks, nx + t2.x, ny + t2.y, nz + t2.z, slice_nx, slice_px, slice_nz, slice_pz, false
-	)) else 0
+	var s1: int = opaque_lut[_sample_block(
+		blocks, nx + t1x, ny + t1y, nz + t1z, slice_nx, slice_px, slice_nz, slice_pz, false
+	)]
+	var s2: int = opaque_lut[_sample_block(
+		blocks, nx + t2x, ny + t2y, nz + t2z, slice_nx, slice_px, slice_nz, slice_pz, false
+	)]
 	if s1 == 1 and s2 == 1:
 		return 0
-	var c: int = 1 if _Blocks.is_opaque(_sample_block(
-		blocks, nx + t1.x + t2.x, ny + t1.y + t2.y, nz + t1.z + t2.z, slice_nx, slice_px, slice_nz, slice_pz, false
-	)) else 0
+	var c: int = opaque_lut[_sample_block(
+		blocks, nx + t1x + t2x, ny + t1y + t2y, nz + t1z + t2z, slice_nx, slice_px, slice_nz, slice_pz, false
+	)]
 	return 3 - (s1 + s2 + c)
 
 
@@ -181,19 +186,61 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 	var em_colors: PackedColorArray = emissive.colors
 	var em_indices: PackedInt32Array = emissive.indices
 
+	# Thread-local block-property LUTs (avoid ~18 GDScript calls per buried voxel).
+	var lut_size: int = _Blocks.MAX_BLOCK_ID + 1
+	var opaque_lut := PackedByteArray()
+	var cross_lut := PackedByteArray()
+	var cutout_lut := PackedByteArray()
+	var emissive_lut := PackedByteArray()
+	var liquid_lut := PackedByteArray()
+	var solid_lut := PackedByteArray()
+	opaque_lut.resize(lut_size)
+	cross_lut.resize(lut_size)
+	cutout_lut.resize(lut_size)
+	emissive_lut.resize(lut_size)
+	liquid_lut.resize(lut_size)
+	solid_lut.resize(lut_size)
+	for id in range(lut_size):
+		opaque_lut[id] = 1 if _Blocks.is_opaque(id) else 0
+		cross_lut[id] = 1 if _Blocks.is_cross_plant(id) else 0
+		cutout_lut[id] = 1 if _Blocks.is_cutout(id) else 0
+		emissive_lut[id] = 1 if _Blocks.is_emissive(id) else 0
+		liquid_lut[id] = 1 if _Blocks.is_liquid(id) else 0
+		solid_lut[id] = 1 if _Blocks.is_solid(id) else 0
+
+	var last_y: int = _Math.CHUNK_H - 1
+	var last_x: int = _Math.CHUNK_W - 1
+	var last_z: int = _Math.CHUNK_D - 1
+
 	for ly in range(max_y + 1):
 		var y_base: int = ly * _Math.CHUNK_AREA
+		var interior_y: bool = ly > 0 and ly < last_y
 		for lz in range(_Math.CHUNK_D):
 			var z_base: int = y_base + lz * _Math.CHUNK_W
+			var interior_yz: bool = interior_y and lz > 0 and lz < last_z
 			for lx in range(_Math.CHUNK_W):
-				var bid: int = blocks[z_base + lx]
+				var idx: int = z_base + lx
+				var bid: int = blocks[idx]
 				if bid == _Blocks.UDARA:
 					continue
+
+				var is_op: bool = opaque_lut[bid] == 1
+				# Fast-skip completely buried interior opaque voxels with zero function calls.
+				if is_op and interior_yz and lx > 0 and lx < last_x:
+					if (
+						opaque_lut[blocks[idx + _Math.CHUNK_AREA]] == 1
+						and opaque_lut[blocks[idx - _Math.CHUNK_AREA]] == 1
+						and opaque_lut[blocks[idx + _Math.CHUNK_W]] == 1
+						and opaque_lut[blocks[idx - _Math.CHUNK_W]] == 1
+						and opaque_lut[blocks[idx + 1]] == 1
+						and opaque_lut[blocks[idx - 1]] == 1
+					):
+						continue
 
 				var origin := Vector3(float(lx), float(ly), float(lz))
 
 				# Cross-quad plants (BAMBU, PADI_LIAR): 2 diagonal quads in cutout, no collision.
-				if _Blocks.is_cross_plant(bid):
+				if cross_lut[bid] == 1:
 					var p_tile: int = _Blocks.get_face_tile(bid, Vector3i.UP)
 					var p_uv: Rect2 = _Blocks.tile_uv_rect(p_tile)
 					var pu0: float = p_uv.position.x
@@ -228,25 +275,33 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 					cu_indices.append(b_idx + 4); cu_indices.append(b_idx + 6); cu_indices.append(b_idx + 7)
 					continue
 
-				var is_op: bool = _Blocks.is_opaque(bid)
-				var is_cutout: bool = _Blocks.is_cutout(bid)
-				var is_emissive: bool = _Blocks.is_emissive(bid)
-				var is_liquid: bool = _Blocks.is_liquid(bid)
-				var emit_collision: bool = _Blocks.is_solid(bid) and not is_cutout
-				var lower_top: bool = is_liquid and _sample_block(
-					blocks, lx, ly + 1, lz, slice_nx, slice_px, slice_nz, slice_pz, false
-				) == _Blocks.UDARA
+				var is_cutout: bool = cutout_lut[bid] == 1
+				var is_emissive: bool = emissive_lut[bid] == 1
+				var is_liquid: bool = liquid_lut[bid] == 1
+				var emit_collision: bool = solid_lut[bid] == 1 and not is_cutout
+				var lower_top: bool = is_liquid and (ly == last_y or blocks[idx + _Math.CHUNK_AREA] == _Blocks.UDARA)
+				var is_interior: bool = interior_yz and lx > 0 and lx < last_x
 
 				for fi in range(6):
 					var dir: Vector3i = face_dirs[fi]
-					var nb: int = _sample_block(
-						blocks, lx + dir.x, ly + dir.y, lz + dir.z, slice_nx, slice_px, slice_nz, slice_pz, true
-					)
+					var nb: int
+					if is_interior:
+						match fi:
+							0: nb = blocks[idx + _Math.CHUNK_AREA]
+							1: nb = blocks[idx - _Math.CHUNK_AREA]
+							2: nb = blocks[idx + _Math.CHUNK_W]
+							3: nb = blocks[idx - _Math.CHUNK_W]
+							4: nb = blocks[idx + 1]
+							_: nb = blocks[idx - 1]
+					else:
+						nb = _sample_block(
+							blocks, lx + dir.x, ly + dir.y, lz + dir.z, slice_nx, slice_px, slice_nz, slice_pz, true
+						)
 					if is_op:
-						if _Blocks.is_opaque(nb):
+						if opaque_lut[nb] == 1:
 							continue
 					else:
-						if nb == bid or _Blocks.is_opaque(nb):
+						if nb == bid or opaque_lut[nb] == 1:
 							continue
 
 					var tile_id: int = _Blocks.get_face_tile(bid, dir)
@@ -279,10 +334,10 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {})
 					var ao2: int = 3
 					var ao3: int = 3
 					if is_op or is_cutout:
-						ao0 = _corner_ao(blocks, lx, ly, lz, dir, fv0, slice_nx, slice_px, slice_nz, slice_pz)
-						ao1 = _corner_ao(blocks, lx, ly, lz, dir, fv1, slice_nx, slice_px, slice_nz, slice_pz)
-						ao2 = _corner_ao(blocks, lx, ly, lz, dir, fv2, slice_nx, slice_px, slice_nz, slice_pz)
-						ao3 = _corner_ao(blocks, lx, ly, lz, dir, fv3, slice_nx, slice_px, slice_nz, slice_pz)
+						ao0 = _corner_ao(blocks, opaque_lut, lx, ly, lz, dir, fv0, slice_nx, slice_px, slice_nz, slice_pz)
+						ao1 = _corner_ao(blocks, opaque_lut, lx, ly, lz, dir, fv1, slice_nx, slice_px, slice_nz, slice_pz)
+						ao2 = _corner_ao(blocks, opaque_lut, lx, ly, lz, dir, fv2, slice_nx, slice_px, slice_nz, slice_pz)
+						ao3 = _corner_ao(blocks, opaque_lut, lx, ly, lz, dir, fv3, slice_nx, slice_px, slice_nz, slice_pz)
 
 					var c0: float = _ao_value(ao0) * shade
 					var c1: float = _ao_value(ao1) * shade

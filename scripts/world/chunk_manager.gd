@@ -6,6 +6,7 @@ const _Math := preload("res://scripts/core/voxel_math.gd")
 const _ChunkData := preload("res://scripts/world/chunk_data.gd")
 const _WorldGen := preload("res://scripts/world/world_gen.gd")
 const _Mesher := preload("res://scripts/world/chunk_mesher.gd")
+const _ItemMeshBuilder := preload("res://scripts/core/item_mesh_builder.gd")
 
 const CARDINAL_DIRS: Array[Vector2i] = [
 	Vector2i(-1, 0),
@@ -35,6 +36,8 @@ var _chunks: Dictionary = {} # Vector2i -> ChunkData
 var _chunk_nodes: Dictionary = {} # Vector2i -> MeshInstance3D
 var _chunk_bodies: Dictionary = {} # Vector2i -> StaticBody3D
 var _deltas: Dictionary = {} # Vector2i -> Dictionary[int, int]
+var _placement_proxies: Dictionary = {} # Vector3i -> {"node": Node3D, "coord": Vector2i, "version": int}
+var _proxy_mesh_cache: Dictionary = {} # int -> ArrayMesh
 
 var _dirty_mesh: Dictionary = {} # Vector2i -> bool
 var _priority_dirty: Dictionary = {} # Vector2i -> bool
@@ -174,10 +177,11 @@ func _remesh_chunk_sync(coord: Vector2i, with_collision: bool) -> void:
 	if not _chunks.has(coord):
 		return
 	# Bump version so any older in-flight async mesh for this chunk is discarded as stale.
-	_chunk_version[coord] = int(_chunk_version.get(coord, 0)) + 1
+	var ver: int = int(_chunk_version.get(coord, 0)) + 1
+	_chunk_version[coord] = ver
 	var slices: Dictionary = _collect_neighbor_slices(coord)
 	var mesh_data: Dictionary = _Mesher.build_mesh_data(_chunks[coord], slices)
-	_upload_chunk_mesh(coord, mesh_data, with_collision)
+	_upload_chunk_mesh(coord, mesh_data, with_collision, ver)
 	_dirty_mesh.erase(coord)
 	_priority_dirty.erase(coord)
 
@@ -242,6 +246,7 @@ func unload_far_chunks_now() -> void:
 			to_remove.append(coord)
 
 	for coord in to_remove:
+		_clear_proxies_for_chunk(coord, 2147483647)
 		_chunks.erase(coord)
 		_dirty_mesh.erase(coord)
 		_priority_dirty.erase(coord)
@@ -416,7 +421,7 @@ func drain_completed_mesh_now() -> void:
 				continue
 			normal_uploaded += 1
 		var need_col: bool = coord.distance_squared_to(_viewer_chunk) <= col_sq
-		_upload_chunk_mesh(coord, item.mesh, need_col)
+		_upload_chunk_mesh(coord, item.mesh, need_col, int(item.version))
 
 	if not leftover.is_empty():
 		_mutex.lock()
@@ -450,7 +455,7 @@ func _append_surface(arr_mesh: ArrayMesh, surf: Dictionary, mat: Material) -> vo
 		arr_mesh.surface_set_material(surf_idx, mat)
 
 
-func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: bool) -> void:
+func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: bool, uploaded_ver: int = 2147483647) -> void:
 	var mi: MeshInstance3D
 	if _chunk_nodes.has(coord) and is_instance_valid(_chunk_nodes[coord]):
 		mi = _chunk_nodes[coord]
@@ -491,6 +496,80 @@ func _upload_chunk_mesh(coord: Vector2i, mesh_data: Dictionary, with_collision: 
 		if is_instance_valid(old_body):
 			old_body.queue_free()
 		_chunk_bodies.erase(coord)
+
+	_clear_proxies_for_chunk(coord, uploaded_ver)
+
+
+func _material_for_proxy(block_id: int) -> Material:
+	if _Blocks.is_emissive(block_id):
+		return emissive_material
+	if _Blocks.is_cutout(block_id):
+		return cutout_material
+	return opaque_material
+
+
+func _spawn_placement_proxy(wpos: Vector3i, block_id: int, coord: Vector2i, ver: int) -> void:
+	_remove_placement_proxy(wpos)
+	if block_id == _Blocks.UDARA or _Blocks.is_cross_plant(block_id) or _Blocks.is_liquid(block_id):
+		return
+	var mesh: ArrayMesh
+	if _proxy_mesh_cache.has(block_id):
+		mesh = _proxy_mesh_cache[block_id]
+	else:
+		mesh = _ItemMeshBuilder.build_block_mesh(block_id, 1.0)
+		_proxy_mesh_cache[block_id] = mesh
+
+	var mi := MeshInstance3D.new()
+	mi.name = "Proxy_%d_%d_%d" % [wpos.x, wpos.y, wpos.z]
+	mi.position = Vector3(float(wpos.x) + 0.5, float(wpos.y) + 0.5, float(wpos.z) + 0.5)
+	mi.mesh = mesh
+	mi.material_override = _material_for_proxy(block_id)
+
+	if _Blocks.is_solid(block_id) and not _Blocks.is_cutout(block_id):
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3.ONE
+		cs.shape = box
+		body.add_child(cs)
+		mi.add_child(body)
+
+	add_child(mi)
+	_placement_proxies[wpos] = {"node": mi, "coord": coord, "version": ver}
+
+
+func _remove_placement_proxy(wpos: Vector3i) -> void:
+	if not _placement_proxies.has(wpos):
+		return
+	var entry: Dictionary = _placement_proxies[wpos]
+	var node: Node = entry.get("node", null)
+	if is_instance_valid(node):
+		node.queue_free()
+	_placement_proxies.erase(wpos)
+
+
+func _clear_proxies_for_chunk(coord: Vector2i, up_to_version: int) -> void:
+	if _placement_proxies.is_empty():
+		return
+	var to_drop: Array[Vector3i] = []
+	for wpos in _placement_proxies.keys():
+		var entry: Dictionary = _placement_proxies[wpos]
+		if Vector2i(entry.coord) == coord and int(entry.version) <= up_to_version:
+			to_drop.append(wpos)
+	for wpos in to_drop:
+		_remove_placement_proxy(wpos)
+
+
+func _clear_all_proxies() -> void:
+	for entry in _placement_proxies.values():
+		var node: Node = entry.get("node", null)
+		if is_instance_valid(node):
+			node.queue_free()
+	_placement_proxies.clear()
+
+
+func has_placement_proxy_for_test(wpos: Vector3i) -> bool:
+	return _placement_proxies.has(wpos)
 
 
 func _mark_dirty(coord: Vector2i, priority: bool) -> void:
@@ -639,15 +718,16 @@ func set_block_world(wpos: Vector3i, block_id: int, immediate: bool = false) -> 
 	elif local.z == _Math.CHUNK_D - 1 and _chunks.has(coord + Vector2i(0, 1)):
 		neighbors.append(coord + Vector2i(0, 1))
 
+	_remove_placement_proxy(wpos)
+	_mark_dirty(coord, true)
+	for nb in neighbors:
+		_mark_dirty(nb, true)
+
 	if immediate:
-		var col_sq: int = collision_radius * collision_radius
-		_remesh_chunk_sync(coord, coord.distance_squared_to(_viewer_chunk) <= col_sq)
-		for nb in neighbors:
-			_remesh_chunk_sync(nb, nb.distance_squared_to(_viewer_chunk) <= col_sq)
-	else:
-		_mark_dirty(coord, true)
-		for nb in neighbors:
-			_mark_dirty(nb, true)
+		if block_id != _Blocks.UDARA:
+			_spawn_placement_proxy(wpos, block_id, coord, int(_chunk_version.get(coord, 0)))
+		# Immediately dispatch priority worker task without waiting for next _process tick.
+		_schedule_mesh_tasks()
 
 	return true
 
@@ -768,6 +848,7 @@ func reset_world(new_seed: int, delta_snapshot: Dictionary = {}, campfire_coords
 	_priority_dirty.clear()
 	_chunk_version.clear()
 
+	_clear_all_proxies()
 	for node in _chunk_nodes.values():
 		if is_instance_valid(node):
 			node.queue_free()
