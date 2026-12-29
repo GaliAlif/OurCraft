@@ -241,3 +241,40 @@ func test_rarity_and_armor_metadata() -> String:
 	if _Items.get_display_name(_Items.BELIUNG_PUSAKA, _Items.RARITY_PUSAKA).find("Pusaka") < 0:
 		return "Display name should include rarity label"
 	return "OK"
+
+
+func test_v12_tuned_hardness_values() -> String:
+	var expected := {
+		_Blocks.OBOR_BAMBU: 0.05,
+		_Blocks.SEMAK_KERING: 0.05,
+		_Blocks.TANAH: 0.11,
+		_Blocks.RUMPUT: 0.11,
+		_Blocks.PASIR: 0.11,
+		_Blocks.DAUN_TROPIS: 0.11,
+		_Blocks.BAMBU: 0.11,
+		_Blocks.PADI_LIAR: 0.11,
+		_Blocks.KACA: 0.20,
+		_Blocks.DINDING_BILIK: 0.28,
+		_Blocks.ATAP_RUMBIA: 0.28,
+		_Blocks.KAYU_TROPIS: 0.42,
+		_Blocks.PAPAN_KAYU: 0.42,
+		_Blocks.API_UNGGUN: 0.42,
+		_Blocks.MEJA_TEMPA: 0.42,
+		_Blocks.PETI_KAYU: 0.42,
+		_Blocks.BATU: 0.58,
+		_Blocks.BATU_VULKANIK: 0.58,
+		_Blocks.TUNGKU: 0.58,
+		_Blocks.BATA_TANAH_LIAT: 0.58,
+		_Blocks.BATU_CANDI: 0.58,
+		_Blocks.BATU_BARA: 0.78,
+		_Blocks.BIJIH_TEMBAGA: 0.78,
+		_Blocks.BIJIH_BESI: 0.78,
+		_Blocks.OBSIDIAN: 1.45,
+		_Blocks.BATU_PUSAKA: 1.45,
+	}
+	for bid in expected.keys():
+		var want: float = float(expected[bid])
+		var got: float = _Blocks.get_hardness(int(bid))
+		if not is_equal_approx(got, want):
+			return "Hardness for block %d expected %.2f, got %.2f" % [int(bid), want, got]
+	return "OK"

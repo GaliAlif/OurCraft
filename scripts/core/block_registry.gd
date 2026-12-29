@@ -201,21 +201,21 @@ static func get_hardness(block_id: int) -> float:
 		BATU_DASAR:
 			return 999.0
 		OBOR_BAMBU, SEMAK_KERING:
-			return 0.08
+			return 0.05
 		TANAH, RUMPUT, PASIR, KERIKIL, RUMPUT_RAWA, LUMPUR, TANAH_LIAT, ABU_VULKANIK, RUMPUT_KERING, TANAH_SUBUR, DAUN_TROPIS, DAUN_KELAPA, DAUN_AKASIA, BUAH_KELAPA, BAMBU, PADI_LIAR:
-			return 0.16
+			return 0.11
 		KACA:
-			return 0.35
+			return 0.20
 		DINDING_BILIK, ATAP_RUMBIA:
-			return 0.45
+			return 0.28
 		KAYU_TROPIS, KAYU_KELAPA, KAYU_AKASIA, PAPAN_KAYU, PAPAN_KELAPA, PAPAN_AKASIA, API_UNGGUN, MEJA_TEMPA, PETI_KAYU:
-			return 0.65
+			return 0.42
 		BATU, BATU_VULKANIK, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI:
-			return 0.95
+			return 0.58
 		BATU_BARA, BIJIH_TEMBAGA, BIJIH_BESI:
-			return 1.25
+			return 0.78
 		OBSIDIAN, BATU_PUSAKA:
-			return 2.20
+			return 1.45
 		_:
 			return 0.50
 

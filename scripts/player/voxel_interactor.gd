@@ -25,6 +25,9 @@ const PLAYER_HALF_W: float = 0.35
 const PLAYER_HEIGHT: float = 1.75
 const _HL_BASE_COLOR := Color(0.1, 0.08, 0.05, 0.9)
 const _HL_MINE_COLOR := Color(1.0, 0.62, 0.12, 0.95)
+const _HL_BREAK_COLOR := Color(0.98, 0.32, 0.08, 0.98)
+const _CRACK_START_COLOR := Color(0.78, 0.44, 0.08, 0.16)
+const _CRACK_END_COLOR := Color(0.96, 0.24, 0.06, 0.52)
 
 @export var reach: float = 6.0
 @export var chunk_manager: Node3D
@@ -42,6 +45,8 @@ var _current_hit: Dictionary = {"hit": false}
 var _current_liquid_hit: Dictionary = {"hit": false}
 var _highlight_mesh: MeshInstance3D
 var _highlight_mat: StandardMaterial3D
+var _crack_mesh: MeshInstance3D
+var _crack_mat: StandardMaterial3D
 var _break_cooldown: float = 0.0
 
 var _mining_active: bool = false
@@ -83,6 +88,7 @@ func _create_highlight_box() -> void:
 	_highlight_mesh.name = "TargetHighlight"
 	_highlight_mesh.top_level = true
 	_highlight_mesh.visible = false
+	_highlight_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var mesh := ArrayMesh.new()
 	var s: float = 0.004
@@ -111,6 +117,23 @@ func _create_highlight_box() -> void:
 	mesh.surface_set_material(0, _highlight_mat)
 
 	_highlight_mesh.mesh = mesh
+
+	_crack_mesh = MeshInstance3D.new()
+	_crack_mesh.name = "CrackOverlay"
+	_crack_mesh.visible = false
+	_crack_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_crack_mesh.position = Vector3(0.5, 0.5, 0.5)
+	var crack_box := BoxMesh.new()
+	crack_box.size = Vector3.ONE
+	_crack_mat = StandardMaterial3D.new()
+	_crack_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_crack_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_crack_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_crack_mat.albedo_color = _CRACK_START_COLOR
+	crack_box.material = _crack_mat
+	_crack_mesh.mesh = crack_box
+	_highlight_mesh.add_child(_crack_mesh)
+
 	add_child(_highlight_mesh)
 
 
@@ -246,7 +269,11 @@ func compute_break_duration(block_id: int) -> float:
 			skill_speed = float(skill_system.get_speed_mult(_Skills.SKILL_MENAMBANG))
 
 	var exhausted_extra: float = float(survival_stats.get_break_cooldown()) if survival_stats != null else 0.0
-	return maxf(0.08, (hardness / (tool_speed * skill_speed)) + exhausted_extra)
+	return maxf(0.05, (hardness / (tool_speed * skill_speed)) + exhausted_extra)
+
+
+static func compute_hit_cadence(duration: float) -> float:
+	return clampf(duration * 0.34, 0.10, 0.22)
 
 
 func _reset_mining() -> void:
@@ -255,6 +282,8 @@ func _reset_mining() -> void:
 	_mining_duration = 0.0
 	_mining_hit_accum = 0.0
 	_mining_block = Vector3i(-999999, -999999, -999999)
+	if _crack_mesh != null:
+		_crack_mesh.visible = false
 
 
 func _select_slot(idx: int) -> void:
@@ -305,7 +334,7 @@ func _process(delta: float) -> void:
 			elif dur <= 0.01:
 				_reset_mining()
 				_complete_break(pos, bid)
-				_break_cooldown = 0.14
+				_break_cooldown = 0.08
 			else:
 				if not _mining_active or _mining_block != pos:
 					_mining_active = true
@@ -318,13 +347,14 @@ func _process(delta: float) -> void:
 					_mining_duration = dur
 				_mining_elapsed += delta
 				_mining_hit_accum += delta
-				if _mining_hit_accum >= 0.22:
+				var hit_cadence: float = compute_hit_cadence(_mining_duration)
+				if _mining_hit_accum >= hit_cadence:
 					_mining_hit_accum = 0.0
 					mining_hit.emit(bid)
 				if _mining_elapsed >= _mining_duration:
 					_reset_mining()
 					_complete_break(pos, bid)
-					_break_cooldown = 0.12
+					_break_cooldown = 0.06
 	else:
 		if _mining_active:
 			_reset_mining()
@@ -344,9 +374,21 @@ func _update_highlight() -> void:
 			var amp: float = 0.008 * prog
 			next_pos += Vector3(_rng.randf_range(-amp, amp), _rng.randf_range(-amp, amp), _rng.randf_range(-amp, amp))
 			if _highlight_mat != null:
-				_highlight_mat.albedo_color = _HL_BASE_COLOR.lerp(_HL_MINE_COLOR, prog)
-		elif _highlight_mat != null:
-			_highlight_mat.albedo_color = _HL_BASE_COLOR
+				if prog <= 0.55:
+					_highlight_mat.albedo_color = _HL_BASE_COLOR.lerp(_HL_MINE_COLOR, prog / 0.55)
+				else:
+					_highlight_mat.albedo_color = _HL_MINE_COLOR.lerp(_HL_BREAK_COLOR, (prog - 0.55) / 0.45)
+			if _crack_mesh != null:
+				var sc: float = maxf(1.002, lerpf(1.015, 1.003, prog) + sin(_mining_elapsed * 22.0) * 0.002)
+				_crack_mesh.scale = Vector3.ONE * sc
+				if _crack_mat != null:
+					_crack_mat.albedo_color = _CRACK_START_COLOR.lerp(_CRACK_END_COLOR, prog)
+				_crack_mesh.visible = true
+		else:
+			if _highlight_mat != null:
+				_highlight_mat.albedo_color = _HL_BASE_COLOR
+			if _crack_mesh != null:
+				_crack_mesh.visible = false
 		if _highlight_mesh.is_inside_tree():
 			_highlight_mesh.global_position = next_pos
 		else:
@@ -354,6 +396,8 @@ func _update_highlight() -> void:
 		_highlight_mesh.visible = true
 	else:
 		_highlight_mesh.visible = false
+		if _crack_mesh != null:
+			_crack_mesh.visible = false
 		if _highlight_mat != null:
 			_highlight_mat.albedo_color = _HL_BASE_COLOR
 
@@ -402,10 +446,10 @@ func _try_break_start() -> void:
 			_tier_warn_cd = 1.2
 			interaction_feedback.emit(warn_msg)
 		return
-	if dur <= 0.16:
+	if dur <= 0.12:
 		_reset_mining()
 		_complete_break(pos, bid)
-		_break_cooldown = 0.14
+		_break_cooldown = 0.08
 	else:
 		_mining_active = true
 		_mining_block = pos

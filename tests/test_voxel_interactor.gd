@@ -544,3 +544,128 @@ func test_shovel_grants_mining_xp_and_target_highlight_animates() -> String:
 	if not reset_col.is_equal_approx(base_col) or not reset_pos.is_equal_approx(base_pos):
 		return "TargetHighlight must reset color & pos when not mining (col=%s, pos=%s)" % [str(reset_col), str(reset_pos)]
 	return "OK"
+
+
+func test_v12_mining_speed_cadence_crack_box_and_place_signal() -> String:
+	var cm = _ChunkMgr.new()
+	add_child(cm)
+	cm.initialize_spawn()
+	var inv = _Inventory.new()
+	var sk = _Skills.new()
+	var st = _Stations.new()
+	var inter = InteractorScript.new()
+	inter.chunk_manager = cm
+	inter.inventory = inv
+	inter.skill_system = sk
+	inter.station_store = st
+	add_child(inter)
+	inter._ready()
+
+	# Option B bare-hand gates remain strictly enforced.
+	if inter.compute_break_duration(_Blocks.BATU) >= 0.0:
+		inter.queue_free(); st.free(); sk.free(); inv.free(); cm.queue_free()
+		return "Bare hands must still return -1.0 on BATU"
+	if inter.compute_break_duration(_Blocks.KAYU_TROPIS) >= 0.0:
+		inter.queue_free(); st.free(); sk.free(); inv.free(); cm.queue_free()
+		return "Bare hands must still return -1.0 on KAYU_TROPIS"
+
+	# Tuned speed: BELIUNG_KASAR breaks BATU in < 0.55s; min floor is 0.05s.
+	inv.add_item(_Items.BELIUNG_KASAR, 1)
+	inv.equip_from_slot(0)
+	var kasar_stone: float = inter.compute_break_duration(_Blocks.BATU)
+	var bush_dur: float = inter.compute_break_duration(_Blocks.SEMAK_KERING)
+	inv.clear_all()
+	inv.add_item(_Items.SEKOP_PUSAKA, 1)
+	inv.equip_from_slot(0)
+	var pusaka_dirt: float = inter.compute_break_duration(_Blocks.TANAH)
+
+	# Tap-break on TANAH (0.11 <= 0.12) snaps immediately with 0.08s cooldown.
+	inv.clear_all()
+	var dirt_pos := Vector3i(4, 30, 4)
+	cm.set_block_world(dirt_pos, _Blocks.TANAH)
+	inter._break_cooldown = 0.0
+	inter._current_hit = {"hit": true, "block": dirt_pos, "block_id": _Blocks.TANAH}
+	inter._try_break_start()
+	var dirt_snapped: bool = cm.get_block_world(dirt_pos) == _Blocks.UDARA
+	var tap_cd: float = inter._break_cooldown
+
+	# Non-empty PETI_KAYU still refuses break on _try_break_start().
+	var chest_pos := Vector3i(5, 30, 4)
+	cm.set_block_world(chest_pos, _Blocks.PETI_KAYU)
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 2)
+	st.transfer_inv_to_chest(chest_pos, inv, 0)
+	inter._break_cooldown = 0.0
+	inter._current_hit = {"hit": true, "block": chest_pos, "block_id": _Blocks.PETI_KAYU}
+	inter._try_break_start()
+	var chest_still_protected: bool = cm.get_block_world(chest_pos) == _Blocks.PETI_KAYU
+
+	# Dynamic mining_hit cadence: clampf(dur * 0.34, 0.10, 0.22).
+	var cad_fast: float = InteractorScript.compute_hit_cadence(0.20)
+	var cad_mid: float = InteractorScript.compute_hit_cadence(0.50)
+	var cad_slow: float = InteractorScript.compute_hit_cadence(1.45)
+
+	# Inner crack-box feedback lifecycle: hidden when idle -> visible while mining -> hidden on reset & no-hit.
+	var crack_mesh: MeshInstance3D = inter.get("_crack_mesh") as MeshInstance3D
+	var crack_ok_init: bool = (
+		crack_mesh != null
+		and not crack_mesh.visible
+		and crack_mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		and crack_mesh.position.is_equal_approx(Vector3(0.5, 0.5, 0.5))
+	)
+	var stone_pos := Vector3i(6, 30, 4)
+	cm.set_block_world(stone_pos, _Blocks.BATU)
+	inter._current_hit = {"hit": true, "block": stone_pos, "block_id": _Blocks.BATU}
+	inter._update_highlight()
+	var crack_hidden_idle: bool = crack_mesh != null and not crack_mesh.visible
+	inter._mining_active = true
+	inter._mining_block = stone_pos
+	inter._mining_elapsed = 0.4
+	inter._mining_duration = 0.5
+	inter._update_highlight()
+	var crack_vis_mining: bool = crack_mesh != null and crack_mesh.visible
+	var crack_alpha_mining: float = 0.0
+	if crack_mesh != null and crack_mesh.material_override is StandardMaterial3D:
+		crack_alpha_mining = (crack_mesh.material_override as StandardMaterial3D).albedo_color.a
+	elif crack_mesh != null and crack_mesh.mesh != null and crack_mesh.mesh.surface_get_material(0) is StandardMaterial3D:
+		crack_alpha_mining = (crack_mesh.mesh.surface_get_material(0) as StandardMaterial3D).albedo_color.a
+	inter._reset_mining()
+	var crack_hidden_after_reset: bool = crack_mesh != null and not crack_mesh.visible
+	inter._update_highlight()
+	var crack_hidden_after_update: bool = crack_mesh != null and not crack_mesh.visible
+
+	# block_placed emits (bid, place_pos) on valid placement.
+	var placed_events: Array = []
+	inter.block_placed.connect(func(b: int, p: Vector3i) -> void: placed_events.append([b, p]))
+	inv.clear_all()
+	inv.add_item(_Blocks.BATU, 3)
+	inter._select_slot(0)
+	var base_pos := Vector3i(7, 30, 4)
+	var place_pos := Vector3i(7, 31, 4)
+	cm.set_block_world(base_pos, _Blocks.BATU)
+	cm.set_block_world(place_pos, _Blocks.UDARA)
+	inter._current_hit = {"hit": true, "block": base_pos, "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var placed_in_world: bool = cm.get_block_world(place_pos) == _Blocks.BATU
+
+	inter.queue_free(); st.free(); sk.free(); inv.free(); cm.queue_free()
+	if kasar_stone <= 0.0 or kasar_stone >= 0.55:
+		return "Expected BELIUNG_KASAR on BATU in (0, 0.55), got %.3f" % kasar_stone
+	if not is_equal_approx(bush_dur, 0.05) or not is_equal_approx(pusaka_dirt, 0.05):
+		return "Expected min break duration floor 0.05 (bush=%.3f, pusaka_dirt=%.3f)" % [bush_dur, pusaka_dirt]
+	if not dirt_snapped or not is_equal_approx(tap_cd, 0.08):
+		return "Expected TANAH instant tap break with 0.08s cooldown (snapped=%s, cd=%.3f)" % [str(dirt_snapped), tap_cd]
+	if not chest_still_protected:
+		return "Non-empty PETI_KAYU must stay protected on _try_break_start()"
+	if not is_equal_approx(cad_fast, 0.10) or not is_equal_approx(cad_mid, 0.17) or not is_equal_approx(cad_slow, 0.22):
+		return "Unexpected dynamic hit cadences: fast=%.3f mid=%.3f slow=%.3f" % [cad_fast, cad_mid, cad_slow]
+	if not crack_ok_init or not crack_hidden_idle or not crack_vis_mining or crack_alpha_mining < 0.30 or not crack_hidden_after_reset or not crack_hidden_after_update:
+		return "Crack-box lifecycle failed (init=%s idle=%s mining=%s alpha=%.2f reset=%s upd=%s)" % [
+			str(crack_ok_init), str(crack_hidden_idle), str(crack_vis_mining), crack_alpha_mining,
+			str(crack_hidden_after_reset), str(crack_hidden_after_update),
+		]
+	if not placed_in_world or placed_events.size() != 1 or placed_events[0] != [_Blocks.BATU, place_pos]:
+		return "Expected block_placed(%d, %s) on valid placement (in_world=%s, events=%s)" % [
+			_Blocks.BATU, str(place_pos), str(placed_in_world), str(placed_events),
+		]
+	return "OK"
