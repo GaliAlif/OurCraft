@@ -336,3 +336,60 @@ func test_mob_serialization_roundtrip_and_corrupt_filtering() -> String:
 	if capped != _MobMgr.MAX_MOBS:
 		return "Expected from_dict to cap at MAX_MOBS (16), got %d" % capped
 	return "OK"
+
+
+class _MockDeadPlayer extends CharacterBody3D:
+	var is_dead: bool = false
+
+
+class _MockNightCycle extends Node:
+	func is_night() -> bool:
+		return true
+
+
+func test_process_freezes_mobs_and_spawning_when_player_is_dead() -> String:
+	var cm := MockMobChunkManager.new()
+	var player := _MockDeadPlayer.new()
+	player.position = Vector3(0.0, 10.0, 0.0)
+	player.is_dead = true
+	var dn := _MockNightCycle.new()
+	var mgr := _MobMgr.new()
+	mgr.chunk_manager = cm
+	mgr.player_body = player
+	mgr.day_night = dn
+	mgr.auto_spawn_enabled = true
+	add_child(cm); add_child(player); add_child(dn); add_child(mgr)
+
+	var spawn_pos := Vector3(0.0, 10.0, -1.2)
+	var mid: int = mgr.spawn_mob(_MobReg.HANTU_RIMBA, spawn_pos)
+	mgr.set("_spawn_timer", 10.0)
+
+	var attacks := {"n": 0}
+	mgr.mob_attacked_player.connect(func(_k: int, _dmg: float, _kb: Vector3) -> void:
+		attacks.n += 1
+	)
+
+	# While player is dead, _process(0.5) must be a complete no-op: no attacks, no movement, no auto-spawning.
+	for _i in range(4):
+		mgr._process(0.5)
+
+	var attacks_while_dead: int = attacks.n
+	var count_while_dead: int = mgr.get_active_mob_count()
+	var pos_while_dead: Vector3 = mgr.get_mob_state(mid).get("pos", Vector3.ZERO) as Vector3
+
+	# Once player is alive again, _process(0.5) resumes normal hostile combat.
+	player.is_dead = false
+	mgr._process(0.5)
+	var attacks_after_alive: int = attacks.n
+
+	mgr.queue_free(); dn.queue_free(); player.queue_free(); cm.queue_free()
+
+	if attacks_while_dead != 0:
+		return "Hostile mob must not attack while player.is_dead == true (attacks=%d)" % attacks_while_dead
+	if count_while_dead != 1:
+		return "Auto-spawn must not run while player.is_dead == true (count=%d)" % count_while_dead
+	if not pos_while_dead.is_equal_approx(spawn_pos):
+		return "Mob must remain frozen while player.is_dead == true (pos=%s expected %s)" % [str(pos_while_dead), str(spawn_pos)]
+	if attacks_after_alive < 1:
+		return "Mob combat must resume when player.is_dead == false (attacks=%d)" % attacks_after_alive
+	return "OK"

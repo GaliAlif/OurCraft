@@ -644,6 +644,13 @@ func test_main_scene_mounts_wires_drops_and_interactive_fx() -> String:
 	return "OK"
 
 
+class _MockDeadFlagPlayer extends CharacterBody3D:
+	var is_dead: bool = false
+	var _spawn_point: Vector3 = Vector3.ZERO
+	var _pitch: float = 0.0
+	var _ready_for_physics: bool = false
+
+
 func test_save_load_preserves_bed_spawn_mobs_and_oxygen_with_v1_2_compat() -> String:
 	var _MobMgr := preload("res://scripts/entities/mob_manager.gd")
 	var _MobReg := preload("res://scripts/entities/mob_registry.gd")
@@ -687,7 +694,8 @@ func test_save_load_preserves_bed_spawn_mobs_and_oxygen_with_v1_2_compat() -> St
 	var cm2 := _ChunkManager.new()
 	var surv2 := _Survival.new()
 	var mobs2: Node3D = _MobMgr.new()
-	var player2 := CharacterBody3D.new()
+	var player2 := _MockDeadFlagPlayer.new()
+	player2.is_dead = true
 	mobs2.chunk_manager = cm2
 	mobs2.auto_spawn_enabled = false
 	add_child(cm2); add_child(surv2); add_child(mobs2); add_child(player2)
@@ -698,6 +706,7 @@ func test_save_load_preserves_bed_spawn_mobs_and_oxygen_with_v1_2_compat() -> St
 		"mob_manager": mobs2,
 		"player_body": player2,
 	})
+	var dead_after_load: bool = player2.is_dead
 	var restored_oxy: float = surv2.oxygen
 	var restored_bed_snap: Array = cm2.get_bed_spawn_snapshot()
 	var fallback := Vector3(2.5, 35.0, 2.5)
@@ -736,6 +745,8 @@ func test_save_load_preserves_bed_spawn_mobs_and_oxygen_with_v1_2_compat() -> St
 		return "build_state_dict must include 'bed_spawn' and 'mobs' keys"
 	if not applied or not is_equal_approx(restored_oxy, 42.5):
 		return "Failed to restore oxygen (applied=%s, oxy=%.2f)" % [str(applied), restored_oxy]
+	if dead_after_load:
+		return "apply_state_dict must reset player.is_dead to false on load"
 	if restored_bed_snap != [6, 30, 6] or not respawn_clear.is_equal_approx(Vector3(6.5, 31.05, 6.5)):
 		return "Bed spawn failed roundtrip (snap=%s, pos=%s)" % [str(restored_bed_snap), str(respawn_clear)]
 	if not respawn_blocked.is_equal_approx(fallback):
@@ -819,7 +830,25 @@ func test_main_scene_mounts_and_wires_v1_3_combat_sleep_death_and_mobs() -> Stri
 	var dropped_on_death: int = int(dm.get_total_item_count_for_test(_Blocks.BATU))
 	var bag_empty_after: int = inv.count_item(_Blocks.BATU)
 
-	# 5. start_new_world resets mobs.
+	# 5. 3rd-person item drop spawns in front of player eye pivot, not behind pulled-back camera.
+	dm.reset_all()
+	player.position = Vector3(10.5, 32.0, 10.5)
+	player.rotation = Vector3.ZERO
+	player.third_person = true
+	player.set("_eye_height", 1.55)
+	var pcam: Camera3D = player.get_node_or_null("Camera3D") as Camera3D
+	if pcam != null:
+		pcam.position = Vector3(0.0, 1.55, 3.4)
+		pcam.rotation = Vector3.ZERO
+	main_node._on_player_item_dropped(_Blocks.BATU, 1, 0, 0)
+	var thrown_drops: Array = dm.to_dict()
+	var drop_in_front_ok: bool = false
+	if thrown_drops.size() == 1:
+		var dpos: Array = thrown_drops[0].get("pos", [])
+		if dpos.size() == 3:
+			drop_in_front_ok = float(dpos[2]) < player.position.z
+
+	# 6. start_new_world resets mobs.
 	mobs.spawn_mob(_MobReg.AYAM_HUTAN, Vector3(8.5, 31.0, 8.5))
 	main_node.start_new_world(54321)
 	var mobs_after_new: int = mobs.get_active_mob_count()
@@ -836,6 +865,8 @@ func test_main_scene_mounts_and_wires_v1_3_combat_sleep_death_and_mobs() -> Stri
 		return "sleep_requested must skip to morning, heal +30 HP and restore 100 stamina"
 	if not death_shown or dropped_on_death != 4 or bag_empty_after != 0:
 		return "Death/respawn wiring failed (shown=%s, dropped=%d, bag_left=%d)" % [str(death_shown), dropped_on_death, bag_empty_after]
+	if not drop_in_front_ok:
+		return "3rd-person _on_player_item_dropped must spawn item in front of player (drops=%s)" % str(thrown_drops)
 	if mobs_after_new != 0:
 		return "start_new_world must reset MobManager (got %d active mobs)" % mobs_after_new
 	return "OK"

@@ -911,3 +911,109 @@ func test_melee_attack_hits_exposed_mob_and_is_occluded_by_solid_wall() -> Strin
 	if not hit_grass or alive_after_kill != 0 or hits.size() != 2 or not bool(hits[1].killed):
 		return "Non-solid PADI_LIAR must not occlude melee kill (hit_grass=%s, alive=%d, hits=%s)" % [str(hit_grass), alive_after_kill, str(hits)]
 	return "OK"
+
+
+class _MockThirdPersonPlayer extends CharacterBody3D:
+	var third_person: bool = false
+	var _eye_height: float = 1.55
+
+
+func test_third_person_melee_hits_ahead_and_occludes_behind_wall() -> String:
+	var _MobMgr := preload("res://scripts/entities/mob_manager.gd")
+	var _MobReg := preload("res://scripts/entities/mob_registry.gd")
+
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	cm.render_distance = 3
+	var inv := _Inventory.new()
+	var mobs: Node3D = _MobMgr.new()
+	mobs.chunk_manager = cm
+	mobs.auto_spawn_enabled = false
+	var player := _MockThirdPersonPlayer.new()
+	var cam := Camera3D.new()
+	player.add_child(cam)
+	var inter := InteractorScript.new()
+	inter.chunk_manager = cm
+	inter.inventory = inv
+	inter.mob_manager = mobs
+	inter.player_body = player
+	inter.camera = cam
+
+	add_child(cm); add_child(inv); add_child(mobs); add_child(player); add_child(inter)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+	cm.ensure_chunk_sync(Vector2i(0, -1))
+
+	for x in range(-1, 2):
+		for z in range(-4, 5):
+			cm.set_block_world(Vector3i(x, 9, z), _Blocks.BATU)
+			for y in range(10, 14):
+				cm.set_block_world(Vector3i(x, y, z), _Blocks.UDARA)
+
+	player.position = Vector3(0.0, 10.0, 0.0)
+	player.third_person = true
+	player._eye_height = 1.55
+	cam.position = Vector3(0.0, 1.55, 3.4)
+	cam.rotation = Vector3.ZERO
+	inv.add_item(_Items.TOMBAK_BESI, 1)
+	inter._select_slot(0)
+
+	var mob_id: int = mobs.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(0.0, 10.0, -2.5))
+	if mob_id <= 0:
+		inter.queue_free(); player.queue_free(); mobs.queue_free(); inv.queue_free(); cm.queue_free()
+		return "Failed to spawn HANTU_RIMBA for 3rd-person melee test"
+
+	# 1. Mob is 2.5m ahead of player_body (5.9m from pulled-back camera): must hit via eye pivot.
+	var hit_open: bool = bool(inter.call("try_attack_mob"))
+	var hp_after_open: float = float(mobs.get_mob_state(mob_id).get("hp", -1.0))
+
+	# 2. Solid wall between player eye (z=0) and mob (z=-2.5) must still occlude melee.
+	cm.set_block_world(Vector3i(0, 11, -1), _Blocks.BATU)
+	inter.set("_melee_cd", 0.0)
+	var hit_walled: bool = bool(inter.call("try_attack_mob"))
+	var hp_after_wall: float = float(mobs.get_mob_state(mob_id).get("hp", -1.0))
+
+	inter.queue_free(); player.queue_free(); mobs.queue_free(); inv.queue_free(); cm.queue_free()
+
+	if not hit_open or not is_equal_approx(hp_after_open, 17.0):
+		return "3rd-person melee must hit mob 2.5m ahead of player (hit=%s, hp=%.2f expected 17.0)" % [str(hit_open), hp_after_open]
+	if hit_walled or not is_equal_approx(hp_after_wall, 17.0):
+		return "3rd-person melee must still occlude behind solid wall (hit=%s, hp=%.2f)" % [str(hit_walled), hp_after_wall]
+	return "OK"
+
+
+func test_rmb_try_place_eats_daging_panggang_and_restores_hunger() -> String:
+	var inv := _Inventory.new()
+	var stats := _Survival.new()
+	var inter := InteractorScript.new()
+	inter.inventory = inv
+	inter.survival_stats = stats
+	add_child(inter)
+
+	var ate := {"n": 0}
+	inter.food_eaten.connect(func() -> void: ate.n += 1)
+
+	inv.add_item(_Items.DAGING_PANGGANG, 1)
+	inter._select_slot(0)
+	stats.hunger = 30.0
+	inter._try_place()
+	var hunger_after: float = stats.hunger
+	var left_cooked: int = inv.count_item(_Items.DAGING_PANGGANG)
+
+	inv.clear_all()
+	inv.add_item(_Items.DAGING_MENTAH, 1)
+	inter._select_slot(0)
+	var hunger_before_raw: float = 25.0
+	stats.hunger = hunger_before_raw
+	inter._try_place()
+	var hunger_after_raw: float = stats.hunger
+	var left_raw: int = inv.count_item(_Items.DAGING_MENTAH)
+
+	inter.queue_free(); stats.free(); inv.free()
+
+	if ate.n != 2:
+		return "Expected RMB _try_place() to emit food_eaten twice for cooked+raw meat, got %d" % ate.n
+	if left_cooked != 0 or hunger_after <= 30.0:
+		return "RMB _try_place() failed to eat DAGING_PANGGANG (left=%d, hunger=%.1f)" % [left_cooked, hunger_after]
+	if left_raw != 0 or hunger_after_raw <= hunger_before_raw:
+		return "RMB _try_place() failed to eat DAGING_MENTAH (left=%d, hunger=%.1f)" % [left_raw, hunger_after_raw]
+	return "OK"

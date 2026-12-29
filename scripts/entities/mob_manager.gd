@@ -66,6 +66,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if player_body == null:
 		return
+	if bool(player_body.get("is_dead")):
+		return
 	var ppos: Vector3 = player_body.global_position if player_body.is_inside_tree() else player_body.position
 	var night: bool = day_night != null and day_night.has_method("is_night") and bool(day_night.call("is_night"))
 	var creative: bool = survival_stats != null and bool(survival_stats.get("creative_mode"))

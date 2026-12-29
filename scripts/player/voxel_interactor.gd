@@ -341,10 +341,21 @@ static func _ray_block_entry_dist(origin: Vector3, dir: Vector3, bpos: Vector3i)
 	return t_min
 
 
+func _get_ray_origin() -> Vector3:
+	if player_body != null and bool(player_body.get("third_person")):
+		var eye_h: Variant = player_body.get("_eye_height")
+		var h: float = float(eye_h) if (eye_h is float or eye_h is int) and float(eye_h) > 0.0 else 1.55
+		var ppos: Vector3 = player_body.global_position if player_body.is_inside_tree() else player_body.position
+		return ppos + Vector3(0.0, h, 0.0)
+	if camera == null:
+		return Vector3.ZERO
+	return camera.global_position if camera.is_inside_tree() else camera.position
+
+
 func try_attack_mob() -> bool:
 	if _melee_cd > 0.0 or mob_manager == null or not mob_manager.has_method("raycast_mob") or camera == null:
 		return false
-	var origin: Vector3 = camera.global_position if camera.is_inside_tree() else camera.position
+	var origin: Vector3 = _get_ray_origin()
 	var basis: Basis = camera.global_transform.basis if camera.is_inside_tree() else camera.transform.basis
 	var dir: Vector3 = -basis.z.normalized()
 	var mhit: Dictionary = mob_manager.raycast_mob(origin, dir, COMBAT_REACH)
@@ -386,7 +397,7 @@ func _process(delta: float) -> void:
 
 	if camera == null or chunk_manager == null or not chunk_manager.has_method("get_block_world"):
 		return
-	var origin: Vector3 = camera.global_position
+	var origin: Vector3 = _get_ray_origin()
 	var dir: Vector3 = -camera.global_transform.basis.z
 	_current_hit = _Math.raycast_dda(origin, dir, reach, chunk_manager.get_block_world)
 	var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA)) if _current_hit.get("hit", false) else _Blocks.UDARA
@@ -675,7 +686,7 @@ func _try_place() -> void:
 			_try_fill_water_tube(_resolve_liquid_hit())
 		elif bid == _Items.TABUNG_AIR_ISI:
 			_try_drink_water_tube()
-		elif _Blocks.is_edible(bid):
+		elif _Blocks.is_edible(bid) or _Items.is_edible_item(bid):
 			_try_eat_selected()
 		return
 	if not _current_hit.get("hit", false) or chunk_manager == null:
@@ -729,8 +740,9 @@ func _try_eat_selected() -> bool:
 
 func _resolve_liquid_hit() -> Dictionary:
 	if camera != null and chunk_manager != null and chunk_manager.has_method("get_block_world"):
+		var basis: Basis = camera.global_transform.basis if camera.is_inside_tree() else camera.transform.basis
 		return _Math.raycast_dda(
-			camera.global_position, -camera.global_transform.basis.z, reach, chunk_manager.get_block_world, true
+			_get_ray_origin(), -basis.z, reach, chunk_manager.get_block_world, true
 		)
 	return _current_liquid_hit
 

@@ -295,11 +295,16 @@ func _on_player_item_dropped(item_id: int, count: int, rarity: int, passive_id: 
 	var origin := Vector3.ZERO
 	if player != null:
 		var cam: Camera3D = player.get_node_or_null("Camera3D") as Camera3D
+		var ppos: Vector3 = player.global_position if player.is_inside_tree() else player.position
 		if cam != null and cam.is_inside_tree():
 			forward = -cam.global_transform.basis.z
-			origin = cam.global_position + forward * 0.72 + Vector3(0.0, -0.15, 0.0)
+			var eye_origin: Vector3 = cam.global_position
+			if bool(player.get("third_person")):
+				var eye_h: Variant = player.get("_eye_height")
+				var h: float = float(eye_h) if (eye_h is float or eye_h is int) and float(eye_h) > 0.0 else 1.55
+				eye_origin = ppos + Vector3(0.0, h, 0.0)
+			origin = eye_origin + forward * 0.72 + Vector3(0.0, -0.15, 0.0)
 		else:
-			var ppos: Vector3 = player.global_position if player.is_inside_tree() else player.position
 			origin = ppos + Vector3(0.0, 1.35, 0.0) + forward * 0.72
 	dropped_item_manager.spawn_thrown_drop(origin, forward, item_id, count, rarity, passive_id)
 	if audio_manager != null and audio_manager.has_method("play_place"):

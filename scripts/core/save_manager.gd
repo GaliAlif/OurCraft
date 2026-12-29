@@ -239,6 +239,8 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 		player.set("_pitch", pitch_val)
 		if player.get("camera") != null:
 			player.get("camera").rotation.x = pitch_val
+		if "is_dead" in player:
+			player.set("is_dead", false)
 		if player.has_method("reset_env_cache"):
 			player.reset_env_cache()
 		player.set("_ready_for_physics", true)
