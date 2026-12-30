@@ -592,17 +592,28 @@ func _aabb_collides_solid(pos: Vector3, he: Vector3) -> bool:
 	return false
 
 
-func _find_highest_solid_y(pos: Vector3, he: Vector3, y_from: int, y_to: int) -> int:
+func _find_highest_solid_top_y(pos: Vector3, he: Vector3, y_from: int, y_to: int) -> float:
 	var min_x: int = floori(pos.x - he.x + _AABB_EPS)
 	var max_x: int = floori(pos.x + he.x - _AABB_EPS)
 	var min_z: int = floori(pos.z - he.z + _AABB_EPS)
 	var max_z: int = floori(pos.z + he.z - _AABB_EPS)
+	var has_gw: bool = chunk_manager != null and chunk_manager.has_method("get_block_world")
+	var found: bool = false
+	var best_top: float = float(y_from + 1)
 	for by in range(y_to, y_from - 1, -1):
 		for bz in range(min_z, max_z + 1):
 			for bx in range(min_x, max_x + 1):
-				if _is_solid_for_mob(Vector3i(bx, by, bz)):
-					return by
-	return y_from
+				var cell := Vector3i(bx, by, bz)
+				if _is_solid_for_mob(cell):
+					var bid: int = _get_block_at(cell)
+					var top_y: float = float(by) + 1.5 if bid == _Blocks.PAGAR_KAYU else float(by + 1)
+					best_top = top_y if not found else maxf(best_top, top_y)
+					found = true
+				if has_gw and int(chunk_manager.get_block_world(Vector3i(bx, by - 1, bz))) == _Blocks.PAGAR_KAYU:
+					var fence_top: float = float(by) + 0.5
+					best_top = fence_top if not found else maxf(best_top, fence_top)
+					found = true
+	return best_top
 
 
 func step_simulation(delta: float, player_pos: Vector3, is_night: bool, is_creative: bool) -> void:
@@ -730,8 +741,7 @@ func _step_substep(dt: float, player_pos: Vector3, is_night: bool, is_creative: 
 		var next_y := Vector3(p.x, p.y + v.y * dt, p.z)
 		if _aabb_collides_solid(next_y, he):
 			if v.y < 0.0:
-				var hit_y: int = _find_highest_solid_y(p, he, floori(next_y.y + _AABB_EPS), floori(p.y + _AABB_EPS))
-				p.y = float(hit_y + 1)
+				p.y = _find_highest_solid_top_y(p, he, floori(next_y.y + _AABB_EPS), floori(p.y + _AABB_EPS))
 				s.grounded = true
 			elif v.y > 0.0:
 				var ceil_y: int = floori(next_y.y + he.y * 2.0 - _AABB_EPS)

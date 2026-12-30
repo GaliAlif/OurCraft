@@ -457,3 +457,36 @@ func test_mob_blocked_by_fence_and_passes_open_door() -> String:
 	if open_pos.z <= 12.0:
 		return "HANTU_RIMBA must walk cleanly past open PINTU_KAYU (z > 12.0), got pos=%s" % str(open_pos)
 	return "OK"
+
+
+func test_mob_landing_on_fence_settles_without_bouncing() -> String:
+	var cm := MockMobChunkManager.new()
+	cm.floor_y = 9
+	cm.extra_blocks[Vector3i(5, 10, 5)] = _Blocks.PAGAR_KAYU
+	var mgr := _MobMgr.new()
+	mgr.chunk_manager = cm
+	mgr.auto_spawn_enabled = false
+	add_child(cm)
+	add_child(mgr)
+
+	var player_pos := Vector3(5.5, 11.5, 5.5)
+	var mid: int = mgr.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(5.5, 13.0, 5.5))
+	for _i in range(30):
+		mgr.step_simulation(0.05, player_pos, true, false)
+
+	var max_settled_y: float = -1.0
+	var min_settled_y: float = 999.0
+	for _i in range(10):
+		mgr.step_simulation(0.05, player_pos, true, false)
+		var p: Vector3 = mgr.get_mob_state(mid).get("pos", Vector3.ZERO) as Vector3
+		max_settled_y = maxf(max_settled_y, p.y)
+		min_settled_y = minf(min_settled_y, p.y)
+
+	mgr.queue_free()
+	cm.queue_free()
+
+	if absf(max_settled_y - 11.5) >= 0.05 or absf(min_settled_y - 11.5) >= 0.05:
+		return "Expected mob to settle smoothly at y=11.5 on PAGAR_KAYU without bouncing, got y range [%.3f, %.3f]" % [
+			min_settled_y, max_settled_y
+		]
+	return "OK"
