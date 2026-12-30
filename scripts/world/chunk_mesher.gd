@@ -111,7 +111,8 @@ static func _corner_ao(
 	return 3 - (s1 + s2 + c)
 
 
-static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {}, lit_furnaces: Dictionary = {}) -> Dictionary:
+static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {}, lit_furnaces: Dictionary = {}, block_meta: Dictionary = {}) -> Dictionary:
+	var _unused_block_meta: Dictionary = block_meta
 	var opaque := _make_empty_surface()
 	var cutout := _make_empty_surface()
 	var translucent := _make_empty_surface()

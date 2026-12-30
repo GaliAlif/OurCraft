@@ -35,6 +35,7 @@ const PRIORITY_EXTRA_INFLIGHT: int = 1
 @export var emissive_material: Material
 @export var emissive_cutout_material: Material
 @export var station_store: Node
+@export var block_meta_store: Node
 @export var viewer: Node3D
 
 var _world_gen: RefCounted
@@ -191,7 +192,8 @@ func _remesh_chunk_sync(coord: Vector2i, with_collision: bool) -> void:
 	_chunk_version[coord] = ver
 	var slices: Dictionary = _collect_neighbor_slices(coord)
 	var lit_map: Dictionary = _get_lit_furnaces_snapshot(coord)
-	var mesh_data: Dictionary = _Mesher.build_mesh_data(_chunks[coord], slices, lit_map)
+	var meta_snap: Dictionary = _get_block_meta_snapshot(coord)
+	var mesh_data: Dictionary = _Mesher.build_mesh_data(_chunks[coord], slices, lit_map, meta_snap)
 	_upload_chunk_mesh(coord, mesh_data, with_collision, ver)
 	_dirty_mesh.erase(coord)
 	_priority_dirty.erase(coord)
@@ -376,10 +378,11 @@ func _schedule_mesh_tasks() -> void:
 		var snap = _chunks[coord].duplicate_data()
 		var slices: Dictionary = _collect_neighbor_slices(coord)
 		var lit_map: Dictionary = _get_lit_furnaces_snapshot(coord)
+		var meta_snap: Dictionary = _get_block_meta_snapshot(coord)
 		var ver: int = int(_chunk_version.get(coord, 0))
 
 		var tid: int = WorkerThreadPool.add_task(func() -> void:
-			var mesh_data: Dictionary = _Mesher.build_mesh_data(snap, slices, lit_map)
+			var mesh_data: Dictionary = _Mesher.build_mesh_data(snap, slices, lit_map, meta_snap)
 			_mutex.lock()
 			if not _shutting_down:
 				_completed_mesh.append({"coord": coord, "mesh": mesh_data, "version": ver, "priority": is_prio})
@@ -529,7 +532,14 @@ func _material_for_proxy(block_id: int) -> Material:
 
 func _spawn_placement_proxy(wpos: Vector3i, block_id: int, coord: Vector2i, ver: int) -> void:
 	_remove_placement_proxy(wpos)
-	if block_id == _Blocks.UDARA or _Blocks.is_cross_plant(block_id) or _Blocks.is_liquid(block_id):
+	if (
+		block_id == _Blocks.UDARA
+		or _Blocks.is_cross_plant(block_id)
+		or _Blocks.is_liquid(block_id)
+		or _Blocks.is_non_cube_solid(block_id)
+		or _Blocks.is_climbable(block_id)
+		or _Blocks.is_crop(block_id)
+	):
 		return
 	var mesh: ArrayMesh
 	if _proxy_mesh_cache.has(block_id):
@@ -640,6 +650,12 @@ func _get_lit_furnaces_snapshot(coord: Vector2i) -> Dictionary:
 	return {}
 
 
+func _get_block_meta_snapshot(coord: Vector2i) -> Dictionary:
+	if block_meta_store != null and block_meta_store.has_method("get_chunk_render_meta"):
+		return block_meta_store.get_chunk_render_meta(coord)
+	return {}
+
+
 func _has_lit_furnaces() -> bool:
 	if station_store != null and station_store.has_method("get_all_lit_furnace_positions"):
 		return not station_store.get_all_lit_furnace_positions().is_empty()
@@ -650,6 +666,39 @@ func mark_furnace_visual_dirty(wpos: Vector3i) -> void:
 	var coord := _Math.world_to_chunk(wpos.x, wpos.z)
 	if _chunks.has(coord):
 		_mark_dirty(coord, true)
+
+
+func _mark_local_and_border_neighbors_dirty(coord: Vector2i, local: Vector3i) -> void:
+	_mark_dirty(coord, true)
+	if local.x == 0 and _chunks.has(coord + Vector2i(-1, 0)):
+		_mark_dirty(coord + Vector2i(-1, 0), true)
+	elif local.x == _Math.CHUNK_W - 1 and _chunks.has(coord + Vector2i(1, 0)):
+		_mark_dirty(coord + Vector2i(1, 0), true)
+	if local.z == 0 and _chunks.has(coord + Vector2i(0, -1)):
+		_mark_dirty(coord + Vector2i(0, -1), true)
+	elif local.z == _Math.CHUNK_D - 1 and _chunks.has(coord + Vector2i(0, 1)):
+		_mark_dirty(coord + Vector2i(0, 1), true)
+
+
+func mark_block_visual_dirty(wpos: Vector3i, immediate: bool = true) -> void:
+	if wpos.y < 0 or wpos.y >= _Math.CHUNK_H:
+		return
+	var coord := _Math.world_to_chunk(wpos.x, wpos.z)
+	if not _chunks.has(coord):
+		return
+	var local := _Math.world_to_local(wpos.x, wpos.y, wpos.z)
+	_mark_local_and_border_neighbors_dirty(coord, local)
+	if immediate:
+		_schedule_mesh_tasks()
+
+
+func is_block_solid_for_entity(wpos: Vector3i) -> bool:
+	var bid: int = get_block_world(wpos)
+	if not _Blocks.is_solid(bid):
+		return false
+	if bid == _Blocks.PINTU_KAYU and block_meta_store != null and block_meta_store.has_method("is_door_open") and bool(block_meta_store.is_door_open(wpos)):
+		return false
+	return true
 
 
 func _get_nearby_positions(pos_dict: Dictionary, pos: Vector3, max_count: int) -> Array[Vector3i]:
@@ -859,6 +908,18 @@ func set_block_world(wpos: Vector3i, block_id: int, immediate: bool = false) -> 
 		return false
 	chunk.set_block(local.x, local.y, local.z, block_id)
 
+	if block_meta_store != null:
+		if block_id == _Blocks.UDARA:
+			if block_meta_store.has_method("clear_pos"):
+				block_meta_store.clear_pos(wpos)
+		else:
+			if prev_id == _Blocks.PINTU_KAYU and block_id != _Blocks.PINTU_KAYU and block_meta_store.has_method("remove_door"):
+				block_meta_store.remove_door(wpos)
+			if _Blocks.is_liquid(prev_id) and not _Blocks.is_liquid(block_id) and block_meta_store.has_method("remove_fluid"):
+				block_meta_store.remove_fluid(wpos)
+			if prev_id == _Blocks.BIBIT_POHON and block_id != _Blocks.BIBIT_POHON and block_meta_store.has_method("remove_sapling"):
+				block_meta_store.remove_sapling(wpos)
+
 	if block_id == _Blocks.API_UNGGUN:
 		_campfires[wpos] = true
 		_last_campfire_pos = wpos
@@ -880,20 +941,8 @@ func set_block_world(wpos: Vector3i, block_id: int, immediate: bool = false) -> 
 		_deltas[coord] = {}
 	_deltas[coord][_Math.local_to_index(local.x, local.y, local.z)] = block_id
 
-	var neighbors: Array[Vector2i] = []
-	if local.x == 0 and _chunks.has(coord + Vector2i(-1, 0)):
-		neighbors.append(coord + Vector2i(-1, 0))
-	elif local.x == _Math.CHUNK_W - 1 and _chunks.has(coord + Vector2i(1, 0)):
-		neighbors.append(coord + Vector2i(1, 0))
-	if local.z == 0 and _chunks.has(coord + Vector2i(0, -1)):
-		neighbors.append(coord + Vector2i(0, -1))
-	elif local.z == _Math.CHUNK_D - 1 and _chunks.has(coord + Vector2i(0, 1)):
-		neighbors.append(coord + Vector2i(0, 1))
-
 	_remove_placement_proxy(wpos)
-	_mark_dirty(coord, true)
-	for nb in neighbors:
-		_mark_dirty(nb, true)
+	_mark_local_and_border_neighbors_dirty(coord, local)
 
 	if immediate:
 		if block_id != _Blocks.UDARA:
@@ -1062,6 +1111,8 @@ func reset_world(new_seed: int, delta_snapshot: Dictionary = {}, campfire_coords
 	_has_last_campfire = false
 	_has_bed_spawn = false
 	_bed_spawn_pos = Vector3i.ZERO
+	if block_meta_store != null and block_meta_store.has_method("clear_all"):
+		block_meta_store.clear_all()
 	_active_station_lights = 0
 	_active_campfire_lights = 0
 	for light in _station_light_pool:
