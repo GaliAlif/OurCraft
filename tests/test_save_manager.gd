@@ -870,3 +870,205 @@ func test_main_scene_mounts_and_wires_v1_3_combat_sleep_death_and_mobs() -> Stri
 	if mobs_after_new != 0:
 		return "start_new_world must reset MobManager (got %d active mobs)" % mobs_after_new
 	return "OK"
+
+
+func test_save_load_preserves_v14_block_meta_and_crops_with_v13_compat() -> String:
+	var _MetaStore := preload("res://scripts/world/block_meta_store.gd")
+	var _CropMgr := preload("res://scripts/world/crop_manager.gd")
+
+	var cm := _ChunkManager.new()
+	var meta := _MetaStore.new()
+	var crops := _CropMgr.new()
+	var player := CharacterBody3D.new()
+	cm.block_meta_store = meta
+	crops.chunk_manager = cm
+	crops.block_meta_store = meta
+	add_child(cm); add_child(meta); add_child(crops); add_child(player)
+
+	cm.world_seed = 4014
+	cm.render_distance = 3
+	cm.ensure_chunk_sync(Vector2i.ZERO)
+
+	var door_bot := Vector3i(6, 30, 6)
+	var door_top := Vector3i(6, 31, 6)
+	var stair_pos := Vector3i(7, 30, 6)
+	var sapling_pos := Vector3i(8, 30, 6)
+	var fluid_pos := Vector3i(9, 30, 6)
+	var farm_pos := Vector3i(10, 29, 6)
+	var crop_pos := Vector3i(10, 30, 6)
+
+	cm.set_block_world(door_bot, _Blocks.PINTU_KAYU)
+	cm.set_block_world(door_top, _Blocks.PINTU_KAYU)
+	meta.set_door(door_bot, true, 2, false)
+	meta.set_door(door_top, true, 2, true)
+
+	cm.set_block_world(stair_pos, _Blocks.TANGGA_BLOK)
+	meta.set_facing(stair_pos, 3)
+
+	cm.set_block_world(sapling_pos, _Blocks.BIBIT_POHON)
+	meta.set_sapling_species(sapling_pos, 2)
+
+	cm.set_block_world(fluid_pos, _Blocks.AIR)
+	meta.set_fluid_level(fluid_pos, 3)
+
+	cm.set_block_world(farm_pos, _Blocks.TANAH_GARAPAN_BASAH)
+	crops.register_farmland(farm_pos)
+	cm.set_block_world(crop_pos, _Blocks.PADI_1)
+	crops.register_crop(crop_pos)
+	crops._crops[crop_pos]["timer"] = 12.5
+	crops.register_sapling(sapling_pos, 2)
+	crops._saplings[sapling_pos]["timer"] = 19.25
+
+	var state: Dictionary = _Save.build_state_dict({
+		"chunk_manager": cm,
+		"block_meta_store": meta,
+		"crop_manager": crops,
+		"player_body": player,
+		"player_pos": Vector3(6.5, 31.0, 6.5),
+		"spawn_point": Vector3(6.5, 31.0, 6.5),
+	})
+	var has_keys: bool = state.has("block_meta") and state.has("crops")
+
+	var cm2 := _ChunkManager.new()
+	var meta2 := _MetaStore.new()
+	var crops2 := _CropMgr.new()
+	var player2 := _MockDeadFlagPlayer.new()
+	cm2.block_meta_store = meta2
+	crops2.chunk_manager = cm2
+	crops2.block_meta_store = meta2
+	add_child(cm2); add_child(meta2); add_child(crops2); add_child(player2)
+
+	var applied: bool = _Save.apply_state_dict(state, {
+		"chunk_manager": cm2,
+		"block_meta_store": meta2,
+		"crop_manager": crops2,
+		"player_body": player2,
+	})
+
+	var door_bot_d: Dictionary = meta2.get_door(door_bot)
+	var door_top_d: Dictionary = meta2.get_door(door_top)
+	var door_ok: bool = (
+		meta2.has_door(door_bot)
+		and bool(door_bot_d.get("open", false))
+		and int(door_bot_d.get("facing", -1)) == 2
+		and not bool(door_bot_d.get("is_top", true))
+		and meta2.has_door(door_top)
+		and bool(door_top_d.get("open", false))
+		and int(door_top_d.get("facing", -1)) == 2
+		and bool(door_top_d.get("is_top", false))
+	)
+	var facing_ok: bool = meta2.get_facing(stair_pos, -1) == 3
+	var species_ok: bool = meta2.get_sapling_species(sapling_pos, -1) == 2
+	var fluid_ok: bool = meta2.get_fluid_level(fluid_pos) == 3
+	var crops_dict2: Dictionary = crops2.to_dict()
+	var farm_ok: bool = (crops_dict2.get("farmland", []) as Array).has([farm_pos.x, farm_pos.y, farm_pos.z])
+	var crop_timer_ok: bool = is_equal_approx(float((crops_dict2.get("crops", {}) as Dictionary).get("10,30,6", -1.0)), 12.5)
+	var sap_entry: Dictionary = (crops_dict2.get("saplings", {}) as Dictionary).get("8,30,6", {})
+	var sap_timer_ok: bool = int(sap_entry.get("species", -1)) == 2 and is_equal_approx(float(sap_entry.get("timer", -1.0)), 19.25)
+
+	# Legacy v1.3 save dict without "block_meta" or "crops" must load cleanly and clear both stores.
+	var v13_state: Dictionary = state.duplicate(true)
+	v13_state.erase("block_meta")
+	v13_state.erase("crops")
+	var applied_v13: bool = _Save.apply_state_dict(v13_state, {
+		"chunk_manager": cm2,
+		"block_meta_store": meta2,
+		"crop_manager": crops2,
+		"player_body": player2,
+	})
+	var v13_cleared_ok: bool = (
+		applied_v13
+		and not meta2.has_door(door_bot)
+		and meta2.get_facing(stair_pos, -1) == -1
+		and meta2.get_fluid_level(fluid_pos) == 0
+		and crops2.get_tracked_count() == 0
+	)
+
+	cm.queue_free(); meta.free(); crops.free(); player.queue_free()
+	cm2.queue_free(); meta2.free(); crops2.free(); player2.queue_free()
+
+	if not has_keys:
+		return "build_state_dict must include 'block_meta' and 'crops' keys"
+	if not applied:
+		return "apply_state_dict failed for v1.4 state"
+	if not door_ok or not facing_ok or not species_ok or not fluid_ok:
+		return "BlockMetaStore roundtrip mismatch (door=%s, facing=%s, species=%s, fluid=%s)" % [str(door_ok), str(facing_ok), str(species_ok), str(fluid_ok)]
+	if not farm_ok or not crop_timer_ok or not sap_timer_ok:
+		return "CropManager roundtrip mismatch (farm=%s, crop=%s, sapling=%s)" % [str(farm_ok), str(crop_timer_ok), str(sap_timer_ok)]
+	if not v13_cleared_ok:
+		return "v1.3 compat load failed to clear BlockMetaStore and CropManager"
+	return "OK"
+
+
+func test_main_scene_mounts_and_wires_v1_4_meta_crops_and_fluids() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn") as PackedScene
+	if packed == null:
+		return "Failed to load main.tscn"
+	var main_node: Node = packed.instantiate()
+	main_node.set("auto_load_on_ready", false)
+	add_child(main_node)
+	if not main_node.is_node_ready():
+		main_node._ready()
+
+	var meta: Node = main_node.get_node_or_null("BlockMetaStore")
+	var crops: Node = main_node.get_node_or_null("CropManager")
+	var cm: Node = main_node.get_node_or_null("ChunkManager")
+	var phys: Node = main_node.get_node_or_null("BlockPhysics")
+	var inter: Node = main_node.get_node_or_null("Player/VoxelInteractor")
+	var audio: Node = main_node.get_node_or_null("AudioManager")
+	var fx: Node = main_node.get_node_or_null("EffectsManager")
+
+	if meta == null or crops == null:
+		main_node.queue_free()
+		return "main.tscn must mount BlockMetaStore and CropManager"
+
+	var refs: Dictionary = main_node._world_refs()
+	var wired_ok: bool = (
+		cm.block_meta_store == meta
+		and phys.block_meta_store == meta
+		and crops.chunk_manager == cm
+		and crops.block_meta_store == meta
+		and inter.block_meta_store == meta
+		and inter.crop_manager == crops
+		and refs.get("block_meta_store", null) == meta
+		and refs.get("crop_manager", null) == crops
+	)
+
+	# Trigger v1.4 interactor signals and verify audio/effects handlers run cleanly without error.
+	if fx != null:
+		fx.reset_all()
+	inter.door_toggled.emit(Vector3i(5, 30, 5), true)
+	inter.soil_tilled.emit(Vector3i(6, 30, 5))
+	inter.fluid_bucket_used.emit(Vector3i(7, 30, 5), true, _Blocks.AIR)
+	var fx_active_count: int = 0
+	if fx != null:
+		for ch in fx.get_children():
+			if ch is CPUParticles3D and ch.name.begins_with("BurstEmitter") and (ch as CPUParticles3D).emitting:
+				fx_active_count += 1
+
+	# start_new_world resets BlockMetaStore and CropManager.
+	meta.set_door(Vector3i(4, 30, 4), true, 1, false)
+	crops.register_farmland(Vector3i(4, 29, 4))
+	main_node.start_new_world(9911)
+	var cleared_on_new: bool = (not meta.has_door(Vector3i(4, 30, 4))) and crops.get_tracked_count() == 0
+
+	var colors_ok: bool = (
+		main_node._block_particle_color(_Blocks.PINTU_KAYU) != Color(0.58, 0.55, 0.50, 1.0)
+		and main_node._block_particle_color(_Blocks.LEMPENG_BATU) != Color(0.58, 0.55, 0.50, 1.0)
+		and main_node._block_particle_color(_Blocks.TANGGA_BAMBU) != Color(0.58, 0.55, 0.50, 1.0)
+		and main_node._block_particle_color(_Blocks.TANAH_GARAPAN) != Color(0.58, 0.55, 0.50, 1.0)
+		and main_node._block_particle_color(_Blocks.PADI_1) != Color(0.58, 0.55, 0.50, 1.0)
+		and main_node._block_particle_color(_Blocks.BIBIT_POHON) != Color(0.58, 0.55, 0.50, 1.0)
+	)
+
+	main_node.queue_free()
+
+	if not wired_ok:
+		return "BlockMetaStore/CropManager exports or _world_refs not wired in main.tscn/main.gd"
+	if fx_active_count < 2:
+		return "soil_tilled and fluid_bucket_used must emit particle bursts via EffectsManager (got %d)" % fx_active_count
+	if not cleared_on_new:
+		return "start_new_world must clear BlockMetaStore and CropManager"
+	if not colors_ok:
+		return "_block_particle_color missing v1.4 block colors"
+	return "OK"

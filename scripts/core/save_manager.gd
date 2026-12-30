@@ -111,6 +111,8 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 	var stations: Node = refs.get("station_store", null)
 	var drops_mgr: Node = refs.get("dropped_item_manager", null)
 	var mobs_mgr: Node = refs.get("mob_manager", null)
+	var meta_store: Node = refs.get("block_meta_store", null)
+	var crops_mgr: Node = refs.get("crop_manager", null)
 	var station_data: Dictionary = stations.to_dict() if (stations != null and stations.has_method("to_dict")) else {"chests": {}, "furnaces": {}}
 
 	var ppos: Vector3 = refs.get("player_pos", player.position if player != null else Vector3(8.5, 32.0, 8.5))
@@ -155,6 +157,10 @@ static func build_state_dict(refs: Dictionary) -> Dictionary:
 		state["drops"] = drops_mgr.to_dict()
 	if mobs_mgr != null and mobs_mgr.has_method("to_dict"):
 		state["mobs"] = mobs_mgr.to_dict()
+	if meta_store != null and meta_store.has_method("to_dict"):
+		state["block_meta"] = meta_store.to_dict()
+	if crops_mgr != null and crops_mgr.has_method("to_dict"):
+		state["crops"] = crops_mgr.to_dict()
 	return state
 
 
@@ -173,6 +179,8 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 	var stations: Node = refs.get("station_store", null)
 	var drops_mgr: Node = refs.get("dropped_item_manager", null)
 	var mobs_mgr: Node = refs.get("mob_manager", null)
+	var meta_store: Node = refs.get("block_meta_store", null)
+	var crops_mgr: Node = refs.get("crop_manager", null)
 
 	if phys != null and phys.has_method("clear_queues"):
 		phys.clear_queues()
@@ -187,6 +195,17 @@ static func apply_state_dict(state: Dictionary, refs: Dictionary) -> bool:
 			cm.set_bed_spawn_from_snapshot(state.get("bed_spawn", []))
 		if cm.has_method("set_render_distance"):
 			cm.set_render_distance(_safe_int(state.get("render_distance", 5), 5))
+
+	if meta_store != null:
+		if state.has("block_meta") and meta_store.has_method("from_dict"):
+			meta_store.from_dict(state.get("block_meta", {}))
+		elif meta_store.has_method("clear_all"):
+			meta_store.clear_all()
+	if crops_mgr != null:
+		if state.has("crops") and crops_mgr.has_method("from_dict"):
+			crops_mgr.from_dict(state.get("crops", {}))
+		elif crops_mgr.has_method("reset_all"):
+			crops_mgr.reset_all()
 
 	if stations != null:
 		if stations.has_method("from_dict"):

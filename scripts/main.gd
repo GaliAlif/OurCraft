@@ -13,6 +13,8 @@ const CAMERA_RECOIL_DECAY: float = 0.14
 @export var auto_load_on_ready: bool = true
 
 @onready var station_store: Node = $StationStore
+@onready var block_meta_store: Node = get_node_or_null("BlockMetaStore")
+@onready var crop_manager: Node = get_node_or_null("CropManager")
 @onready var effects_manager: Node3D = $EffectsManager
 @onready var dropped_item_manager: Node3D = get_node_or_null("DroppedItemManager") as Node3D
 @onready var mob_manager: Node3D = get_node_or_null("MobManager") as Node3D
@@ -115,6 +117,22 @@ func _ready() -> void:
 		if station_store.has_signal("furnace_output_ready"):
 			station_store.furnace_output_ready.connect(_on_furnace_output_ready)
 
+	if block_meta_store != null:
+		if chunk_manager != null and chunk_manager.block_meta_store == null:
+			chunk_manager.block_meta_store = block_meta_store
+		if block_physics != null and block_physics.block_meta_store == null:
+			block_physics.block_meta_store = block_meta_store
+		if crop_manager != null and crop_manager.block_meta_store == null:
+			crop_manager.block_meta_store = block_meta_store
+		if interactor != null and interactor.block_meta_store == null:
+			interactor.block_meta_store = block_meta_store
+
+	if crop_manager != null:
+		if chunk_manager != null and crop_manager.chunk_manager == null:
+			crop_manager.chunk_manager = chunk_manager
+		if interactor != null and interactor.crop_manager == null:
+			interactor.crop_manager = crop_manager
+
 	if dropped_item_manager != null:
 		if chunk_manager != null and dropped_item_manager.chunk_manager == null:
 			dropped_item_manager.chunk_manager = chunk_manager
@@ -172,6 +190,12 @@ func _ready() -> void:
 			interactor.mob_hit.connect(_on_mob_hit)
 		if interactor.has_signal("sleep_requested"):
 			interactor.sleep_requested.connect(_on_sleep_requested)
+		if interactor.has_signal("door_toggled"):
+			interactor.door_toggled.connect(_on_door_toggled)
+		if interactor.has_signal("soil_tilled"):
+			interactor.soil_tilled.connect(_on_soil_tilled)
+		if interactor.has_signal("fluid_bucket_used"):
+			interactor.fluid_bucket_used.connect(_on_fluid_bucket_used)
 		if audio_manager != null:
 			if interactor.has_signal("food_eaten"):
 				interactor.food_eaten.connect(audio_manager.play_eat)
@@ -407,6 +431,25 @@ func _on_station_interacted(_wpos: Vector3i, kind: String) -> void:
 		held_viewmodel.trigger_swing()
 
 
+func _on_door_toggled(_wpos: Vector3i, _is_open: bool) -> void:
+	if audio_manager != null and audio_manager.has_method("play_door_toggle"):
+		audio_manager.play_door_toggle()
+
+
+func _on_soil_tilled(wpos: Vector3i) -> void:
+	if audio_manager != null and audio_manager.has_method("play_till_soil"):
+		audio_manager.play_till_soil()
+	if effects_manager != null and effects_manager.has_method("spawn_block_burst"):
+		effects_manager.spawn_block_burst(wpos, _block_particle_color(_Blocks.TANAH), 6)
+
+
+func _on_fluid_bucket_used(wpos: Vector3i, _is_pour: bool, liquid_id: int) -> void:
+	if audio_manager != null and audio_manager.has_method("play_bucket_fluid"):
+		audio_manager.play_bucket_fluid()
+	if effects_manager != null and effects_manager.has_method("spawn_block_burst"):
+		effects_manager.spawn_block_burst(wpos, _block_particle_color(liquid_id), 6)
+
+
 func _on_mob_attacked_player(kind: int, damage: float, knockback: Vector3) -> void:
 	if survival_stats == null or player == null:
 		return
@@ -495,17 +538,17 @@ func _on_player_landed_from_fall(_fall_distance: float, damage_dealt: float) -> 
 
 static func _block_particle_color(block_id: int) -> Color:
 	match block_id:
-		_Blocks.KAYU_TROPIS, _Blocks.KAYU_KELAPA, _Blocks.KAYU_AKASIA, _Blocks.PAPAN_KAYU, _Blocks.PAPAN_KELAPA, _Blocks.PAPAN_AKASIA, _Blocks.PETI_KAYU, _Blocks.MEJA_TEMPA, _Blocks.DINDING_BILIK, _Blocks.OBOR_BAMBU:
+		_Blocks.KAYU_TROPIS, _Blocks.KAYU_KELAPA, _Blocks.KAYU_AKASIA, _Blocks.PAPAN_KAYU, _Blocks.PAPAN_KELAPA, _Blocks.PAPAN_AKASIA, _Blocks.PETI_KAYU, _Blocks.MEJA_TEMPA, _Blocks.DINDING_BILIK, _Blocks.OBOR_BAMBU, _Blocks.PINTU_KAYU, _Blocks.PAGAR_KAYU, _Blocks.LEMPENG_KAYU:
 			return Color(0.56, 0.36, 0.20, 1.0)
-		_Blocks.DAUN_TROPIS, _Blocks.DAUN_KELAPA, _Blocks.DAUN_AKASIA, _Blocks.BAMBU, _Blocks.RUMPUT, _Blocks.RUMPUT_RAWA, _Blocks.PADI_LIAR:
+		_Blocks.DAUN_TROPIS, _Blocks.DAUN_KELAPA, _Blocks.DAUN_AKASIA, _Blocks.BAMBU, _Blocks.RUMPUT, _Blocks.RUMPUT_RAWA, _Blocks.PADI_LIAR, _Blocks.TANGGA_BAMBU, _Blocks.PADI_1, _Blocks.PADI_2, _Blocks.BIBIT_POHON:
 			return Color(0.28, 0.58, 0.24, 1.0)
-		_Blocks.RUMPUT_KERING, _Blocks.SEMAK_KERING, _Blocks.ATAP_RUMBIA, _Blocks.PASIR:
+		_Blocks.RUMPUT_KERING, _Blocks.SEMAK_KERING, _Blocks.ATAP_RUMBIA, _Blocks.PASIR, _Blocks.PADI_3:
 			return Color(0.76, 0.64, 0.36, 1.0)
 		_Blocks.BATA_TANAH_LIAT:
 			return Color(0.72, 0.38, 0.24, 1.0)
-		_Blocks.TANAH, _Blocks.TANAH_SUBUR, _Blocks.LUMPUR, _Blocks.TANAH_LIAT, _Blocks.BUAH_KELAPA:
+		_Blocks.TANAH, _Blocks.TANAH_SUBUR, _Blocks.LUMPUR, _Blocks.TANAH_LIAT, _Blocks.BUAH_KELAPA, _Blocks.TANAH_GARAPAN, _Blocks.TANAH_GARAPAN_BASAH:
 			return Color(0.50, 0.34, 0.22, 1.0)
-		_Blocks.BATU, _Blocks.KERIKIL, _Blocks.BATU_VULKANIK, _Blocks.ABU_VULKANIK, _Blocks.TUNGKU, _Blocks.BATU_CANDI:
+		_Blocks.BATU, _Blocks.KERIKIL, _Blocks.BATU_VULKANIK, _Blocks.ABU_VULKANIK, _Blocks.TUNGKU, _Blocks.BATU_CANDI, _Blocks.LEMPENG_BATU, _Blocks.TANGGA_BLOK:
 			return Color(0.52, 0.52, 0.54, 1.0)
 		_Blocks.BATU_BARA, _Blocks.OBSIDIAN:
 			return Color(0.18, 0.16, 0.22, 1.0)
@@ -515,6 +558,8 @@ static func _block_particle_color(block_id: int) -> Color:
 			return Color(0.74, 0.64, 0.52, 1.0)
 		_Blocks.BATU_PUSAKA:
 			return Color(0.95, 0.78, 0.24, 1.0)
+		_Blocks.AIR:
+			return Color(0.24, 0.60, 0.92, 0.9)
 		_Blocks.KACA:
 			return Color(0.72, 0.90, 0.96, 0.85)
 		_Blocks.API_UNGGUN, _Blocks.LAVA:
@@ -537,6 +582,8 @@ func _world_refs() -> Dictionary:
 		"chunk_manager": chunk_manager,
 		"block_physics": block_physics,
 		"station_store": station_store,
+		"block_meta_store": block_meta_store,
+		"crop_manager": crop_manager,
 		"dropped_item_manager": dropped_item_manager,
 		"mob_manager": mob_manager,
 		"inventory": inventory,
@@ -574,6 +621,10 @@ func load_saved_world(path: String = "") -> bool:
 			hud.reset_session_ui()
 		if mob_manager != null and mob_manager.has_method("reset_all"):
 			mob_manager.reset_all()
+		if block_meta_store != null and block_meta_store.has_method("clear_all"):
+			block_meta_store.clear_all()
+		if crop_manager != null and crop_manager.has_method("reset_all"):
+			crop_manager.reset_all()
 	var applied: bool = _Save.apply_state_dict(loaded.data, _world_refs())
 	if applied:
 		_camera_recoil = 0.0
@@ -603,6 +654,10 @@ func start_new_world(custom_seed: int = -1) -> void:
 		block_physics.clear_queues()
 	if station_store != null and station_store.has_method("clear_all"):
 		station_store.clear_all()
+	if block_meta_store != null and block_meta_store.has_method("clear_all"):
+		block_meta_store.clear_all()
+	if crop_manager != null and crop_manager.has_method("reset_all"):
+		crop_manager.reset_all()
 	if chunk_manager != null and chunk_manager.has_method("reset_world"):
 		chunk_manager.reset_world(next_seed)
 	if inventory != null:

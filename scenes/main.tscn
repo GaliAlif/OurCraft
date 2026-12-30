@@ -1,4 +1,4 @@
-[gd_scene load_steps=22 format=3]
+[gd_scene load_steps=24 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/world/chunk_manager.gd" id="2_cm"]
@@ -17,6 +17,8 @@
 [ext_resource type="Script" path="res://scripts/world/effects_manager.gd" id="15_fx"]
 [ext_resource type="Script" path="res://scripts/world/dropped_item_manager.gd" id="16_drops"]
 [ext_resource type="Script" path="res://scripts/entities/mob_manager.gd" id="17_mobs"]
+[ext_resource type="Script" path="res://scripts/world/block_meta_store.gd" id="18_meta"]
+[ext_resource type="Script" path="res://scripts/world/crop_manager.gd" id="19_crops"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_trop"]
 sky_top_color = Color(0.24, 0.56, 0.88, 1)
@@ -73,6 +75,14 @@ script = ExtResource("12_audio")
 [node name="StationStore" type="Node" parent="."]
 script = ExtResource("14_stations")
 
+[node name="BlockMetaStore" type="Node" parent="."]
+script = ExtResource("18_meta")
+
+[node name="CropManager" type="Node" parent="." node_paths=PackedStringArray("chunk_manager", "block_meta_store")]
+script = ExtResource("19_crops")
+chunk_manager = NodePath("../ChunkManager")
+block_meta_store = NodePath("../BlockMetaStore")
+
 [node name="EffectsManager" type="Node3D" parent="."]
 script = ExtResource("15_fx")
 
@@ -89,17 +99,19 @@ day_night = NodePath("../DayNightCycle")
 player_body = NodePath("../Player")
 survival_stats = NodePath("../Player/SurvivalStats")
 
-[node name="ChunkManager" type="Node3D" parent="." node_paths=PackedStringArray("station_store")]
+[node name="ChunkManager" type="Node3D" parent="." node_paths=PackedStringArray("station_store", "block_meta_store")]
 script = ExtResource("2_cm")
 world_seed = 1337
 render_distance = 5
 collision_radius = 2
 max_uploads_per_frame = 2
 station_store = NodePath("../StationStore")
+block_meta_store = NodePath("../BlockMetaStore")
 
-[node name="BlockPhysics" type="Node" parent="." node_paths=PackedStringArray("chunk_manager")]
+[node name="BlockPhysics" type="Node" parent="." node_paths=PackedStringArray("chunk_manager", "block_meta_store")]
 script = ExtResource("6_phys")
 chunk_manager = NodePath("../ChunkManager")
+block_meta_store = NodePath("../BlockMetaStore")
 
 [node name="WeatherSystem" type="Node3D" parent="." node_paths=PackedStringArray("player_body", "chunk_manager", "day_night")]
 script = ExtResource("9_weather")
@@ -141,7 +153,7 @@ script = ExtResource("11_skills")
 [node name="SurvivalStats" type="Node" parent="Player"]
 script = ExtResource("10_surv")
 
-[node name="VoxelInteractor" type="Node3D" parent="Player" node_paths=PackedStringArray("chunk_manager", "player_body", "camera", "inventory", "block_physics", "survival_stats", "skill_system", "station_store", "dropped_item_manager", "mob_manager", "day_night")]
+[node name="VoxelInteractor" type="Node3D" parent="Player" node_paths=PackedStringArray("chunk_manager", "player_body", "camera", "inventory", "block_physics", "survival_stats", "skill_system", "station_store", "block_meta_store", "crop_manager", "dropped_item_manager", "mob_manager", "day_night")]
 script = ExtResource("4_inter")
 chunk_manager = NodePath("../../ChunkManager")
 player_body = NodePath("..")
@@ -151,6 +163,8 @@ block_physics = NodePath("../../BlockPhysics")
 survival_stats = NodePath("../SurvivalStats")
 skill_system = NodePath("../SkillSystem")
 station_store = NodePath("../../StationStore")
+block_meta_store = NodePath("../../BlockMetaStore")
+crop_manager = NodePath("../../CropManager")
 dropped_item_manager = NodePath("../../DroppedItemManager")
 mob_manager = NodePath("../../MobManager")
 day_night = NodePath("../../DayNightCycle")
