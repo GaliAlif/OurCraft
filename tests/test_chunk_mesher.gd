@@ -361,3 +361,119 @@ func test_lit_tungku_emits_only_front_face_to_emissive() -> String:
 	if not lit.emissive.uvs[0].is_equal_approx(expected_uv):
 		return "lit TUNGKU front UV mismatch: got %s expected %s" % [lit.emissive.uvs[0], expected_uv]
 	return "OK"
+
+
+func test_v14_non_cube_geometry_collision_and_fluid_heights() -> String:
+	# 1. LEMPENG_KAYU: half-height opaque slab (max_y == 0.5) with collision.
+	var c_slab = ChunkDataScript.new(Vector2i.ZERO)
+	c_slab.set_block(5, 10, 5, BlockRegistryScript.LEMPENG_KAYU)
+	var m_slab: Dictionary = ChunkMesherScript.build_mesh_data(c_slab, {})
+	if m_slab.opaque.verts.is_empty() or m_slab.collision_faces.is_empty():
+		return "LEMPENG_KAYU must emit opaque visual and collision faces"
+	var slab_max_y: float = -1.0
+	for v in m_slab.opaque.verts:
+		slab_max_y = maxf(slab_max_y, v.y)
+	if not is_equal_approx(slab_max_y, 10.5):
+		return "LEMPENG_KAYU max_y expected 10.5, got %.3f" % slab_max_y
+	for cv in m_slab.collision_faces:
+		if cv.y > 10.501:
+			return "LEMPENG_KAYU collision exceeded 10.5: %.3f" % cv.y
+
+	# 2. TANGGA_BLOK: facing 0 (+Z) vs facing 2 (+X) upper-step coordinates.
+	var c_st = ChunkDataScript.new(Vector2i.ZERO)
+	c_st.set_block(5, 10, 5, BlockRegistryScript.TANGGA_BLOK)
+	var m_st0: Dictionary = ChunkMesherScript.build_mesh_data(c_st, {}, {}, {"facings": {Vector3i(5, 10, 5): 0}})
+	var m_st2: Dictionary = ChunkMesherScript.build_mesh_data(c_st, {}, {}, {"facings": {Vector3i(5, 10, 5): 2}})
+	var st0_min_upper_z: float = 999.0
+	for v in m_st0.opaque.verts:
+		if v.y > 10.55:
+			st0_min_upper_z = minf(st0_min_upper_z, v.z)
+	if not is_equal_approx(st0_min_upper_z, 5.5):
+		return "TANGGA_BLOK facing 0 upper step min_z expected 5.5, got %.3f" % st0_min_upper_z
+	var st2_min_upper_x: float = 999.0
+	for v in m_st2.opaque.verts:
+		if v.y > 10.55:
+			st2_min_upper_x = minf(st2_min_upper_x, v.x)
+	if not is_equal_approx(st2_min_upper_x, 5.5):
+		return "TANGGA_BLOK facing 2 upper step min_x expected 5.5, got %.3f" % st2_min_upper_x
+
+	# 3. PAGAR_KAYU: 1.0 visual height, 1.5 collision height, rails connect to neighbors.
+	var c_fence = ChunkDataScript.new(Vector2i.ZERO)
+	c_fence.set_block(5, 10, 5, BlockRegistryScript.PAGAR_KAYU)
+	var m_fence_iso: Dictionary = ChunkMesherScript.build_mesh_data(c_fence, {})
+	if m_fence_iso.opaque.verts.is_empty() or m_fence_iso.collision_faces.is_empty():
+		return "PAGAR_KAYU must emit opaque visual and collision faces"
+	var fence_vis_max_y: float = -1.0
+	for v in m_fence_iso.opaque.verts:
+		fence_vis_max_y = maxf(fence_vis_max_y, v.y)
+	if not is_equal_approx(fence_vis_max_y, 11.0):
+		return "PAGAR_KAYU visual max_y expected 11.0, got %.3f" % fence_vis_max_y
+	var fence_col_max_y: float = -1.0
+	for cv in m_fence_iso.collision_faces:
+		fence_col_max_y = maxf(fence_col_max_y, cv.y)
+	if not is_equal_approx(fence_col_max_y, 11.5):
+		return "PAGAR_KAYU collision max_y expected 11.5, got %.3f" % fence_col_max_y
+	c_fence.set_block(6, 10, 5, BlockRegistryScript.PAGAR_KAYU)
+	var m_fence_conn: Dictionary = ChunkMesherScript.build_mesh_data(c_fence, {})
+	if m_fence_conn.opaque.verts.size() <= m_fence_iso.opaque.verts.size() * 2:
+		return "connected PAGAR_KAYU must emit connecting rails"
+
+	# 4. PINTU_KAYU: closed emits collision, open emits 0 collision.
+	var c_door = ChunkDataScript.new(Vector2i.ZERO)
+	c_door.set_block(5, 10, 5, BlockRegistryScript.PINTU_KAYU)
+	var m_door_closed: Dictionary = ChunkMesherScript.build_mesh_data(c_door, {}, {}, {
+		"doors": {Vector3i(5, 10, 5): {"open": false, "facing": 0, "is_top": false}},
+	})
+	var m_door_open: Dictionary = ChunkMesherScript.build_mesh_data(c_door, {}, {}, {
+		"doors": {Vector3i(5, 10, 5): {"open": true, "facing": 0, "is_top": false}},
+	})
+	if m_door_closed.cutout.verts.is_empty() or m_door_closed.collision_faces.is_empty():
+		return "closed PINTU_KAYU must emit cutout visual and collision faces"
+	if m_door_open.cutout.verts.is_empty() or not m_door_open.collision_faces.is_empty():
+		return "open PINTU_KAYU must emit cutout visual and 0 collision faces (got %d)" % m_door_open.collision_faces.size()
+
+	# 5. TANGGA_BAMBU: cutout vertical quad, 0 collision.
+	var c_lad = ChunkDataScript.new(Vector2i.ZERO)
+	c_lad.set_block(5, 10, 5, BlockRegistryScript.TANGGA_BAMBU)
+	var m_lad: Dictionary = ChunkMesherScript.build_mesh_data(c_lad, {}, {}, {"facings": {Vector3i(5, 10, 5): 1}})
+	if m_lad.cutout.verts.size() != 4 or not m_lad.collision_faces.is_empty():
+		return "TANGGA_BAMBU expected 4 cutout verts and 0 collision, got %d / %d" % [
+			m_lad.cutout.verts.size(), m_lad.collision_faces.size()
+		]
+
+	# 6. TANAH_GARAPAN: 0.9375 height opaque + collision.
+	var c_farm = ChunkDataScript.new(Vector2i.ZERO)
+	c_farm.set_block(5, 10, 5, BlockRegistryScript.TANAH_GARAPAN)
+	var m_farm: Dictionary = ChunkMesherScript.build_mesh_data(c_farm, {})
+	var farm_max_y: float = -1.0
+	for v in m_farm.opaque.verts:
+		farm_max_y = maxf(farm_max_y, v.y)
+	if not is_equal_approx(farm_max_y, 10.9375) or m_farm.collision_faces.is_empty():
+		return "TANAH_GARAPAN expected max_y=10.9375 with collision, got %.4f / col=%d" % [farm_max_y, m_farm.collision_faces.size()]
+
+	# 7. PADI_1, PADI_2, PADI_3, BIBIT_POHON -> cutout cross-quads with 0 collision.
+	var c_crop = ChunkDataScript.new(Vector2i.ZERO)
+	c_crop.set_block(2, 10, 2, BlockRegistryScript.PADI_1)
+	c_crop.set_block(4, 10, 2, BlockRegistryScript.PADI_2)
+	c_crop.set_block(6, 10, 2, BlockRegistryScript.BIBIT_POHON)
+	var m_crop: Dictionary = ChunkMesherScript.build_mesh_data(c_crop, {})
+	if m_crop.cutout.verts.size() != 24 or not m_crop.collision_faces.is_empty():
+		return "crops/sapling must emit 24 cutout verts and 0 collision, got %d / %d" % [
+			m_crop.cutout.verts.size(), m_crop.collision_faces.size()
+		]
+
+	# 8. Flowing AIR (level=4) has lower top Y than source AIR (level=0).
+	var c_liq = ChunkDataScript.new(Vector2i.ZERO)
+	c_liq.set_block(5, 10, 5, BlockRegistryScript.AIR)
+	var m_src: Dictionary = ChunkMesherScript.build_mesh_data(c_liq, {}, {}, {})
+	var m_flow: Dictionary = ChunkMesherScript.build_mesh_data(c_liq, {}, {}, {"fluids": {Vector3i(5, 10, 5): 4}})
+	var src_max_y: float = -1.0
+	for v in m_src.translucent.verts:
+		src_max_y = maxf(src_max_y, v.y)
+	var flow_max_y: float = -1.0
+	for v in m_flow.translucent.verts:
+		flow_max_y = maxf(flow_max_y, v.y)
+	if not is_equal_approx(src_max_y, 10.875) or flow_max_y >= src_max_y - 0.05:
+		return "flowing AIR (lvl=4) must be lower than source (src=%.3f, flow=%.3f)" % [src_max_y, flow_max_y]
+
+	return "OK"

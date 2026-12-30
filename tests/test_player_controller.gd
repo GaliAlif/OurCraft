@@ -328,3 +328,78 @@ func test_fast_fall_into_shallow_water_resamples_liquid_after_move() -> String:
 			float(res.get("damage", 0.0)), hp_after
 		]
 	return "OK"
+
+
+class _LadderChunkStub extends Node3D:
+	func get_block_world(wpos: Vector3i) -> int:
+		if wpos == Vector3i(0, 10, 0):
+			return BlockRegistryScript.TANGGA_BAMBU
+		if wpos.y <= 9:
+			return BlockRegistryScript.BATU
+		return BlockRegistryScript.UDARA
+
+	func is_near_campfire(_pos: Vector3) -> bool:
+		return false
+
+	func is_near_lava(_pos: Vector3) -> bool:
+		return false
+
+	func get_biome_at_world(_pos: Vector3) -> int:
+		return 0
+
+
+func test_ladder_climb_velocity_and_fall_damage_reset() -> String:
+	var v_up: float = PlayerScript.compute_ladder_vertical_velocity(true, false, false)
+	var v_down: float = PlayerScript.compute_ladder_vertical_velocity(false, true, false)
+	var v_hold: float = PlayerScript.compute_ladder_vertical_velocity(true, false, true)
+	var v_idle: float = PlayerScript.compute_ladder_vertical_velocity(false, false, false)
+	if not is_equal_approx(v_up, 3.4):
+		return "expected ladder climb_up velocity 3.4, got %.2f" % v_up
+	if not is_equal_approx(v_down, -2.8):
+		return "expected ladder climb_down velocity -2.8, got %.2f" % v_down
+	if not is_equal_approx(v_hold, 0.0):
+		return "expected ladder sneak-hold velocity 0.0, got %.2f" % v_hold
+	if not is_equal_approx(v_idle, -1.6):
+		return "expected ladder idle velocity -1.6, got %.2f" % v_idle
+
+	var cm := _LadderChunkStub.new()
+	var stats: Node = SurvivalStatsScript.new()
+	var player: CharacterBody3D = PlayerScript.new()
+	player.chunk_manager = cm
+	player.survival_stats = stats
+	add_child(cm)
+	add_child(stats)
+	add_child(player)
+
+	player.position = Vector3(0.5, 10.0, 0.5)
+	if not player.is_on_ladder():
+		player.queue_free(); stats.queue_free(); cm.queue_free()
+		return "expected player.is_on_ladder() == true inside TANGGA_BAMBU"
+
+	player._ready_for_physics = true
+	player._physics_process(0.016)
+	var climbing_after_tick: bool = player.is_climbing
+	player.reset_env_cache()
+	var climbing_after_reset: bool = player.is_climbing
+	if not climbing_after_tick or climbing_after_reset:
+		player.queue_free(); stats.queue_free(); cm.queue_free()
+		return "expected is_climbing true on ladder and false after reset_env_cache (tick=%s, reset=%s)" % [
+			str(climbing_after_tick), str(climbing_after_reset)
+		]
+
+	# Fall from y=25.0 onto ladder at y=10.0, then step to solid floor at y=10.0 -> 0.0 fall damage.
+	player.update_fall_tracking(25.0, false, false, false, false, false)
+	var lad_res: Dictionary = player.update_fall_tracking(10.0, false, false, false, false, true)
+	var floor_res: Dictionary = player.update_fall_tracking(10.0, true, false, false, false, false)
+	var hp_after: float = stats.hp
+	player.queue_free()
+	stats.queue_free()
+	cm.queue_free()
+
+	if float(lad_res.get("damage", 0.0)) > 0.0 or float(floor_res.get("damage", 0.0)) > 0.0:
+		return "expected 0.0 fall damage after ladder catch, got lad=%.2f floor=%.2f" % [
+			float(lad_res.get("damage", 0.0)), float(floor_res.get("damage", 0.0))
+		]
+	if not is_equal_approx(hp_after, 100.0):
+		return "expected hp=100.0 after ladder catch, got %.2f" % hp_after
+	return "OK"

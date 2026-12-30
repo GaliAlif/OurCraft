@@ -5,6 +5,27 @@ const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
 
 
+class _SurfaceBuf extends RefCounted:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+
+	func to_dict() -> Dictionary:
+		return {
+			"verts": verts,
+			"normals": normals,
+			"uvs": uvs,
+			"colors": colors,
+			"indices": indices,
+		}
+
+
+class _ColBuf extends RefCounted:
+	var faces := PackedVector3Array()
+
+
 static func _make_empty_surface() -> Dictionary:
 	return {
 		"verts": PackedVector3Array(),
@@ -111,24 +132,150 @@ static func _corner_ao(
 	return 3 - (s1 + s2 + c)
 
 
-static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {}, lit_furnaces: Dictionary = {}, block_meta: Dictionary = {}) -> Dictionary:
-	var _unused_block_meta: Dictionary = block_meta
-	var opaque := _make_empty_surface()
-	var cutout := _make_empty_surface()
-	var translucent := _make_empty_surface()
-	var emissive := _make_empty_surface()
-	var emissive_cutout := _make_empty_surface()
-	var collision_faces := PackedVector3Array()
+static func _append_box_to_surface(
+	surf: _SurfaceBuf,
+	col_buf: _ColBuf,
+	origin: Vector3,
+	bmin: Vector3,
+	bmax: Vector3,
+	tile_top: int,
+	tile_bot: int,
+	tile_side: int,
+	emit_visual: bool,
+	emit_col: bool
+) -> void:
+	var x0: float = bmin.x
+	var y0: float = bmin.y
+	var z0: float = bmin.z
+	var x1: float = bmax.x
+	var y1: float = bmax.y
+	var z1: float = bmax.z
 
+	var px0: float = origin.x + x0
+	var py0: float = origin.y + y0
+	var pz0: float = origin.z + z0
+	var px1: float = origin.x + x1
+	var py1: float = origin.y + y1
+	var pz1: float = origin.z + z1
+
+	var cx0: float = clampf(x0, 0.0, 1.0)
+	var cy0: float = clampf(y0, 0.0, 1.0)
+	var cz0: float = clampf(z0, 0.0, 1.0)
+	var cx1: float = clampf(x1, 0.0, 1.0)
+	var cy1: float = clampf(y1, 0.0, 1.0)
+	var cz1: float = clampf(z1, 0.0, 1.0)
+
+	var r_top := Rect2()
+	var r_bot := Rect2()
+	var r_side := Rect2()
+	if emit_visual and surf != null:
+		r_top = _Blocks.tile_uv_rect(tile_top)
+		r_bot = _Blocks.tile_uv_rect(tile_bot)
+		r_side = _Blocks.tile_uv_rect(tile_side)
+
+	for fi in range(6):
+		var v0: Vector3
+		var v1: Vector3
+		var v2: Vector3
+		var v3: Vector3
+		var n: Vector3
+		var shade: float
+		var rect: Rect2
+		var ua: float
+		var ub: float
+		var va: float
+		var vb: float
+
+		match fi:
+			0: # +Y
+				v0 = Vector3(px0, py1, pz0)
+				v1 = Vector3(px1, py1, pz0)
+				v2 = Vector3(px1, py1, pz1)
+				v3 = Vector3(px0, py1, pz1)
+				n = Vector3(0.0, 1.0, 0.0)
+				shade = 1.0
+				rect = r_top
+				ua = cx0; ub = cx1; va = cz0; vb = cz1
+			1: # -Y
+				v0 = Vector3(px0, py0, pz1)
+				v1 = Vector3(px1, py0, pz1)
+				v2 = Vector3(px1, py0, pz0)
+				v3 = Vector3(px0, py0, pz0)
+				n = Vector3(0.0, -1.0, 0.0)
+				shade = 0.72
+				rect = r_bot
+				ua = cx0; ub = cx1; va = 1.0 - cz1; vb = 1.0 - cz0
+			2: # +Z
+				v0 = Vector3(px0, py1, pz1)
+				v1 = Vector3(px1, py1, pz1)
+				v2 = Vector3(px1, py0, pz1)
+				v3 = Vector3(px0, py0, pz1)
+				n = Vector3(0.0, 0.0, 1.0)
+				shade = 0.88
+				rect = r_side
+				ua = cx0; ub = cx1; va = 1.0 - cy1; vb = 1.0 - cy0
+			3: # -Z
+				v0 = Vector3(px1, py1, pz0)
+				v1 = Vector3(px0, py1, pz0)
+				v2 = Vector3(px0, py0, pz0)
+				v3 = Vector3(px1, py0, pz0)
+				n = Vector3(0.0, 0.0, -1.0)
+				shade = 0.88
+				rect = r_side
+				ua = 1.0 - cx1; ub = 1.0 - cx0; va = 1.0 - cy1; vb = 1.0 - cy0
+			4: # +X
+				v0 = Vector3(px1, py1, pz1)
+				v1 = Vector3(px1, py1, pz0)
+				v2 = Vector3(px1, py0, pz0)
+				v3 = Vector3(px1, py0, pz1)
+				n = Vector3(1.0, 0.0, 0.0)
+				shade = 0.93
+				rect = r_side
+				ua = 1.0 - cz1; ub = 1.0 - cz0; va = 1.0 - cy1; vb = 1.0 - cy0
+			_: # -X
+				v0 = Vector3(px0, py1, pz0)
+				v1 = Vector3(px0, py1, pz1)
+				v2 = Vector3(px0, py0, pz1)
+				v3 = Vector3(px0, py0, pz0)
+				n = Vector3(-1.0, 0.0, 0.0)
+				shade = 0.93
+				rect = r_side
+				ua = cz0; ub = cz1; va = 1.0 - cy1; vb = 1.0 - cy0
+
+		if emit_visual and surf != null:
+			var u0: float = rect.position.x + ua * rect.size.x
+			var u1: float = rect.position.x + ub * rect.size.x
+			var v0_uv: float = rect.position.y + va * rect.size.y
+			var v1_uv: float = rect.position.y + vb * rect.size.y
+			var col := Color(shade, shade, shade, 1.0)
+			var base_idx: int = surf.verts.size()
+			surf.verts.append(v0); surf.verts.append(v1); surf.verts.append(v2); surf.verts.append(v3)
+			surf.normals.append(n); surf.normals.append(n); surf.normals.append(n); surf.normals.append(n)
+			surf.uvs.append(Vector2(u0, v0_uv)); surf.uvs.append(Vector2(u1, v0_uv))
+			surf.uvs.append(Vector2(u1, v1_uv)); surf.uvs.append(Vector2(u0, v1_uv))
+			surf.colors.append(col); surf.colors.append(col); surf.colors.append(col); surf.colors.append(col)
+			surf.indices.append(base_idx + 0); surf.indices.append(base_idx + 1); surf.indices.append(base_idx + 2)
+			surf.indices.append(base_idx + 0); surf.indices.append(base_idx + 2); surf.indices.append(base_idx + 3)
+
+		if emit_col and col_buf != null:
+			col_buf.faces.append(v0); col_buf.faces.append(v1); col_buf.faces.append(v2)
+			col_buf.faces.append(v0); col_buf.faces.append(v2); col_buf.faces.append(v3)
+
+
+static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {}, lit_furnaces: Dictionary = {}, block_meta: Dictionary = {}) -> Dictionary:
 	if chunk == null or chunk.max_non_air_y < 0:
 		return {
-			"opaque": opaque,
-			"cutout": cutout,
-			"translucent": translucent,
-			"emissive": emissive,
-			"emissive_cutout": emissive_cutout,
-			"collision_faces": collision_faces,
+			"opaque": _make_empty_surface(),
+			"cutout": _make_empty_surface(),
+			"translucent": _make_empty_surface(),
+			"emissive": _make_empty_surface(),
+			"emissive_cutout": _make_empty_surface(),
+			"collision_faces": PackedVector3Array(),
 		}
+
+	var meta_doors: Dictionary = block_meta.get("doors", {})
+	var meta_facings: Dictionary = block_meta.get("facings", {})
+	var meta_fluids: Dictionary = block_meta.get("fluids", {})
 
 	var blocks: PackedByteArray = chunk.blocks
 	var max_y: int = chunk.max_non_air_y
@@ -165,35 +312,19 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {},
 		Vector3(0, 1, 0), Vector3(0, 1, 1), Vector3(0, 0, 1), Vector3(0, 0, 0), # -X
 	])
 
-	var op_verts: PackedVector3Array = opaque.verts
-	var op_normals: PackedVector3Array = opaque.normals
-	var op_uvs: PackedVector2Array = opaque.uvs
-	var op_colors: PackedColorArray = opaque.colors
-	var op_indices: PackedInt32Array = opaque.indices
+	var op_sb := _SurfaceBuf.new()
+	var cu_sb := _SurfaceBuf.new()
+	var tr_sb := _SurfaceBuf.new()
+	var em_sb := _SurfaceBuf.new()
+	var ec_sb := _SurfaceBuf.new()
+	var col_buf := _ColBuf.new()
 
-	var cu_verts: PackedVector3Array = cutout.verts
-	var cu_normals: PackedVector3Array = cutout.normals
-	var cu_uvs: PackedVector2Array = cutout.uvs
-	var cu_colors: PackedColorArray = cutout.colors
-	var cu_indices: PackedInt32Array = cutout.indices
-
-	var tr_verts: PackedVector3Array = translucent.verts
-	var tr_normals: PackedVector3Array = translucent.normals
-	var tr_uvs: PackedVector2Array = translucent.uvs
-	var tr_colors: PackedColorArray = translucent.colors
-	var tr_indices: PackedInt32Array = translucent.indices
-
-	var em_verts: PackedVector3Array = emissive.verts
-	var em_normals: PackedVector3Array = emissive.normals
-	var em_uvs: PackedVector2Array = emissive.uvs
-	var em_colors: PackedColorArray = emissive.colors
-	var em_indices: PackedInt32Array = emissive.indices
-
-	var ec_verts: PackedVector3Array = emissive_cutout.verts
-	var ec_normals: PackedVector3Array = emissive_cutout.normals
-	var ec_uvs: PackedVector2Array = emissive_cutout.uvs
-	var ec_colors: PackedColorArray = emissive_cutout.colors
-	var ec_indices: PackedInt32Array = emissive_cutout.indices
+	var cardinal_dirs: Array[Vector3i] = [
+		Vector3i(1, 0, 0),
+		Vector3i(-1, 0, 0),
+		Vector3i(0, 0, 1),
+		Vector3i(0, 0, -1),
+	]
 
 	# Thread-local block-property LUTs (avoid ~18 GDScript calls per buried voxel).
 	var lut_size: int = _Blocks.MAX_BLOCK_ID + 1
@@ -255,8 +386,137 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {},
 						continue
 
 				var origin := Vector3(float(lx), float(ly), float(lz))
+				var local_pos := Vector3i(lx, ly, lz)
 
-				# Cross-quad plants (BAMBU, PADI_LIAR, SEMAK_KERING) -> cutout;
+				# Custom v1.4 non-cube block shapes (handled before standard 6-face cube loop).
+				if bid == _Blocks.LEMPENG_KAYU or bid == _Blocks.LEMPENG_BATU:
+					_append_box_to_surface(
+						op_sb, col_buf, origin,
+						Vector3(0.0, 0.0, 0.0), Vector3(1.0, 0.5, 1.0),
+						_Blocks.get_face_tile(bid, Vector3i.UP),
+						_Blocks.get_face_tile(bid, Vector3i.DOWN),
+						_Blocks.get_face_tile(bid, Vector3i.RIGHT),
+						true, true
+					)
+					continue
+				elif bid == _Blocks.TANGGA_BLOK:
+					var st_tile: int = _Blocks.get_face_tile(bid, Vector3i.UP)
+					_append_box_to_surface(op_sb, col_buf, origin, Vector3(0.0, 0.0, 0.0), Vector3(1.0, 0.5, 1.0), st_tile, st_tile, st_tile, true, true)
+					var st_facing: int = int(meta_facings.get(local_pos, 0))
+					var up_min := Vector3(0.0, 0.5, 0.5)
+					var up_max := Vector3(1.0, 1.0, 1.0)
+					match st_facing:
+						1:
+							up_min = Vector3(0.0, 0.5, 0.0)
+							up_max = Vector3(1.0, 1.0, 0.5)
+						2:
+							up_min = Vector3(0.5, 0.5, 0.0)
+							up_max = Vector3(1.0, 1.0, 1.0)
+						3:
+							up_min = Vector3(0.0, 0.5, 0.0)
+							up_max = Vector3(0.5, 1.0, 1.0)
+					_append_box_to_surface(op_sb, col_buf, origin, up_min, up_max, st_tile, st_tile, st_tile, true, true)
+					continue
+				elif bid == _Blocks.PAGAR_KAYU:
+					var f_tile: int = _Blocks.get_face_tile(bid, Vector3i.UP)
+					_append_box_to_surface(op_sb, col_buf, origin, Vector3(0.375, 0.0, 0.375), Vector3(0.625, 1.0, 0.625), f_tile, f_tile, f_tile, true, false)
+					_append_box_to_surface(null, col_buf, origin, Vector3(0.35, 0.0, 0.35), Vector3(0.65, 1.5, 0.65), f_tile, f_tile, f_tile, false, true)
+					for cdir in cardinal_dirs:
+						var nb_f: int = _sample_block(
+							blocks, lx + cdir.x, ly, lz + cdir.z, slice_nx, slice_px, slice_nz, slice_pz, false
+						)
+						if nb_f == _Blocks.PAGAR_KAYU or opaque_lut[nb_f] == 1:
+							var rx0: float = 0.5 if cdir.x > 0 else (0.0 if cdir.x < 0 else 0.45)
+							var rx1: float = 1.0 if cdir.x > 0 else (0.5 if cdir.x < 0 else 0.55)
+							var rz0: float = 0.5 if cdir.z > 0 else (0.0 if cdir.z < 0 else 0.45)
+							var rz1: float = 1.0 if cdir.z > 0 else (0.5 if cdir.z < 0 else 0.55)
+							var cx0_c: float = 0.5 if cdir.x > 0 else (0.0 if cdir.x < 0 else 0.35)
+							var cx1_c: float = 1.0 if cdir.x > 0 else (0.5 if cdir.x < 0 else 0.65)
+							var cz0_c: float = 0.5 if cdir.z > 0 else (0.0 if cdir.z < 0 else 0.35)
+							var cz1_c: float = 1.0 if cdir.z > 0 else (0.5 if cdir.z < 0 else 0.65)
+							_append_box_to_surface(op_sb, col_buf, origin, Vector3(rx0, 0.70, rz0), Vector3(rx1, 0.86, rz1), f_tile, f_tile, f_tile, true, false)
+							_append_box_to_surface(op_sb, col_buf, origin, Vector3(rx0, 0.30, rz0), Vector3(rx1, 0.46, rz1), f_tile, f_tile, f_tile, true, false)
+							_append_box_to_surface(null, col_buf, origin, Vector3(cx0_c, 0.0, cz0_c), Vector3(cx1_c, 1.5, cz1_c), f_tile, f_tile, f_tile, false, true)
+					continue
+				elif bid == _Blocks.PINTU_KAYU:
+					var door: Dictionary = meta_doors.get(local_pos, {})
+					var is_open: bool = bool(door.get("open", false))
+					var d_facing: int = int(door.get("facing", 0))
+					var is_top: bool = bool(door.get("is_top", false))
+					var side_tile: int = _Blocks.get_face_tile(_Blocks.PINTU_KAYU, Vector3i.RIGHT, is_top)
+					var cap_tile: int = 10
+					var eff: int = d_facing
+					if is_open:
+						match d_facing:
+							0: eff = 2
+							1: eff = 3
+							2: eff = 1
+							_: eff = 0
+					var dmin := Vector3(0.0, 0.0, 0.82)
+					var dmax := Vector3(1.0, 1.0, 1.0)
+					match eff:
+						1:
+							dmin = Vector3(0.0, 0.0, 0.0)
+							dmax = Vector3(1.0, 1.0, 0.18)
+						2:
+							dmin = Vector3(0.82, 0.0, 0.0)
+							dmax = Vector3(1.0, 1.0, 1.0)
+						3:
+							dmin = Vector3(0.0, 0.0, 0.0)
+							dmax = Vector3(0.18, 1.0, 1.0)
+					_append_box_to_surface(cu_sb, col_buf, origin, dmin, dmax, cap_tile, cap_tile, side_tile, true, not is_open)
+					continue
+				elif bid == _Blocks.TANGGA_BAMBU:
+					var lad_facing: int = int(meta_facings.get(local_pos, 0))
+					var l_rect: Rect2 = _Blocks.tile_uv_rect(_Blocks.get_face_tile(_Blocks.TANGGA_BAMBU, Vector3i.UP))
+					var lu0: float = l_rect.position.x
+					var lv0: float = l_rect.position.y
+					var lu1: float = lu0 + l_rect.size.x
+					var lv1: float = lv0 + l_rect.size.y
+					var lv_0: Vector3
+					var lv_1: Vector3
+					var lv_2: Vector3
+					var lv_3: Vector3
+					var ln: Vector3
+					match lad_facing:
+						1:
+							lv_0 = Vector3(0.0, 1.0, 0.06); lv_1 = Vector3(1.0, 1.0, 0.06)
+							lv_2 = Vector3(1.0, 0.0, 0.06); lv_3 = Vector3(0.0, 0.0, 0.06)
+							ln = Vector3(0.0, 0.0, 1.0)
+						2:
+							lv_0 = Vector3(0.94, 1.0, 0.0); lv_1 = Vector3(0.94, 1.0, 1.0)
+							lv_2 = Vector3(0.94, 0.0, 1.0); lv_3 = Vector3(0.94, 0.0, 0.0)
+							ln = Vector3(-1.0, 0.0, 0.0)
+						3:
+							lv_0 = Vector3(0.06, 1.0, 1.0); lv_1 = Vector3(0.06, 1.0, 0.0)
+							lv_2 = Vector3(0.06, 0.0, 0.0); lv_3 = Vector3(0.06, 0.0, 1.0)
+							ln = Vector3(1.0, 0.0, 0.0)
+						_:
+							lv_0 = Vector3(1.0, 1.0, 0.94); lv_1 = Vector3(0.0, 1.0, 0.94)
+							lv_2 = Vector3(0.0, 0.0, 0.94); lv_3 = Vector3(1.0, 0.0, 0.94)
+							ln = Vector3(0.0, 0.0, -1.0)
+					var l_col := Color(0.95, 0.95, 0.95, 1.0)
+					var l_base: int = cu_sb.verts.size()
+					cu_sb.verts.append(origin + lv_0); cu_sb.verts.append(origin + lv_1); cu_sb.verts.append(origin + lv_2); cu_sb.verts.append(origin + lv_3)
+					cu_sb.normals.append(ln); cu_sb.normals.append(ln); cu_sb.normals.append(ln); cu_sb.normals.append(ln)
+					cu_sb.uvs.append(Vector2(lu0, lv0)); cu_sb.uvs.append(Vector2(lu1, lv0))
+					cu_sb.uvs.append(Vector2(lu1, lv1)); cu_sb.uvs.append(Vector2(lu0, lv1))
+					cu_sb.colors.append(l_col); cu_sb.colors.append(l_col); cu_sb.colors.append(l_col); cu_sb.colors.append(l_col)
+					cu_sb.indices.append(l_base + 0); cu_sb.indices.append(l_base + 1); cu_sb.indices.append(l_base + 2)
+					cu_sb.indices.append(l_base + 0); cu_sb.indices.append(l_base + 2); cu_sb.indices.append(l_base + 3)
+					continue
+				elif bid == _Blocks.TANAH_GARAPAN or bid == _Blocks.TANAH_GARAPAN_BASAH:
+					_append_box_to_surface(
+						op_sb, col_buf, origin,
+						Vector3(0.0, 0.0, 0.0), Vector3(1.0, 0.9375, 1.0),
+						_Blocks.get_face_tile(bid, Vector3i.UP),
+						_Blocks.get_face_tile(bid, Vector3i.DOWN),
+						_Blocks.get_face_tile(bid, Vector3i.RIGHT),
+						true, true
+					)
+					continue
+
+				# Cross-quad plants (BAMBU, PADI_LIAR, SEMAK_KERING, PADI_1..3, BIBIT_POHON) -> cutout;
 				# OBOR_BAMBU -> compact emissive_cutout cross-quads; no collision.
 				if cross_lut[bid] == 1:
 					var p_tile: int = _Blocks.get_face_tile(bid, Vector3i.UP)
@@ -268,56 +528,61 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {},
 					var n_a := Vector3(0.7071, 0.0, -0.7071)
 					var n_b := Vector3(0.7071, 0.0, 0.7071)
 					if emissive_cutout_lut[bid] == 1:
-						var ec_base: int = ec_verts.size()
+						var ec_base: int = ec_sb.verts.size()
 						var ec_col := Color(1.0, 1.0, 1.0, 1.0)
 						var lo: float = 0.26
 						var hi: float = 0.74
 						var h_top: float = 0.72
-						ec_verts.append(origin + Vector3(lo, h_top, lo))
-						ec_verts.append(origin + Vector3(hi, h_top, hi))
-						ec_verts.append(origin + Vector3(hi, 0.0, hi))
-						ec_verts.append(origin + Vector3(lo, 0.0, lo))
-						ec_normals.append(n_a); ec_normals.append(n_a); ec_normals.append(n_a); ec_normals.append(n_a)
-						ec_uvs.append(Vector2(pu0, pv0)); ec_uvs.append(Vector2(pu1, pv0))
-						ec_uvs.append(Vector2(pu1, pv1)); ec_uvs.append(Vector2(pu0, pv1))
-						ec_colors.append(ec_col); ec_colors.append(ec_col); ec_colors.append(ec_col); ec_colors.append(ec_col)
-						ec_indices.append(ec_base + 0); ec_indices.append(ec_base + 1); ec_indices.append(ec_base + 2)
-						ec_indices.append(ec_base + 0); ec_indices.append(ec_base + 2); ec_indices.append(ec_base + 3)
-						ec_verts.append(origin + Vector3(lo, h_top, hi))
-						ec_verts.append(origin + Vector3(hi, h_top, lo))
-						ec_verts.append(origin + Vector3(hi, 0.0, lo))
-						ec_verts.append(origin + Vector3(lo, 0.0, hi))
-						ec_normals.append(n_b); ec_normals.append(n_b); ec_normals.append(n_b); ec_normals.append(n_b)
-						ec_uvs.append(Vector2(pu0, pv0)); ec_uvs.append(Vector2(pu1, pv0))
-						ec_uvs.append(Vector2(pu1, pv1)); ec_uvs.append(Vector2(pu0, pv1))
-						ec_colors.append(ec_col); ec_colors.append(ec_col); ec_colors.append(ec_col); ec_colors.append(ec_col)
-						ec_indices.append(ec_base + 4); ec_indices.append(ec_base + 5); ec_indices.append(ec_base + 6)
-						ec_indices.append(ec_base + 4); ec_indices.append(ec_base + 6); ec_indices.append(ec_base + 7)
+						ec_sb.verts.append(origin + Vector3(lo, h_top, lo))
+						ec_sb.verts.append(origin + Vector3(hi, h_top, hi))
+						ec_sb.verts.append(origin + Vector3(hi, 0.0, hi))
+						ec_sb.verts.append(origin + Vector3(lo, 0.0, lo))
+						ec_sb.normals.append(n_a); ec_sb.normals.append(n_a); ec_sb.normals.append(n_a); ec_sb.normals.append(n_a)
+						ec_sb.uvs.append(Vector2(pu0, pv0)); ec_sb.uvs.append(Vector2(pu1, pv0))
+						ec_sb.uvs.append(Vector2(pu1, pv1)); ec_sb.uvs.append(Vector2(pu0, pv1))
+						ec_sb.colors.append(ec_col); ec_sb.colors.append(ec_col); ec_sb.colors.append(ec_col); ec_sb.colors.append(ec_col)
+						ec_sb.indices.append(ec_base + 0); ec_sb.indices.append(ec_base + 1); ec_sb.indices.append(ec_base + 2)
+						ec_sb.indices.append(ec_base + 0); ec_sb.indices.append(ec_base + 2); ec_sb.indices.append(ec_base + 3)
+						ec_sb.verts.append(origin + Vector3(lo, h_top, hi))
+						ec_sb.verts.append(origin + Vector3(hi, h_top, lo))
+						ec_sb.verts.append(origin + Vector3(hi, 0.0, lo))
+						ec_sb.verts.append(origin + Vector3(lo, 0.0, hi))
+						ec_sb.normals.append(n_b); ec_sb.normals.append(n_b); ec_sb.normals.append(n_b); ec_sb.normals.append(n_b)
+						ec_sb.uvs.append(Vector2(pu0, pv0)); ec_sb.uvs.append(Vector2(pu1, pv0))
+						ec_sb.uvs.append(Vector2(pu1, pv1)); ec_sb.uvs.append(Vector2(pu0, pv1))
+						ec_sb.colors.append(ec_col); ec_sb.colors.append(ec_col); ec_sb.colors.append(ec_col); ec_sb.colors.append(ec_col)
+						ec_sb.indices.append(ec_base + 4); ec_sb.indices.append(ec_base + 5); ec_sb.indices.append(ec_base + 6)
+						ec_sb.indices.append(ec_base + 4); ec_sb.indices.append(ec_base + 6); ec_sb.indices.append(ec_base + 7)
 					else:
-						var b_idx: int = cu_verts.size()
+						var b_idx: int = cu_sb.verts.size()
 						var p_col := Color(0.95, 0.95, 0.95, 1.0)
-						# Quad A: (0.15, y+1, 0.15) -> (0.85, y+1, 0.85)
-						cu_verts.append(origin + Vector3(0.15, 1.0, 0.15))
-						cu_verts.append(origin + Vector3(0.85, 1.0, 0.85))
-						cu_verts.append(origin + Vector3(0.85, 0.0, 0.85))
-						cu_verts.append(origin + Vector3(0.15, 0.0, 0.15))
-						cu_normals.append(n_a); cu_normals.append(n_a); cu_normals.append(n_a); cu_normals.append(n_a)
-						cu_uvs.append(Vector2(pu0, pv0)); cu_uvs.append(Vector2(pu1, pv0))
-						cu_uvs.append(Vector2(pu1, pv1)); cu_uvs.append(Vector2(pu0, pv1))
-						cu_colors.append(p_col); cu_colors.append(p_col); cu_colors.append(p_col); cu_colors.append(p_col)
-						cu_indices.append(b_idx + 0); cu_indices.append(b_idx + 1); cu_indices.append(b_idx + 2)
-						cu_indices.append(b_idx + 0); cu_indices.append(b_idx + 2); cu_indices.append(b_idx + 3)
-						# Quad B: (0.15, y+1, 0.85) -> (0.85, y+1, 0.15)
-						cu_verts.append(origin + Vector3(0.15, 1.0, 0.85))
-						cu_verts.append(origin + Vector3(0.85, 1.0, 0.15))
-						cu_verts.append(origin + Vector3(0.85, 0.0, 0.15))
-						cu_verts.append(origin + Vector3(0.15, 0.0, 0.85))
-						cu_normals.append(n_b); cu_normals.append(n_b); cu_normals.append(n_b); cu_normals.append(n_b)
-						cu_uvs.append(Vector2(pu0, pv0)); cu_uvs.append(Vector2(pu1, pv0))
-						cu_uvs.append(Vector2(pu1, pv1)); cu_uvs.append(Vector2(pu0, pv1))
-						cu_colors.append(p_col); cu_colors.append(p_col); cu_colors.append(p_col); cu_colors.append(p_col)
-						cu_indices.append(b_idx + 4); cu_indices.append(b_idx + 5); cu_indices.append(b_idx + 6)
-						cu_indices.append(b_idx + 4); cu_indices.append(b_idx + 6); cu_indices.append(b_idx + 7)
+						var c_top: float = 1.0
+						if bid == _Blocks.PADI_1:
+							c_top = 0.48
+						elif bid == _Blocks.PADI_2:
+							c_top = 0.74
+						# Quad A: (0.15, y+c_top, 0.15) -> (0.85, y+c_top, 0.85)
+						cu_sb.verts.append(origin + Vector3(0.15, c_top, 0.15))
+						cu_sb.verts.append(origin + Vector3(0.85, c_top, 0.85))
+						cu_sb.verts.append(origin + Vector3(0.85, 0.0, 0.85))
+						cu_sb.verts.append(origin + Vector3(0.15, 0.0, 0.15))
+						cu_sb.normals.append(n_a); cu_sb.normals.append(n_a); cu_sb.normals.append(n_a); cu_sb.normals.append(n_a)
+						cu_sb.uvs.append(Vector2(pu0, pv0)); cu_sb.uvs.append(Vector2(pu1, pv0))
+						cu_sb.uvs.append(Vector2(pu1, pv1)); cu_sb.uvs.append(Vector2(pu0, pv1))
+						cu_sb.colors.append(p_col); cu_sb.colors.append(p_col); cu_sb.colors.append(p_col); cu_sb.colors.append(p_col)
+						cu_sb.indices.append(b_idx + 0); cu_sb.indices.append(b_idx + 1); cu_sb.indices.append(b_idx + 2)
+						cu_sb.indices.append(b_idx + 0); cu_sb.indices.append(b_idx + 2); cu_sb.indices.append(b_idx + 3)
+						# Quad B: (0.15, y+c_top, 0.85) -> (0.85, y+c_top, 0.15)
+						cu_sb.verts.append(origin + Vector3(0.15, c_top, 0.85))
+						cu_sb.verts.append(origin + Vector3(0.85, c_top, 0.15))
+						cu_sb.verts.append(origin + Vector3(0.85, 0.0, 0.15))
+						cu_sb.verts.append(origin + Vector3(0.15, 0.0, 0.85))
+						cu_sb.normals.append(n_b); cu_sb.normals.append(n_b); cu_sb.normals.append(n_b); cu_sb.normals.append(n_b)
+						cu_sb.uvs.append(Vector2(pu0, pv0)); cu_sb.uvs.append(Vector2(pu1, pv0))
+						cu_sb.uvs.append(Vector2(pu1, pv1)); cu_sb.uvs.append(Vector2(pu0, pv1))
+						cu_sb.colors.append(p_col); cu_sb.colors.append(p_col); cu_sb.colors.append(p_col); cu_sb.colors.append(p_col)
+						cu_sb.indices.append(b_idx + 4); cu_sb.indices.append(b_idx + 5); cu_sb.indices.append(b_idx + 6)
+						cu_sb.indices.append(b_idx + 4); cu_sb.indices.append(b_idx + 6); cu_sb.indices.append(b_idx + 7)
 					continue
 
 				var is_cutout: bool = cutout_lut[bid] == 1
@@ -326,8 +591,13 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {},
 				var is_translucent: bool = glass_lut[bid] == 1
 				var emit_collision: bool = solid_lut[bid] == 1 and not is_cutout
 				var lower_top: bool = is_liquid and (ly == last_y or blocks[idx + _Math.CHUNK_AREA] == _Blocks.UDARA)
+				var fluid_top_y: float = 0.875
+				if lower_top:
+					var flvl: int = int(meta_fluids.get(local_pos, 0))
+					if flvl > 0:
+						fluid_top_y = clampf(0.875 - float(flvl) * 0.10, 0.14, 0.875)
 				var is_interior: bool = interior_yz and lx > 0 and lx < last_x
-				var is_lit_furnace: bool = has_lit_furnaces and bid == _Blocks.TUNGKU and lit_furnaces.has(Vector3i(lx, ly, lz))
+				var is_lit_furnace: bool = has_lit_furnaces and bid == _Blocks.TUNGKU and lit_furnaces.has(local_pos)
 
 				for fi in range(6):
 					var dir: Vector3i = face_dirs[fi]
@@ -373,10 +643,10 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {},
 					var qv2: Vector3 = origin + fv2
 					var qv3: Vector3 = origin + fv3
 					if lower_top:
-						if fv0.y > 0.5: qv0.y -= 0.125
-						if fv1.y > 0.5: qv1.y -= 0.125
-						if fv2.y > 0.5: qv2.y -= 0.125
-						if fv3.y > 0.5: qv3.y -= 0.125
+						if fv0.y > 0.5: qv0.y = origin.y + fluid_top_y
+						if fv1.y > 0.5: qv1.y = origin.y + fluid_top_y
+						if fv2.y > 0.5: qv2.y = origin.y + fluid_top_y
+						if fv3.y > 0.5: qv3.y = origin.y + fluid_top_y
 
 					var ao0: int = 3
 					var ao1: int = 3
@@ -395,69 +665,63 @@ static func build_mesh_data(chunk: RefCounted, neighbor_slices: Dictionary = {},
 					var flip_diag: bool = (ao0 + ao2) <= (ao1 + ao3)
 
 					if is_emissive or emit_face_emissive:
-						var base_idx: int = em_verts.size()
-						em_verts.append(qv0); em_verts.append(qv1); em_verts.append(qv2); em_verts.append(qv3)
-						em_normals.append(f_normal); em_normals.append(f_normal); em_normals.append(f_normal); em_normals.append(f_normal)
-						em_uvs.append(Vector2(u0, v0_uv)); em_uvs.append(Vector2(u1, v0_uv))
-						em_uvs.append(Vector2(u1, v1_uv)); em_uvs.append(Vector2(u0, v1_uv))
-						em_colors.append(Color(1.0, 1.0, 1.0, 1.0)); em_colors.append(Color(1.0, 1.0, 1.0, 1.0))
-						em_colors.append(Color(1.0, 1.0, 1.0, 1.0)); em_colors.append(Color(1.0, 1.0, 1.0, 1.0))
-						em_indices.append(base_idx + 0); em_indices.append(base_idx + 1); em_indices.append(base_idx + 2)
-						em_indices.append(base_idx + 0); em_indices.append(base_idx + 2); em_indices.append(base_idx + 3)
+						var base_idx: int = em_sb.verts.size()
+						em_sb.verts.append(qv0); em_sb.verts.append(qv1); em_sb.verts.append(qv2); em_sb.verts.append(qv3)
+						em_sb.normals.append(f_normal); em_sb.normals.append(f_normal); em_sb.normals.append(f_normal); em_sb.normals.append(f_normal)
+						em_sb.uvs.append(Vector2(u0, v0_uv)); em_sb.uvs.append(Vector2(u1, v0_uv))
+						em_sb.uvs.append(Vector2(u1, v1_uv)); em_sb.uvs.append(Vector2(u0, v1_uv))
+						em_sb.colors.append(Color(1.0, 1.0, 1.0, 1.0)); em_sb.colors.append(Color(1.0, 1.0, 1.0, 1.0))
+						em_sb.colors.append(Color(1.0, 1.0, 1.0, 1.0)); em_sb.colors.append(Color(1.0, 1.0, 1.0, 1.0))
+						em_sb.indices.append(base_idx + 0); em_sb.indices.append(base_idx + 1); em_sb.indices.append(base_idx + 2)
+						em_sb.indices.append(base_idx + 0); em_sb.indices.append(base_idx + 2); em_sb.indices.append(base_idx + 3)
 					elif is_op:
-						var base_idx: int = op_verts.size()
-						op_verts.append(qv0); op_verts.append(qv1); op_verts.append(qv2); op_verts.append(qv3)
-						op_normals.append(f_normal); op_normals.append(f_normal); op_normals.append(f_normal); op_normals.append(f_normal)
-						op_uvs.append(Vector2(u0, v0_uv)); op_uvs.append(Vector2(u1, v0_uv))
-						op_uvs.append(Vector2(u1, v1_uv)); op_uvs.append(Vector2(u0, v1_uv))
-						op_colors.append(Color(c0, c0, c0, 1.0)); op_colors.append(Color(c1, c1, c1, 1.0))
-						op_colors.append(Color(c2, c2, c2, 1.0)); op_colors.append(Color(c3, c3, c3, 1.0))
+						var base_idx: int = op_sb.verts.size()
+						op_sb.verts.append(qv0); op_sb.verts.append(qv1); op_sb.verts.append(qv2); op_sb.verts.append(qv3)
+						op_sb.normals.append(f_normal); op_sb.normals.append(f_normal); op_sb.normals.append(f_normal); op_sb.normals.append(f_normal)
+						op_sb.uvs.append(Vector2(u0, v0_uv)); op_sb.uvs.append(Vector2(u1, v0_uv))
+						op_sb.uvs.append(Vector2(u1, v1_uv)); op_sb.uvs.append(Vector2(u0, v1_uv))
+						op_sb.colors.append(Color(c0, c0, c0, 1.0)); op_sb.colors.append(Color(c1, c1, c1, 1.0))
+						op_sb.colors.append(Color(c2, c2, c2, 1.0)); op_sb.colors.append(Color(c3, c3, c3, 1.0))
 						if flip_diag:
-							op_indices.append(base_idx + 1); op_indices.append(base_idx + 2); op_indices.append(base_idx + 3)
-							op_indices.append(base_idx + 1); op_indices.append(base_idx + 3); op_indices.append(base_idx + 0)
+							op_sb.indices.append(base_idx + 1); op_sb.indices.append(base_idx + 2); op_sb.indices.append(base_idx + 3)
+							op_sb.indices.append(base_idx + 1); op_sb.indices.append(base_idx + 3); op_sb.indices.append(base_idx + 0)
 						else:
-							op_indices.append(base_idx + 0); op_indices.append(base_idx + 1); op_indices.append(base_idx + 2)
-							op_indices.append(base_idx + 0); op_indices.append(base_idx + 2); op_indices.append(base_idx + 3)
+							op_sb.indices.append(base_idx + 0); op_sb.indices.append(base_idx + 1); op_sb.indices.append(base_idx + 2)
+							op_sb.indices.append(base_idx + 0); op_sb.indices.append(base_idx + 2); op_sb.indices.append(base_idx + 3)
 					elif is_cutout:
-						var base_idx: int = cu_verts.size()
-						cu_verts.append(qv0); cu_verts.append(qv1); cu_verts.append(qv2); cu_verts.append(qv3)
-						cu_normals.append(f_normal); cu_normals.append(f_normal); cu_normals.append(f_normal); cu_normals.append(f_normal)
-						cu_uvs.append(Vector2(u0, v0_uv)); cu_uvs.append(Vector2(u1, v0_uv))
-						cu_uvs.append(Vector2(u1, v1_uv)); cu_uvs.append(Vector2(u0, v1_uv))
-						cu_colors.append(Color(c0, c0, c0, 1.0)); cu_colors.append(Color(c1, c1, c1, 1.0))
-						cu_colors.append(Color(c2, c2, c2, 1.0)); cu_colors.append(Color(c3, c3, c3, 1.0))
+						var base_idx: int = cu_sb.verts.size()
+						cu_sb.verts.append(qv0); cu_sb.verts.append(qv1); cu_sb.verts.append(qv2); cu_sb.verts.append(qv3)
+						cu_sb.normals.append(f_normal); cu_sb.normals.append(f_normal); cu_sb.normals.append(f_normal); cu_sb.normals.append(f_normal)
+						cu_sb.uvs.append(Vector2(u0, v0_uv)); cu_sb.uvs.append(Vector2(u1, v0_uv))
+						cu_sb.uvs.append(Vector2(u1, v1_uv)); cu_sb.uvs.append(Vector2(u0, v1_uv))
+						cu_sb.colors.append(Color(c0, c0, c0, 1.0)); cu_sb.colors.append(Color(c1, c1, c1, 1.0))
+						cu_sb.colors.append(Color(c2, c2, c2, 1.0)); cu_sb.colors.append(Color(c3, c3, c3, 1.0))
 						if flip_diag:
-							cu_indices.append(base_idx + 1); cu_indices.append(base_idx + 2); cu_indices.append(base_idx + 3)
-							cu_indices.append(base_idx + 1); cu_indices.append(base_idx + 3); cu_indices.append(base_idx + 0)
+							cu_sb.indices.append(base_idx + 1); cu_sb.indices.append(base_idx + 2); cu_sb.indices.append(base_idx + 3)
+							cu_sb.indices.append(base_idx + 1); cu_sb.indices.append(base_idx + 3); cu_sb.indices.append(base_idx + 0)
 						else:
-							cu_indices.append(base_idx + 0); cu_indices.append(base_idx + 1); cu_indices.append(base_idx + 2)
-							cu_indices.append(base_idx + 0); cu_indices.append(base_idx + 2); cu_indices.append(base_idx + 3)
+							cu_sb.indices.append(base_idx + 0); cu_sb.indices.append(base_idx + 1); cu_sb.indices.append(base_idx + 2)
+							cu_sb.indices.append(base_idx + 0); cu_sb.indices.append(base_idx + 2); cu_sb.indices.append(base_idx + 3)
 					elif is_translucent:
-						var base_idx: int = tr_verts.size()
-						tr_verts.append(qv0); tr_verts.append(qv1); tr_verts.append(qv2); tr_verts.append(qv3)
-						tr_normals.append(f_normal); tr_normals.append(f_normal); tr_normals.append(f_normal); tr_normals.append(f_normal)
-						tr_uvs.append(Vector2(u0, v0_uv)); tr_uvs.append(Vector2(u1, v0_uv))
-						tr_uvs.append(Vector2(u1, v1_uv)); tr_uvs.append(Vector2(u0, v1_uv))
-						tr_colors.append(Color(c0, c0, c0, 1.0)); tr_colors.append(Color(c1, c1, c1, 1.0))
-						tr_colors.append(Color(c2, c2, c2, 1.0)); tr_colors.append(Color(c3, c3, c3, 1.0))
-						tr_indices.append(base_idx + 0); tr_indices.append(base_idx + 1); tr_indices.append(base_idx + 2)
-						tr_indices.append(base_idx + 0); tr_indices.append(base_idx + 2); tr_indices.append(base_idx + 3)
+						var base_idx: int = tr_sb.verts.size()
+						tr_sb.verts.append(qv0); tr_sb.verts.append(qv1); tr_sb.verts.append(qv2); tr_sb.verts.append(qv3)
+						tr_sb.normals.append(f_normal); tr_sb.normals.append(f_normal); tr_sb.normals.append(f_normal); tr_sb.normals.append(f_normal)
+						tr_sb.uvs.append(Vector2(u0, v0_uv)); tr_sb.uvs.append(Vector2(u1, v0_uv))
+						tr_sb.uvs.append(Vector2(u1, v1_uv)); tr_sb.uvs.append(Vector2(u0, v1_uv))
+						tr_sb.colors.append(Color(c0, c0, c0, 1.0)); tr_sb.colors.append(Color(c1, c1, c1, 1.0))
+						tr_sb.colors.append(Color(c2, c2, c2, 1.0)); tr_sb.colors.append(Color(c3, c3, c3, 1.0))
+						tr_sb.indices.append(base_idx + 0); tr_sb.indices.append(base_idx + 1); tr_sb.indices.append(base_idx + 2)
+						tr_sb.indices.append(base_idx + 0); tr_sb.indices.append(base_idx + 2); tr_sb.indices.append(base_idx + 3)
 
 					if emit_collision:
-						collision_faces.append(qv0); collision_faces.append(qv1); collision_faces.append(qv2)
-						collision_faces.append(qv0); collision_faces.append(qv2); collision_faces.append(qv3)
-
-	opaque.verts = op_verts; opaque.normals = op_normals; opaque.uvs = op_uvs; opaque.colors = op_colors; opaque.indices = op_indices
-	cutout.verts = cu_verts; cutout.normals = cu_normals; cutout.uvs = cu_uvs; cutout.colors = cu_colors; cutout.indices = cu_indices
-	translucent.verts = tr_verts; translucent.normals = tr_normals; translucent.uvs = tr_uvs; translucent.colors = tr_colors; translucent.indices = tr_indices
-	emissive.verts = em_verts; emissive.normals = em_normals; emissive.uvs = em_uvs; emissive.colors = em_colors; emissive.indices = em_indices
-	emissive_cutout.verts = ec_verts; emissive_cutout.normals = ec_normals; emissive_cutout.uvs = ec_uvs; emissive_cutout.colors = ec_colors; emissive_cutout.indices = ec_indices
+						col_buf.faces.append(qv0); col_buf.faces.append(qv1); col_buf.faces.append(qv2)
+						col_buf.faces.append(qv0); col_buf.faces.append(qv2); col_buf.faces.append(qv3)
 
 	return {
-		"opaque": opaque,
-		"cutout": cutout,
-		"translucent": translucent,
-		"emissive": emissive,
-		"emissive_cutout": emissive_cutout,
-		"collision_faces": collision_faces,
+		"opaque": op_sb.to_dict(),
+		"cutout": cu_sb.to_dict(),
+		"translucent": tr_sb.to_dict(),
+		"emissive": em_sb.to_dict(),
+		"emissive_cutout": ec_sb.to_dict(),
+		"collision_faces": col_buf.faces,
 	}

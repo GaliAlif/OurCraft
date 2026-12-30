@@ -14,6 +14,15 @@ class MockMobChunkManager extends Node3D:
 	var unloaded_box_max: Vector3 = Vector3(-1e9, -1e9, -1e9)
 	var extra_blocks: Dictionary = {} # Vector3i -> int
 	var biome_id: int = _Biomes.HUTAN_TROPIS
+	var block_meta_store: Node = null
+
+	func is_block_solid_for_entity(wpos: Vector3i) -> bool:
+		var bid: int = get_block_world(wpos)
+		if not _Blocks.is_solid(bid):
+			return false
+		if bid == _Blocks.PINTU_KAYU and block_meta_store != null and block_meta_store.has_method("is_door_open") and bool(block_meta_store.is_door_open(wpos)):
+			return false
+		return true
 
 	func is_chunk_loaded_at(wpos: Vector3i) -> bool:
 		if (
@@ -392,4 +401,59 @@ func test_process_freezes_mobs_and_spawning_when_player_is_dead() -> String:
 		return "Mob must remain frozen while player.is_dead == true (pos=%s expected %s)" % [str(pos_while_dead), str(spawn_pos)]
 	if attacks_after_alive < 1:
 		return "Mob combat must resume when player.is_dead == false (attacks=%d)" % attacks_after_alive
+	return "OK"
+
+
+func test_mob_blocked_by_fence_and_passes_open_door() -> String:
+	var BlockMetaStoreScript := preload("res://scripts/world/block_meta_store.gd")
+	var store: Node = BlockMetaStoreScript.new()
+	var cm := MockMobChunkManager.new()
+	cm.floor_y = 9
+	cm.block_meta_store = store
+	var mgr := _MobMgr.new()
+	mgr.chunk_manager = cm
+	mgr.auto_spawn_enabled = false
+	add_child(store)
+	add_child(cm)
+	add_child(mgr)
+
+	# 1. Row of PAGAR_KAYU at z=11 blocks chasing HANTU_RIMBA at z=10 (no 1-block auto-step over fence).
+	for x in range(-2, 3):
+		cm.extra_blocks[Vector3i(x, 10, 11)] = _Blocks.PAGAR_KAYU
+
+	var player_pos := Vector3(0.5, 10.0, 14.5)
+	var mid1: int = mgr.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(0.5, 10.0, 10.0))
+	for _i in range(20):
+		mgr.step_simulation(0.1, player_pos, true, false)
+	var fence_pos: Vector3 = mgr.get_mob_state(mid1).get("pos", Vector3.ZERO) as Vector3
+	if fence_pos.z >= 11.0 or fence_pos.y >= 10.5:
+		mgr.queue_free(); cm.queue_free(); store.queue_free()
+		return "HANTU_RIMBA must be blocked by 1.5m PAGAR_KAYU fence, got pos=%s" % str(fence_pos)
+
+	# 2. Closed PINTU_KAYU at (0, 10..11, 11) blocks mob; toggle_door() lets mob walk through.
+	mgr.reset_all()
+	for x in [-1, 1]:
+		cm.extra_blocks[Vector3i(x, 10, 11)] = _Blocks.BATU
+		cm.extra_blocks[Vector3i(x, 11, 11)] = _Blocks.BATU
+	cm.extra_blocks[Vector3i(0, 10, 11)] = _Blocks.PINTU_KAYU
+	cm.extra_blocks[Vector3i(0, 11, 11)] = _Blocks.PINTU_KAYU
+	store.set_door(Vector3i(0, 10, 11), false, 0, false)
+	store.set_door(Vector3i(0, 11, 11), false, 0, true)
+
+	var mid2: int = mgr.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(0.5, 10.0, 10.0))
+	for _i in range(15):
+		mgr.step_simulation(0.1, player_pos, true, false)
+	var closed_pos: Vector3 = mgr.get_mob_state(mid2).get("pos", Vector3.ZERO) as Vector3
+	if closed_pos.z >= 11.0:
+		mgr.queue_free(); cm.queue_free(); store.queue_free()
+		return "HANTU_RIMBA must be blocked by closed PINTU_KAYU, got pos=%s" % str(closed_pos)
+
+	store.toggle_door(Vector3i(0, 10, 11))
+	for _i in range(25):
+		mgr.step_simulation(0.1, player_pos, true, false)
+	var open_pos: Vector3 = mgr.get_mob_state(mid2).get("pos", Vector3.ZERO) as Vector3
+	mgr.queue_free(); cm.queue_free(); store.queue_free()
+
+	if open_pos.z <= 12.0:
+		return "HANTU_RIMBA must walk cleanly past open PINTU_KAYU (z > 12.0), got pos=%s" % str(open_pos)
 	return "OK"

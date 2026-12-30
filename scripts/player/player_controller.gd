@@ -41,6 +41,7 @@ var is_sheltered: bool = false
 var pause_handled_externally: bool = false
 var is_sneaking: bool = false
 var is_blocking: bool = false
+var is_climbing: bool = false
 var third_person: bool = false
 
 var _pitch: float = 0.0
@@ -77,6 +78,16 @@ static func compute_water_jump_velocity(in_water: bool, at_surface: bool, jump_p
 
 static func compute_lava_pushback(in_lava: bool) -> float:
 	return 5.5 if in_lava else 0.0
+
+
+static func compute_ladder_vertical_velocity(climb_up: bool, climb_down: bool, holding_sneak: bool) -> float:
+	if holding_sneak:
+		return 0.0
+	if climb_up:
+		return 3.4
+	if climb_down:
+		return -2.8
+	return -1.6
 
 
 static func _has_foot_support(x: float, y: float, z: float, is_solid_at: Callable) -> bool:
@@ -329,9 +340,10 @@ func update_fall_tracking(
 	on_floor: bool,
 	in_water: bool,
 	in_lava: bool,
-	is_creative: bool
+	is_creative: bool,
+	on_ladder: bool = false
 ) -> Dictionary:
-	if in_water or in_lava or is_creative:
+	if in_water or in_lava or is_creative or on_ladder:
 		_was_airborne = false
 		_fall_peak_y = pos_y
 		return {"landed": false, "distance": 0.0, "damage": 0.0}
@@ -376,6 +388,7 @@ func reset_env_cache() -> void:
 	_knockback_timer = 0.0
 	is_sneaking = false
 	is_blocking = false
+	is_climbing = false
 	_eye_height = EYE_HEIGHT_STAND
 
 
@@ -490,6 +503,10 @@ func _is_block_at(y_offset: float, block_id: int) -> bool:
 	return int(chunk_manager.get_block_world(sample_pos)) == block_id
 
 
+func is_on_ladder() -> bool:
+	return _is_block_at(0.25, _Blocks.TANGGA_BAMBU) or _is_block_at(1.0, _Blocks.TANGGA_BAMBU)
+
+
 func _physics_process(delta: float) -> void:
 	if not _ready_for_physics or is_dead:
 		return
@@ -512,12 +529,19 @@ func _physics_process(delta: float) -> void:
 
 	var in_water: bool = _is_block_at(0.5, _Blocks.AIR)
 	is_sneaking = (not ui_open) and InputMap.has_action("sneak") and Input.is_action_pressed("sneak") and (not in_water) and (not in_lava)
+	var on_ladder: bool = is_on_ladder() and (not in_lava)
+	is_climbing = on_ladder
+	var input_dir := Vector2.ZERO if ui_open else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 
 	if in_lava and not is_creative:
 		velocity.y = clampf(velocity.y - gravity * 0.35 * delta, -2.5, 6.5)
 		if _lava_bounce_cd <= 0.0:
 			velocity.y = maxf(velocity.y, compute_lava_pushback(true))
 			_lava_bounce_cd = 0.35
+	elif on_ladder:
+		var climb_up: bool = (not ui_open) and (Input.is_action_pressed("jump") or input_dir.y < -0.1)
+		var climb_down: bool = (not ui_open) and input_dir.y > 0.1
+		velocity.y = compute_ladder_vertical_velocity(climb_up, climb_down, is_sneaking)
 	elif in_water:
 		var at_surface: bool = (not _is_block_at(1.0, _Blocks.AIR)) or is_on_wall()
 		velocity.y = clampf(velocity.y - gravity * 0.25 * delta, -3.5, 6.5)
@@ -531,7 +555,6 @@ func _physics_process(delta: float) -> void:
 		elif not ui_open and Input.is_action_pressed("jump"):
 			velocity.y = jump_velocity
 
-	var input_dir := Vector2.ZERO if ui_open else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var move_dir: Vector3 = (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 	var can_sprint_now: bool = survival_stats == null or bool(survival_stats.can_sprint())
 	var is_sprinting: bool = (not ui_open) and (not is_sneaking) and (not is_blocking) and move_dir.length_squared() > 0.001 and Input.is_action_pressed("sprint") and can_sprint_now
@@ -560,7 +583,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, speed * 12.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, speed * 12.0 * delta)
 
-	if is_sneaking and is_on_floor() and chunk_manager != null and chunk_manager.has_method("get_block_world"):
+	if is_sneaking and (not on_ladder) and is_on_floor() and chunk_manager != null and chunk_manager.has_method("get_block_world"):
 		var desired_dx: float = velocity.x * delta
 		var desired_dz: float = velocity.z * delta
 		if absf(desired_dx) > 0.00001 or absf(desired_dz) > 0.00001:
@@ -578,7 +601,8 @@ func _physics_process(delta: float) -> void:
 		position += velocity * delta
 	var landed_in_water: bool = in_water or _is_block_at(0.5, _Blocks.AIR) or _is_block_at(0.15, _Blocks.AIR)
 	var landed_in_lava: bool = in_lava or _is_block_at(0.3, _Blocks.LAVA) or _is_block_at(0.15, _Blocks.LAVA)
-	update_fall_tracking(position.y, is_on_floor(), landed_in_water, landed_in_lava, is_creative)
+	var landed_on_ladder: bool = on_ladder or is_on_ladder()
+	update_fall_tracking(position.y, is_on_floor(), landed_in_water, landed_in_lava, is_creative, landed_on_ladder)
 	_update_camera_transform(delta)
 	_update_avatar_pose(delta, Vector2(velocity.x, velocity.z).length())
 

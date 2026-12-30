@@ -201,6 +201,16 @@ func _is_solid_at(wpos: Vector3i) -> bool:
 	return _Blocks.is_solid(_get_block_at(wpos))
 
 
+func _is_solid_for_mob(wpos: Vector3i) -> bool:
+	if chunk_manager == null:
+		return false
+	if chunk_manager.has_method("is_block_solid_for_entity"):
+		return bool(chunk_manager.is_block_solid_for_entity(wpos))
+	if not chunk_manager.has_method("get_block_world"):
+		return false
+	return _Blocks.is_solid(int(chunk_manager.get_block_world(wpos)))
+
+
 func _get_biome_at(pos: Vector3) -> int:
 	if chunk_manager == null:
 		return _Biomes.HUTAN_TROPIS
@@ -572,7 +582,12 @@ func _aabb_collides_solid(pos: Vector3, he: Vector3) -> bool:
 	for by in range(min_y, max_y + 1):
 		for bz in range(min_z, max_z + 1):
 			for bx in range(min_x, max_x + 1):
-				if _is_solid_at(Vector3i(bx, by, bz)):
+				if _is_solid_for_mob(Vector3i(bx, by, bz)):
+					return true
+	if pos.y - float(min_y) < 0.5 and chunk_manager != null and chunk_manager.has_method("get_block_world"):
+		for bz in range(min_z, max_z + 1):
+			for bx in range(min_x, max_x + 1):
+				if int(chunk_manager.get_block_world(Vector3i(bx, min_y - 1, bz))) == _Blocks.PAGAR_KAYU:
 					return true
 	return false
 
@@ -585,7 +600,7 @@ func _find_highest_solid_y(pos: Vector3, he: Vector3, y_from: int, y_to: int) ->
 	for by in range(y_to, y_from - 1, -1):
 		for bz in range(min_z, max_z + 1):
 			for bx in range(min_x, max_x + 1):
-				if _is_solid_at(Vector3i(bx, by, bz)):
+				if _is_solid_for_mob(Vector3i(bx, by, bz)):
 					return by
 	return y_from
 
