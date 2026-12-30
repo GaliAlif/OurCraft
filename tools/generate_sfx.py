@@ -271,6 +271,42 @@ def make_mob_death(rng: random.Random) -> list[float]:
     return lowpass(buf, 0.36)
 
 
+def make_door_toggle(rng: random.Random) -> list[float]:
+    n = int(SAMPLE_RATE * 0.18)
+    buf = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        creak = math.exp(-t * 14.0) * math.sin(2 * math.pi * (210.0 + 115.0 * t) * t) * 0.46
+        latch = (1.0 if t >= 0.08 else 0.0) * math.exp(-max(0.0, t - 0.08) * 32.0) * math.sin(2 * math.pi * 160.0 * t) * 0.55
+        grain = rng.uniform(-1.0, 1.0) * math.exp(-t * 24.0) * 0.28
+        buf.append((creak + latch + grain) * 0.72)
+    return lowpass(buf, 0.40)
+
+
+def make_till_soil(rng: random.Random) -> list[float]:
+    n = int(SAMPLE_RATE * 0.16)
+    buf = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        env = math.sin(min(1.0, t / 0.02) * math.pi * 0.5) * math.exp(-t * 18.0)
+        scrape = rng.uniform(-1.0, 1.0) * 0.65
+        thud = math.sin(2 * math.pi * (145.0 - 55.0 * t) * t) * 0.42
+        buf.append((scrape + thud) * env * 0.66)
+    return lowpass(buf, 0.30)
+
+
+def make_bucket_fluid(rng: random.Random) -> list[float]:
+    n = int(SAMPLE_RATE * 0.24)
+    buf = []
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        clink = math.exp(-t * 30.0) * (math.sin(2 * math.pi * 680.0 * t) * 0.32 + math.sin(2 * math.pi * 1020.0 * t) * 0.18)
+        slosh_env = math.sin(min(1.0, t / 0.03) * math.pi * 0.5) * math.exp(-t * 11.0)
+        slosh = (math.sin(2 * math.pi * (310.0 + 360.0 * t) * t) * 0.35 + rng.uniform(-1.0, 1.0) * 0.55) * slosh_env
+        buf.append((clink + slosh) * 0.65)
+    return lowpass(buf, 0.36)
+
+
 GENERATORS = {
     "sfx_step_grass.wav": make_step_grass,
     "sfx_step_stone.wav": make_step_stone,
@@ -289,11 +325,14 @@ GENERATORS = {
     "sfx_player_hurt.wav": make_player_hurt,
     "sfx_shield_block.wav": make_shield_block,
     "sfx_mob_death.wav": make_mob_death,
+    "sfx_door_toggle.wav": make_door_toggle,
+    "sfx_till_soil.wav": make_till_soil,
+    "sfx_bucket_fluid.wav": make_bucket_fluid,
 }
 
 
 def verify_all(audio_dir: Path) -> int:
-    assert len(GENERATORS) == 17, f"Expected 17 SFX files, got {len(GENERATORS)}"
+    assert len(GENERATORS) == 20, f"Expected 20 SFX files, got {len(GENERATORS)}"
     total_bytes = 0
     for name in GENERATORS:
         p = audio_dir / name

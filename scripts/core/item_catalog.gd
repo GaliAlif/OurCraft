@@ -39,6 +39,11 @@ const TOMBAK_BESI: int = 152
 const KERIS_PUSAKA: int = 153
 const PERISAI_KAYU: int = 154
 
+const CANGKUL_KAYU: int = 165
+const CANGKUL_BATU: int = 166
+const CANGKUL_TEMBAGA: int = 167
+const CANGKUL_BESI: int = 168
+
 const TONGKAT: int = 201
 const SERAT_ALAM: int = 202
 const TALI_SERAT: int = 203
@@ -51,6 +56,10 @@ const DAGING_PANGGANG: int = 209
 const KULIT_HEWAN: int = 210
 const BULU_UNGGAS: int = 211
 const ESENSI_BARA: int = 212
+const BIBIT_PADI: int = 214
+const EMBER_BESI: int = 215
+const EMBER_AIR: int = 216
+const EMBER_LAVA: int = 217
 
 const RARITY_BIASA: int = 0
 const RARITY_LANGKA: int = 1
@@ -73,6 +82,14 @@ static func is_weapon(item_id: int) -> bool:
 
 static func is_shield(item_id: int) -> bool:
 	return item_id == PERISAI_KAYU
+
+
+static func is_hoe(item_id: int) -> bool:
+	return item_id >= CANGKUL_KAYU and item_id <= CANGKUL_BESI
+
+
+static func is_bucket(item_id: int) -> bool:
+	return item_id >= EMBER_BESI and item_id <= EMBER_LAVA
 
 
 static func get_weapon_damage(item_id: int) -> float:
@@ -153,7 +170,7 @@ static func get_base_speed_mult(item_id: int) -> float:
 
 
 static func get_max_stack(item_id: int) -> int:
-	if is_gear(item_id) or is_weapon(item_id) or is_shield(item_id) or item_id == TABUNG_AIR or item_id == TABUNG_AIR_ISI:
+	if is_gear(item_id) or is_weapon(item_id) or is_shield(item_id) or is_hoe(item_id) or is_bucket(item_id) or item_id == TABUNG_AIR or item_id == TABUNG_AIR_ISI:
 		return 1
 	return 64
 
@@ -164,6 +181,9 @@ static func is_valid_item_id(item_id: int) -> bool:
 		or is_gear(item_id)
 		or is_weapon(item_id)
 		or is_shield(item_id)
+		or is_hoe(item_id)
+		or is_bucket(item_id)
+		or item_id == BIBIT_PADI
 		or (item_id >= TONGKAT and item_id <= ESENSI_BARA)
 	)
 
@@ -211,6 +231,14 @@ static func get_item_name(item_id: int) -> String:
 		KULIT_HEWAN: return "Kulit Hewan"
 		BULU_UNGGAS: return "Bulu Unggas"
 		ESENSI_BARA: return "Esensi Bara"
+		CANGKUL_KAYU: return "Cangkul Kayu"
+		CANGKUL_BATU: return "Cangkul Batu"
+		CANGKUL_TEMBAGA: return "Cangkul Tembaga"
+		CANGKUL_BESI: return "Cangkul Besi"
+		BIBIT_PADI: return "Bibit Padi"
+		EMBER_BESI: return "Ember Besi"
+		EMBER_AIR: return "Ember Air"
+		EMBER_LAVA: return "Ember Lava"
 		_: return _Blocks.get_name_id(item_id)
 
 
@@ -300,4 +328,6 @@ static func all_non_block_items() -> Array[int]:
 		TABUNG_AIR, TABUNG_AIR_ISI,
 		DAGING_MENTAH, DAGING_PANGGANG, KULIT_HEWAN, BULU_UNGGAS, ESENSI_BARA,
 		TOMBAK_KAYU, TOMBAK_BATU, TOMBAK_BESI, KERIS_PUSAKA, PERISAI_KAYU,
+		CANGKUL_KAYU, CANGKUL_BATU, CANGKUL_TEMBAGA, CANGKUL_BESI,
+		BIBIT_PADI, EMBER_BESI, EMBER_AIR, EMBER_LAVA,
 	]

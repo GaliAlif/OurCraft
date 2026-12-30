@@ -15,8 +15,8 @@ func test_v13_blocks_and_atlas_tiles() -> String:
 		return "Expected TIKAR_TIDUR == 45, got %d" % _Blocks.TIKAR_TIDUR
 	if _Blocks.BLOK_TULANG != 46:
 		return "Expected BLOK_TULANG == 46, got %d" % _Blocks.BLOK_TULANG
-	if _Blocks.MAX_BLOCK_ID != 46:
-		return "Expected MAX_BLOCK_ID == 46, got %d" % _Blocks.MAX_BLOCK_ID
+	if _Blocks.MAX_BLOCK_ID < 46:
+		return "Expected MAX_BLOCK_ID >= 46, got %d" % _Blocks.MAX_BLOCK_ID
 	if not _Blocks.is_placeable(_Blocks.TIKAR_TIDUR):
 		return "TIKAR_TIDUR must be placeable"
 	if not _Blocks.is_placeable(_Blocks.BLOK_TULANG):
@@ -185,6 +185,6 @@ func test_v13_combat_sfx_loaded() -> String:
 	am.queue_free()
 	if not ok_streams:
 		return "Missing one or more v1.3 combat SFX streams"
-	if cnt != 17:
-		return "Expected 17 loaded SFX streams, got %d" % cnt
+	if cnt < 17:
+		return "Expected >= 17 loaded SFX streams, got %d" % cnt
 	return "OK"

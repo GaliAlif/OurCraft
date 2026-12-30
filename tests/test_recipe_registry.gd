@@ -16,8 +16,8 @@ func test_hand_vs_forge_gating() -> String:
 			forge_cnt += 1
 		else:
 			hand_cnt += 1
-	if hand_cnt != 23 or forge_cnt != 23:
-		return "Expected 23 hand + 23 forge recipes (46 total), got %d hand + %d forge" % [hand_cnt, forge_cnt]
+	if hand_cnt != 29 or forge_cnt != 29:
+		return "Expected 29 hand + 29 forge recipes (58 total), got %d hand + %d forge" % [hand_cnt, forge_cnt]
 
 	var inv = _Inventory.new()
 	var sk = _Skills.new()

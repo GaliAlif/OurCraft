@@ -49,7 +49,19 @@ const PAPAN_AKASIA: int = 43
 const SEMAK_KERING: int = 44
 const TIKAR_TIDUR: int = 45
 const BLOK_TULANG: int = 46
-const MAX_BLOCK_ID: int = 46
+const PINTU_KAYU: int = 47
+const TANGGA_BAMBU: int = 48
+const PAGAR_KAYU: int = 49
+const LEMPENG_KAYU: int = 50
+const LEMPENG_BATU: int = 51
+const TANGGA_BLOK: int = 52
+const TANAH_GARAPAN: int = 53
+const TANAH_GARAPAN_BASAH: int = 54
+const PADI_1: int = 55
+const PADI_2: int = 56
+const PADI_3: int = 57
+const BIBIT_POHON: int = 58
+const MAX_BLOCK_ID: int = 58
 
 const TOOL_NONE: int = 0
 const TOOL_PICKAXE: int = 1
@@ -114,11 +126,64 @@ static func get_name_id(block_id: int) -> String:
 		SEMAK_KERING: return "Semak Kering"
 		TIKAR_TIDUR: return "Tikar Tidur"
 		BLOK_TULANG: return "Blok Tulang"
+		PINTU_KAYU: return "Pintu Kayu"
+		TANGGA_BAMBU: return "Tangga Bambu"
+		PAGAR_KAYU: return "Pagar Kayu"
+		LEMPENG_KAYU: return "Lempeng Kayu"
+		LEMPENG_BATU: return "Lempeng Batu"
+		TANGGA_BLOK: return "Tangga Blok"
+		TANAH_GARAPAN: return "Tanah Garapan"
+		TANAH_GARAPAN_BASAH: return "Tanah Garapan Basah"
+		PADI_1: return "Padi Muda"
+		PADI_2: return "Padi Tumbuh"
+		PADI_3: return "Padi Matang"
+		BIBIT_POHON: return "Bibit Pohon"
 		_: return "Tidak Dikenal"
 
 
 static func is_cross_plant(block_id: int) -> bool:
-	return block_id == BAMBU or block_id == PADI_LIAR or block_id == SEMAK_KERING or block_id == OBOR_BAMBU
+	return (
+		block_id == BAMBU
+		or block_id == PADI_LIAR
+		or block_id == SEMAK_KERING
+		or block_id == OBOR_BAMBU
+		or block_id == PADI_1
+		or block_id == PADI_2
+		or block_id == PADI_3
+		or block_id == BIBIT_POHON
+	)
+
+
+static func is_non_cube_solid(block_id: int) -> bool:
+	return (
+		block_id == PINTU_KAYU
+		or block_id == PAGAR_KAYU
+		or block_id == LEMPENG_KAYU
+		or block_id == LEMPENG_BATU
+		or block_id == TANGGA_BLOK
+	)
+
+
+static func is_climbable(block_id: int) -> bool:
+	return block_id == TANGGA_BAMBU
+
+
+static func is_crop(block_id: int) -> bool:
+	return block_id == PADI_1 or block_id == PADI_2 or block_id == PADI_3 or block_id == BIBIT_POHON
+
+
+static func is_farmland(block_id: int) -> bool:
+	return block_id == TANAH_GARAPAN or block_id == TANAH_GARAPAN_BASAH
+
+
+static func is_washable_plant(block_id: int) -> bool:
+	return (
+		block_id == BAMBU
+		or block_id == PADI_LIAR
+		or block_id == SEMAK_KERING
+		or block_id == OBOR_BAMBU
+		or is_crop(block_id)
+	)
 
 
 static func is_liquid(block_id: int) -> bool:
@@ -153,6 +218,12 @@ static func is_cutout(block_id: int) -> bool:
 		or block_id == BAMBU
 		or block_id == PADI_LIAR
 		or block_id == SEMAK_KERING
+		or block_id == PINTU_KAYU
+		or block_id == TANGGA_BAMBU
+		or block_id == PADI_1
+		or block_id == PADI_2
+		or block_id == PADI_3
+		or block_id == BIBIT_POHON
 	)
 
 
@@ -174,7 +245,7 @@ static func is_tree_foliage(block_id: int) -> bool:
 
 
 static func is_solid(block_id: int) -> bool:
-	return block_id != UDARA and block_id != NASI_PANGGANG and not is_liquid(block_id) and not is_cross_plant(block_id)
+	return block_id != UDARA and block_id != NASI_PANGGANG and not is_liquid(block_id) and not is_cross_plant(block_id) and not is_climbable(block_id)
 
 
 static func is_opaque(block_id: int) -> bool:
@@ -186,6 +257,10 @@ static func is_opaque(block_id: int) -> bool:
 		and not is_emissive(block_id)
 		and not is_emissive_cutout(block_id)
 		and not is_glass(block_id)
+		and not is_non_cube_solid(block_id)
+		and not is_climbable(block_id)
+		and not is_farmland(block_id)
+		and not is_crop(block_id)
 	)
 
 
@@ -195,6 +270,10 @@ static func is_placeable(block_id: int) -> bool:
 		and block_id <= MAX_BLOCK_ID
 		and block_id != BATU_DASAR
 		and block_id != NASI_PANGGANG
+		and not is_farmland(block_id)
+		and block_id != PADI_1
+		and block_id != PADI_2
+		and block_id != PADI_3
 	)
 
 
@@ -204,18 +283,30 @@ static func get_hardness(block_id: int) -> float:
 			return 0.0
 		BATU_DASAR:
 			return 999.0
-		OBOR_BAMBU, SEMAK_KERING:
+		OBOR_BAMBU, SEMAK_KERING, PADI_1, PADI_2, PADI_3, BIBIT_POHON:
 			return 0.05
 		TANAH, RUMPUT, PASIR, KERIKIL, RUMPUT_RAWA, LUMPUR, TANAH_LIAT, ABU_VULKANIK, RUMPUT_KERING, TANAH_SUBUR, DAUN_TROPIS, DAUN_KELAPA, DAUN_AKASIA, BUAH_KELAPA, BAMBU, PADI_LIAR:
 			return 0.11
+		TANAH_GARAPAN, TANAH_GARAPAN_BASAH:
+			return 0.14
+		TANGGA_BAMBU:
+			return 0.18
 		KACA:
 			return 0.20
 		TIKAR_TIDUR:
 			return 0.22
 		DINDING_BILIK, ATAP_RUMBIA:
 			return 0.28
-		KAYU_TROPIS, KAYU_KELAPA, KAYU_AKASIA, PAPAN_KAYU, PAPAN_KELAPA, PAPAN_AKASIA, API_UNGGUN, MEJA_TEMPA, PETI_KAYU:
+		LEMPENG_KAYU:
+			return 0.32
+		PAGAR_KAYU:
+			return 0.40
+		KAYU_TROPIS, KAYU_KELAPA, KAYU_AKASIA, PAPAN_KAYU, PAPAN_KELAPA, PAPAN_AKASIA, API_UNGGUN, MEJA_TEMPA, PETI_KAYU, PINTU_KAYU:
 			return 0.42
+		LEMPENG_BATU:
+			return 0.48
+		TANGGA_BLOK:
+			return 0.50
 		BLOK_TULANG:
 			return 0.55
 		BATU, BATU_VULKANIK, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI:
@@ -230,11 +321,11 @@ static func get_hardness(block_id: int) -> float:
 
 static func get_preferred_tool_kind(block_id: int) -> int:
 	match block_id:
-		BATU, BATU_VULKANIK, BATU_BARA, BIJIH_TEMBAGA, BIJIH_BESI, OBSIDIAN, BATU_PUSAKA, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI, BLOK_TULANG:
+		BATU, BATU_VULKANIK, BATU_BARA, BIJIH_TEMBAGA, BIJIH_BESI, OBSIDIAN, BATU_PUSAKA, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI, BLOK_TULANG, LEMPENG_BATU, TANGGA_BLOK:
 			return TOOL_PICKAXE
-		KAYU_TROPIS, KAYU_KELAPA, KAYU_AKASIA, PAPAN_KAYU, PAPAN_KELAPA, PAPAN_AKASIA, BAMBU, API_UNGGUN, MEJA_TEMPA, PETI_KAYU, DINDING_BILIK, ATAP_RUMBIA, TIKAR_TIDUR:
+		KAYU_TROPIS, KAYU_KELAPA, KAYU_AKASIA, PAPAN_KAYU, PAPAN_KELAPA, PAPAN_AKASIA, BAMBU, API_UNGGUN, MEJA_TEMPA, PETI_KAYU, DINDING_BILIK, ATAP_RUMBIA, TIKAR_TIDUR, PINTU_KAYU, TANGGA_BAMBU, PAGAR_KAYU, LEMPENG_KAYU:
 			return TOOL_AXE
-		TANAH, RUMPUT, RUMPUT_RAWA, RUMPUT_KERING, TANAH_SUBUR, PASIR, KERIKIL, LUMPUR, TANAH_LIAT, ABU_VULKANIK:
+		TANAH, RUMPUT, RUMPUT_RAWA, RUMPUT_KERING, TANAH_SUBUR, PASIR, KERIKIL, LUMPUR, TANAH_LIAT, ABU_VULKANIK, TANAH_GARAPAN, TANAH_GARAPAN_BASAH:
 			return TOOL_SHOVEL
 		_:
 			return TOOL_NONE
@@ -285,7 +376,7 @@ static func is_translucent(block_id: int) -> bool:
 
 
 static func is_targetable(block_id: int) -> bool:
-	return is_solid(block_id) or is_cross_plant(block_id)
+	return is_solid(block_id) or is_cross_plant(block_id) or is_climbable(block_id)
 
 
 static func is_breakable(block_id: int) -> bool:
@@ -368,6 +459,28 @@ static func get_face_tile(block_id: int, face_dir: Vector3i, is_lit: bool = fals
 			if face_dir == Vector3i.DOWN: return 10
 			return 56
 		BLOK_TULANG: return 57
+		PINTU_KAYU:
+			if face_dir == Vector3i.UP or face_dir == Vector3i.DOWN: return 10
+			return 58 if is_lit else 59
+		TANGGA_BAMBU: return 60
+		PAGAR_KAYU: return 61
+		LEMPENG_KAYU:
+			if face_dir == Vector3i.UP or face_dir == Vector3i.DOWN: return 10
+			return 62
+		LEMPENG_BATU:
+			if face_dir == Vector3i.UP or face_dir == Vector3i.DOWN: return 63
+			return 64
+		TANGGA_BLOK: return 65
+		TANAH_GARAPAN:
+			if face_dir == Vector3i.UP: return 66
+			return 2
+		TANAH_GARAPAN_BASAH:
+			if face_dir == Vector3i.UP: return 67
+			return 2
+		PADI_1: return 68
+		PADI_2: return 69
+		PADI_3: return 70
+		BIBIT_POHON: return 71
 		_: return 1
 
 
@@ -398,6 +511,7 @@ static func all_placeable_blocks() -> Array[int]:
 		OBOR_BAMBU, PETI_KAYU, TUNGKU, BATA_TANAH_LIAT, BATU_CANDI,
 		DINDING_BILIK, ATAP_RUMBIA, KACA, PAPAN_KELAPA, PAPAN_AKASIA, SEMAK_KERING,
 		TIKAR_TIDUR, BLOK_TULANG,
+		PINTU_KAYU, TANGGA_BAMBU, PAGAR_KAYU, LEMPENG_KAYU, LEMPENG_BATU, TANGGA_BLOK, BIBIT_POHON,
 	]
 
 

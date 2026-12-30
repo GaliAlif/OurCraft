@@ -56,6 +56,14 @@ static func get_sprite_path(item_id: int) -> String:
 		_Blocks.BAMBU: return "res://assets/textures/items/bambu.png"
 		_Blocks.PADI_LIAR: return "res://assets/textures/items/padi_liar.png"
 		_Blocks.BUAH_KELAPA: return "res://assets/textures/items/buah_kelapa.png"
+		_Items.CANGKUL_KAYU: return "res://assets/textures/items/cangkul_kayu.png"
+		_Items.CANGKUL_BATU: return "res://assets/textures/items/cangkul_batu.png"
+		_Items.CANGKUL_TEMBAGA: return "res://assets/textures/items/cangkul_tembaga.png"
+		_Items.CANGKUL_BESI: return "res://assets/textures/items/cangkul_besi.png"
+		_Items.BIBIT_PADI: return "res://assets/textures/items/bibit_padi.png"
+		_Items.EMBER_BESI: return "res://assets/textures/items/ember_besi.png"
+		_Items.EMBER_AIR: return "res://assets/textures/items/ember_air.png"
+		_Items.EMBER_LAVA: return "res://assets/textures/items/ember_lava.png"
 		_: return ""
 
 

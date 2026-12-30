@@ -5,7 +5,7 @@ const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Assets := preload("res://scripts/core/item_asset_registry.gd")
 
 
-func test_all_45_sprite_items_have_valid_16x16_images() -> String:
+func test_all_53_sprite_items_have_valid_16x16_images() -> String:
 	var sprite_ids: Array[int] = _Items.all_gear_ids()
 	sprite_ids.append(_Blocks.NASI_PANGGANG)
 	sprite_ids.append(_Blocks.BAMBU)
@@ -13,8 +13,8 @@ func test_all_45_sprite_items_have_valid_16x16_images() -> String:
 	sprite_ids.append(_Blocks.BUAH_KELAPA)
 	for iid in _Items.all_non_block_items():
 		sprite_ids.append(iid)
-	if sprite_ids.size() != 45:
-		return "Expected 45 sprite items, got %d" % sprite_ids.size()
+	if sprite_ids.size() != 53:
+		return "Expected 53 sprite items, got %d" % sprite_ids.size()
 
 	for item_id in sprite_ids:
 		if not _Assets.is_sprite_item(item_id):

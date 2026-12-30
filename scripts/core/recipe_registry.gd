@@ -31,7 +31,7 @@ static func _make_recipe(
 
 static func get_all_recipes() -> Array[Dictionary]:
 	return [
-		# --- Hand-craft (23 recipes) ---
+		# --- Hand-craft (29 recipes) ---
 		_make_recipe("tali_serat", "Tali Serat", _Items.TALI_SERAT, 1, false, _Skills.SKILL_MENEBANG, [
 			{"block_id": _Items.SERAT_ALAM, "count": 2},
 		]),
@@ -120,8 +120,30 @@ static func get_all_recipes() -> Array[Dictionary]:
 			{"group": "plank", "count": 4},
 			{"block_id": _Items.TALI_SERAT, "count": 2},
 		]),
+		_make_recipe("pintu_kayu", "Pintu Kayu", _Blocks.PINTU_KAYU, 1, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 4},
+			{"block_id": _Items.TALI_SERAT, "count": 1},
+		]),
+		_make_recipe("tangga_bambu", "Tangga Bambu x3", _Blocks.TANGGA_BAMBU, 3, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.BAMBU, "count": 4},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("pagar_kayu", "Pagar Kayu x3", _Blocks.PAGAR_KAYU, 3, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 4},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("lempeng_kayu", "Lempeng Kayu x6", _Blocks.LEMPENG_KAYU, 6, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 3},
+		]),
+		_make_recipe("cangkul_kayu", "Cangkul Kayu", _Items.CANGKUL_KAYU, 1, false, _Skills.SKILL_MENEBANG, [
+			{"group": "plank", "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("bibit_padi_dari_padi", "Bibit Padi x2", _Items.BIBIT_PADI, 2, false, _Skills.SKILL_MENEBANG, [
+			{"block_id": _Blocks.PADI_LIAR, "count": 1},
+		]),
 
-		# --- Meja Tempa forge recipes (23 recipes) ---
+		# --- Meja Tempa forge recipes (29 recipes) ---
 		_make_recipe("tungku", "Tungku", _Blocks.TUNGKU, 1, true, _Skills.SKILL_MENAMBANG, [
 			{"group": "stone", "count": 8},
 		]),
@@ -216,6 +238,27 @@ static func get_all_recipes() -> Array[Dictionary]:
 			{"block_id": _Items.BATANGAN_BESI, "count": 2},
 			{"block_id": _Blocks.BATU_PUSAKA, "count": 2},
 			{"block_id": _Items.ESENSI_BARA, "count": 1},
+		]),
+		_make_recipe("lempeng_batu", "Lempeng Batu x6", _Blocks.LEMPENG_BATU, 6, true, _Skills.SKILL_MENAMBANG, [
+			{"group": "stone", "count": 3},
+		]),
+		_make_recipe("tangga_blok", "Tangga Blok x4", _Blocks.TANGGA_BLOK, 4, true, _Skills.SKILL_MENAMBANG, [
+			{"group": "stone", "count": 4},
+		]),
+		_make_recipe("cangkul_batu", "Cangkul Batu", _Items.CANGKUL_BATU, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"group": "stone", "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("cangkul_tembaga", "Cangkul Tembaga", _Items.CANGKUL_TEMBAGA, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.BATANGAN_TEMBAGA, "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("cangkul_besi", "Cangkul Besi", _Items.CANGKUL_BESI, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.BATANGAN_BESI, "count": 2},
+			{"block_id": _Items.TONGKAT, "count": 2},
+		]),
+		_make_recipe("ember_besi", "Ember Besi", _Items.EMBER_BESI, 1, true, _Skills.SKILL_MENAMBANG, [
+			{"block_id": _Items.BATANGAN_BESI, "count": 3},
 		]),
 	]
 

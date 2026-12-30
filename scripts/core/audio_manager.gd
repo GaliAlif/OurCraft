@@ -24,6 +24,9 @@ const SFX_FILES: Dictionary = {
 	"player_hurt": "res://assets/audio/sfx_player_hurt.wav",
 	"shield_block": "res://assets/audio/sfx_shield_block.wav",
 	"mob_death": "res://assets/audio/sfx_mob_death.wav",
+	"door_toggle": "res://assets/audio/sfx_door_toggle.wav",
+	"till_soil": "res://assets/audio/sfx_till_soil.wav",
+	"bucket_fluid": "res://assets/audio/sfx_bucket_fluid.wav",
 }
 
 var master_volume: float = 0.8
@@ -221,6 +224,18 @@ func play_shield_block() -> void:
 
 func play_mob_death() -> void:
 	_play_one_shot("mob_death", 0.76, 0.07)
+
+
+func play_door_toggle() -> void:
+	_play_one_shot("door_toggle", 0.72, 0.05)
+
+
+func play_till_soil() -> void:
+	_play_one_shot("till_soil", 0.68, 0.07)
+
+
+func play_bucket_fluid() -> void:
+	_play_one_shot("bucket_fluid", 0.74, 0.06)
 
 
 func update_ambient(rain_intensity: float, sheltered: bool, near_campfire: bool) -> void:

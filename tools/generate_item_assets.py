@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate 45 crisp 16x16 RGBA pixel-art item assets for OurCraft v1.3.
+"""Generate 53 crisp 16x16 RGBA pixel-art item assets for OurCraft v1.4.
 
 Uses Pillow only. Output directory: assets/textures/items/*.png
 """
@@ -443,6 +443,82 @@ PERISAI_GRID = [
     "................",
 ]
 
+HOE_GRID = [
+    "................",
+    "......OOOOOO....",
+    ".....OHHHHHMO...",
+    "....OHMMDDDDMO..",
+    "....OMD..OOGMO..",
+    "....OO....OGMO..",
+    ".........OGGDO..",
+    "........OGGDO...",
+    ".......OGGDO....",
+    "......OGGDO.....",
+    ".....OGGDO......",
+    "....OGGDO.......",
+    "...OGGDO........",
+    "..OGGDO.........",
+    "..OOOO..........",
+    "................",
+]
+
+BIBIT_PADI_GRID = [
+    "................",
+    "................",
+    "................",
+    "......OO........",
+    ".....OGGO..OO...",
+    "....OHYYO.OGHO..",
+    "....OYYDO.OYYO..",
+    ".....OODO.OYDO..",
+    "..OO..OO...OO...",
+    ".OGHO.....OO....",
+    ".OYYYO...OGGO...",
+    ".OYYDO..OHYYO...",
+    "..OOOD..OYYDO...",
+    "...OO....OOO....",
+    "................",
+    "................",
+]
+
+BUCKET_EMPTY_GRID = [
+    "................",
+    ".....OOOOOO.....",
+    "....OHMMMMHO....",
+    "...OMDOOOODMO...",
+    "...OMDDDDDDMO...",
+    "..OOHMMMMMMHOO..",
+    "..OHMMMMMMMMHO..",
+    "..OMMMMMMMMMMO..",
+    "...OMMMDDDDMO...",
+    "...OMMMDDDDMO...",
+    "...OMMMDDDDMO...",
+    "....OMDDDDMO....",
+    "....OMDDDDMO....",
+    ".....OOOOOO.....",
+    "................",
+    "................",
+]
+
+BUCKET_FLUID_GRID = [
+    "................",
+    ".....OOOOOO.....",
+    "....OHMMMMHO....",
+    "...OMDWWWWLMO...",
+    "...OMWLLLLWMO...",
+    "..OOHMLLLLLMHOO.",
+    "..OHMMMMMMMMHO..",
+    "..OMMMLLMMMMMO..",
+    "...OMLLLLDDMO...",
+    "...OMMMDDDDMO...",
+    "...OMMMDDDDMO...",
+    "....OMDDDDMO....",
+    "....OMDDDDMO....",
+    ".....OOOOOO.....",
+    "................",
+    "................",
+]
+
 MEAT_GRID = [
     "................",
     "................",
@@ -766,11 +842,50 @@ def build_all_sprites() -> dict[str, Image.Image]:
         "D": (124, 34, 26, 255),
     })
 
+    # v1.4 hoes, rice seed & buckets
+    sprites["cangkul_kayu.png"] = render_grid(HOE_GRID, wood_pal)
+    for tier in ("batu", "tembaga", "besi"):
+        hi, mid, dark, grip = tool_tiers[tier]
+        sprites[f"cangkul_{tier}.png"] = render_grid(HOE_GRID, make_tool_palette(hi, mid, dark, grip))
+
+    sprites["bibit_padi.png"] = render_grid(BIBIT_PADI_GRID, {
+        "O": OUTLINE,
+        "H": (252, 232, 126, 255),
+        "Y": (224, 184, 72, 255),
+        "D": (164, 122, 42, 255),
+        "G": (108, 178, 68, 255),
+    })
+
+    sprites["ember_besi.png"] = render_grid(BUCKET_EMPTY_GRID, {
+        "O": OUTLINE,
+        "H": (228, 234, 240, 255),
+        "M": (168, 178, 188, 255),
+        "D": (96, 104, 114, 255),
+    })
+
+    sprites["ember_air.png"] = render_grid(BUCKET_FLUID_GRID, {
+        "O": OUTLINE,
+        "H": (228, 234, 240, 255),
+        "M": (168, 178, 188, 255),
+        "D": (104, 112, 124, 255),
+        "W": (152, 232, 252, 255),
+        "L": (46, 162, 218, 255),
+    })
+
+    sprites["ember_lava.png"] = render_grid(BUCKET_FLUID_GRID, {
+        "O": OUTLINE,
+        "H": (228, 234, 240, 255),
+        "M": (168, 178, 188, 255),
+        "D": (104, 112, 124, 255),
+        "W": (255, 224, 96, 255),
+        "L": (238, 92, 28, 255),
+    })
+
     return sprites
 
 
 def verify_all(items_dir: Path, expected_names: list[str]) -> None:
-    assert len(expected_names) == 45, f"Expected 45 item sprites, got {len(expected_names)}"
+    assert len(expected_names) == 53, f"Expected 53 item sprites, got {len(expected_names)}"
     for name in expected_names:
         p = items_dir / name
         assert p.exists(), f"Missing item asset: {p}"

@@ -20,9 +20,9 @@ SLOT_SIZE = TILE_INNER + 2 * TILE_PAD  # 18
 ATLAS_W = GRID_COLS * SLOT_SIZE  # 144
 ATLAS_H = GRID_ROWS * SLOT_SIZE  # 288
 
-CUTOUT_TILES = {9, 14, 20, 32, 34, 40, 54}
+CUTOUT_TILES = {9, 14, 20, 32, 34, 40, 54, 58, 60, 68, 69, 70, 71}
 TRANSLUCENT_TILES = {6, 51}
-ALL_TILES = list(range(58))
+ALL_TILES = list(range(72))
 OPAQUE_TILES = set(ALL_TILES) - CUTOUT_TILES - TRANSLUCENT_TILES
 
 
@@ -667,6 +667,192 @@ def make_tile(tile_id: int) -> Image.Image:
                 else:
                     base = (216, 208, 188) if (x + y) % 5 != 0 else (196, 188, 168)
                 px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 58:  # pintu_kayu_top (wooden door top half with cutout lattice window)
+        for y in range(16):
+            for x in range(16):
+                is_window = (3 <= x <= 12) and (3 <= y <= 13)
+                is_lattice = (x in (7, 8)) or (y in (6, 10))
+                if is_window and not is_lattice:
+                    px[x, y] = (0, 0, 0, 0)
+                elif x in (0, 15) or y == 0:
+                    px[x, y] = jitter(rng, (94, 62, 34), 5)
+                elif is_window and is_lattice:
+                    px[x, y] = jitter(rng, (124, 86, 48), 5)
+                elif x in (2, 13) or y in (2, 14):
+                    px[x, y] = jitter(rng, (132, 92, 52), 5)
+                else:
+                    px[x, y] = jitter(rng, (164, 118, 68), 6)
+    elif tile_id == 59:  # pintu_kayu_bottom (solid wooden door panel + brass latch)
+        for y in range(16):
+            for x in range(16):
+                if (12 <= x <= 13) and (2 <= y <= 4):
+                    px[x, y] = jitter(rng, (218, 178, 72), 6)
+                elif x in (0, 15) or y == 15:
+                    px[x, y] = jitter(rng, (94, 62, 34), 5)
+                elif x in (3, 12) or y in (1, 13):
+                    px[x, y] = jitter(rng, (128, 88, 48), 5)
+                elif x in (4, 5, 10, 11) and 3 <= y <= 11:
+                    px[x, y] = jitter(rng, (148, 104, 58), 6)
+                else:
+                    px[x, y] = jitter(rng, (168, 122, 72), 6)
+    elif tile_id == 60:  # tangga_bambu (cutout bamboo ladder)
+        for y in range(16):
+            for x in range(16):
+                rail = (x in (2, 3, 12, 13))
+                rung = (y in (2, 3, 7, 8, 12, 13)) and (2 <= x <= 13)
+                if rail or rung:
+                    if rail and y % 5 == 0:
+                        base = (96, 128, 48)
+                    elif rung and not rail:
+                        base = (156, 192, 82) if y % 5 != 3 else (122, 158, 62)
+                    else:
+                        base = (138, 176, 68) if x in (2, 12) else (114, 150, 56)
+                    px[x, y] = jitter(rng, base, 6)
+                else:
+                    px[x, y] = (0, 0, 0, 0)
+    elif tile_id == 61:  # pagar_kayu (warm wood fence post/rail grain)
+        for y in range(16):
+            for x in range(16):
+                if x in (0, 15) or y in (0, 15):
+                    base = (102, 68, 38)
+                elif x in (4, 11):
+                    base = (118, 80, 44)
+                else:
+                    base = (164, 120, 70) if (y % 4 != 0) else (142, 100, 56)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 62:  # lempeng_kayu_side (wood slab side with mid seam)
+        for y in range(16):
+            for x in range(16):
+                if y in (0, 7, 8, 15) or (y < 8 and x == 8) or (y >= 8 and x == 0):
+                    base = (116, 80, 44)
+                else:
+                    base = (174, 130, 76) if (y % 4 != 3) else (152, 110, 62)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 63:  # lempeng_batu_top (dressed stone slab top)
+        for y in range(16):
+            for x in range(16):
+                if x in (0, 15) or y in (0, 15):
+                    base = (114, 112, 108)
+                elif x in (1, 14) or y in (1, 14):
+                    base = (166, 164, 158)
+                elif (x + y * 3) % 9 == 0:
+                    base = (138, 136, 130)
+                else:
+                    base = (152, 150, 144)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 64:  # lempeng_batu_side (stone slab side with horizontal mid seam)
+        for y in range(16):
+            for x in range(16):
+                if y in (0, 7, 8, 15):
+                    base = (108, 106, 102)
+                elif y in (1, 9):
+                    base = (168, 166, 160)
+                elif (y < 8 and x == 8) or (y >= 8 and x == 0):
+                    base = (118, 116, 112)
+                else:
+                    base = (146, 144, 138)
+                px[x, y] = jitter(rng, base, 5)
+    elif tile_id == 65:  # tangga_blok (dressed stone block for stairs)
+        for y in range(16):
+            for x in range(16):
+                seam = (y in (0, 8)) or (y < 8 and x == 8) or (y >= 8 and x == 0)
+                if seam:
+                    base = (98, 96, 92)
+                elif y in (1, 9):
+                    base = (158, 156, 148)
+                else:
+                    base = (134, 132, 126) if (x + y) % 5 != 0 else (120, 118, 112)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 66:  # tanah_garapan (dry tilled soil furrows)
+        for y in range(16):
+            for x in range(16):
+                if y % 4 == 0:
+                    base = (86, 56, 34)
+                elif y % 4 == 2:
+                    base = (134, 94, 58)
+                else:
+                    base = (114, 78, 48)
+                px[x, y] = jitter(rng, base, 7)
+    elif tile_id == 67:  # tanah_garapan_basah (moist dark tilled soil furrows)
+        for y in range(16):
+            for x in range(16):
+                if y % 4 == 0:
+                    base = (42, 26, 16)
+                elif y % 4 == 2:
+                    base = (76, 48, 28)
+                else:
+                    base = (60, 38, 22)
+                px[x, y] = jitter(rng, base, 6)
+    elif tile_id == 68:  # padi_1 (young rice shoots, cutout)
+        shoots = {
+            (4, 15), (4, 14), (4, 13), (3, 12),
+            (8, 15), (8, 14), (8, 13), (8, 12), (9, 11),
+            (12, 15), (12, 14), (11, 13),
+        }
+        for y in range(16):
+            for x in range(16):
+                if (x, y) in shoots:
+                    base = (96, 178, 64) if y <= 12 else (68, 136, 46)
+                    px[x, y] = jitter(rng, base, 7)
+                else:
+                    px[x, y] = (0, 0, 0, 0)
+    elif tile_id == 69:  # padi_2 (mid-growth rice stalks, cutout)
+        stalks = {
+            (3, 15), (3, 14), (3, 13), (3, 12), (3, 11), (2, 10), (2, 9), (4, 10),
+            (7, 15), (7, 14), (7, 13), (7, 12), (7, 11), (7, 10), (7, 9), (6, 8), (8, 8), (8, 7),
+            (12, 15), (12, 14), (12, 13), (12, 12), (12, 11), (11, 10), (13, 9), (13, 8),
+        }
+        tips = {(2, 9), (6, 8), (8, 7), (13, 8)}
+        for y in range(16):
+            for x in range(16):
+                if (x, y) in tips:
+                    px[x, y] = jitter(rng, (164, 198, 74), 7)
+                elif (x, y) in stalks:
+                    base = (86, 164, 58) if y < 12 else (62, 128, 44)
+                    px[x, y] = jitter(rng, base, 7)
+                else:
+                    px[x, y] = (0, 0, 0, 0)
+    elif tile_id == 70:  # padi_3 (ripe golden rice crop, cutout)
+        stems = {
+            (3, 15), (3, 14), (3, 13), (3, 12), (3, 11), (3, 10), (3, 9), (3, 8),
+            (7, 15), (7, 14), (7, 13), (7, 12), (7, 11), (7, 10), (7, 9), (7, 8), (7, 7),
+            (12, 15), (12, 14), (12, 13), (12, 12), (12, 11), (12, 10), (12, 9), (12, 8),
+        }
+        heads = {
+            (2, 7), (3, 6), (3, 7), (4, 5), (4, 6), (4, 7), (5, 7),
+            (6, 5), (6, 6), (7, 4), (7, 5), (7, 6), (8, 4), (8, 5), (8, 6), (9, 6),
+            (11, 6), (11, 7), (12, 5), (12, 6), (12, 7), (13, 6), (13, 7), (14, 7),
+        }
+        for y in range(16):
+            for x in range(16):
+                if (x, y) in heads:
+                    base = (242, 206, 74) if y <= 5 else (212, 164, 52)
+                    px[x, y] = jitter(rng, base, 8)
+                elif (x, y) in stems:
+                    base = (146, 152, 58) if y < 11 else (86, 124, 46)
+                    px[x, y] = jitter(rng, base, 6)
+                else:
+                    px[x, y] = (0, 0, 0, 0)
+    elif tile_id == 71:  # bibit_pohon (tropical tree sapling, cutout)
+        trunk = {(7, 15), (8, 15), (7, 14), (8, 14), (7, 13), (8, 13), (7, 12), (8, 12), (7, 11), (8, 11)}
+        crown = {
+            (6, 4), (7, 4), (8, 4), (9, 4),
+            (5, 5), (6, 5), (7, 5), (8, 5), (9, 5), (10, 5),
+            (4, 6), (5, 6), (6, 6), (7, 6), (8, 6), (9, 6), (10, 6), (11, 6),
+            (4, 7), (5, 7), (6, 7), (7, 7), (8, 7), (9, 7), (10, 7), (11, 7),
+            (5, 8), (6, 8), (7, 8), (8, 8), (9, 8), (10, 8),
+            (5, 9), (6, 9), (7, 9), (8, 9), (9, 9), (10, 9),
+            (6, 10), (7, 10), (8, 10), (9, 10),
+        }
+        for y in range(16):
+            for x in range(16):
+                if (x, y) in trunk:
+                    px[x, y] = jitter(rng, (112, 74, 44), 6)
+                elif (x, y) in crown:
+                    base = (92, 174, 62) if (y <= 6 or (x + y) % 3 == 0) else (56, 128, 46)
+                    px[x, y] = jitter(rng, base, 7)
+                else:
+                    px[x, y] = (0, 0, 0, 0)
     return img
 
 
@@ -693,7 +879,7 @@ def blit_padded(atlas: Image.Image, tile_id: int, tile: Image.Image) -> None:
 
 
 def verify_atlas(path: Path) -> None:
-    assert len(ALL_TILES) == 58, f"Expected 58 tiles, got {len(ALL_TILES)}"
+    assert len(ALL_TILES) == 72, f"Expected 72 tiles, got {len(ALL_TILES)}"
     img = Image.open(path)
     assert img.size == (ATLAS_W, ATLAS_H), f"Expected {(ATLAS_W, ATLAS_H)}, got {img.size}"
     assert img.mode == "RGBA", f"Expected RGBA, got {img.mode}"
