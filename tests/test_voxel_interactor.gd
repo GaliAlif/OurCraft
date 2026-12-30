@@ -1403,3 +1403,186 @@ func test_v14_directional_blocks_and_sapling_placement() -> String:
 	if sapling_drops <= 0 or sapling_drops >= 60:
 		return "Expected probabilistic BIBIT_POHON drops from DAUN_TROPIS, got %d/60" % sapling_drops
 	return "OK"
+
+
+func test_v14_bucket_pour_opposite_liquid_reactions_and_bamboo_wash() -> String:
+	var _BlockMeta := preload("res://scripts/world/block_meta_store.gd")
+	var _BlockPhysics := preload("res://scripts/world/block_physics.gd")
+
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	var meta := _BlockMeta.new()
+	var phys := _BlockPhysics.new()
+	var inv := _Inventory.new()
+	var inter := InteractorScript.new()
+
+	cm.block_meta_store = meta
+	phys.chunk_manager = cm
+	phys.block_meta_store = meta
+	inter.chunk_manager = cm
+	inter.set("block_meta_store", meta)
+	inter.block_physics = phys
+	inter.inventory = inv
+
+	add_child(cm); add_child(meta); add_child(phys); add_child(inv); add_child(inter)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+
+	for x in range(2, 11):
+		for z in range(2, 7):
+			cm.set_block_world(Vector3i(x, 29, z), _Blocks.BATU)
+			for y in range(30, 35):
+				cm.set_block_world(Vector3i(x, y, z), _Blocks.UDARA)
+
+	var bucket_events: Array = []
+	inter.fluid_bucket_used.connect(func(p: Vector3i, pour: bool, lid: int) -> void:
+		bucket_events.append([p, pour, lid])
+	)
+
+	# 1. Pouring EMBER_AIR onto LAVA source (level == 0) produces OBSIDIAN.
+	var lava_src_pos := Vector3i(3, 30, 4)
+	cm.set_block_world(lava_src_pos, _Blocks.LAVA)
+	meta.set_fluid_level(lava_src_pos, 0)
+	inv.clear_all()
+	inv.add_item(_Items.EMBER_AIR, 1)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": Vector3i(3, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var obs_bid: int = cm.get_block_world(lava_src_pos)
+	var obs_meta_lvl: int = meta.get_fluid_level(lava_src_pos)
+	var slot_after_obs: int = int(inv.get_slot(0).block_id)
+
+	# 2. Pouring EMBER_AIR onto flowing LAVA (level == 1) produces BATU.
+	var lava_flow_pos := Vector3i(5, 30, 4)
+	cm.set_block_world(lava_flow_pos, _Blocks.LAVA)
+	meta.set_fluid_level(lava_flow_pos, 1)
+	inv.clear_all()
+	inv.add_item(_Items.EMBER_AIR, 1)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": Vector3i(5, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var stone_from_air_bid: int = cm.get_block_world(lava_flow_pos)
+	var stone_from_air_lvl: int = meta.get_fluid_level(lava_flow_pos)
+	var slot_after_flow_lava: int = int(inv.get_slot(0).block_id)
+
+	# 3. Pouring EMBER_LAVA onto AIR source (level == 0) produces BATU.
+	var water_src_pos := Vector3i(7, 30, 4)
+	cm.set_block_world(water_src_pos, _Blocks.AIR)
+	meta.set_fluid_level(water_src_pos, 0)
+	inv.clear_all()
+	inv.add_item(_Items.EMBER_LAVA, 1)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": Vector3i(7, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var stone_from_lava_bid: int = cm.get_block_world(water_src_pos)
+	var stone_from_lava_lvl: int = meta.get_fluid_level(water_src_pos)
+	var slot_after_water_src: int = int(inv.get_slot(0).block_id)
+
+	# 4. Pouring EMBER_AIR onto base of 3-block BAMBU stalk collapses upper bamboo blocks.
+	var bam_base := Vector3i(9, 30, 4)
+	cm.set_block_world(bam_base, _Blocks.BAMBU)
+	cm.set_block_world(Vector3i(9, 31, 4), _Blocks.BAMBU)
+	cm.set_block_world(Vector3i(9, 32, 4), _Blocks.BAMBU)
+	inv.clear_all()
+	inv.add_item(_Items.EMBER_AIR, 1)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": Vector3i(9, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var guard: int = 0
+	while phys._felling_queue.size() > 0 and guard < 20:
+		phys.step_felling_tick()
+		guard += 1
+	var bam_base_bid: int = cm.get_block_world(bam_base)
+	var bam_mid_bid: int = cm.get_block_world(Vector3i(9, 31, 4))
+	var bam_top_bid: int = cm.get_block_world(Vector3i(9, 32, 4))
+
+	inter.queue_free(); inv.queue_free(); phys.queue_free(); meta.queue_free(); cm.queue_free()
+
+	if obs_bid != _Blocks.OBSIDIAN or obs_meta_lvl != 0 or slot_after_obs != _Items.EMBER_BESI:
+		return "Pouring EMBER_AIR on LAVA source failed (bid=%d lvl=%d slot=%d)" % [obs_bid, obs_meta_lvl, slot_after_obs]
+	if stone_from_air_bid != _Blocks.BATU or stone_from_air_lvl != 0 or slot_after_flow_lava != _Items.EMBER_BESI:
+		return "Pouring EMBER_AIR on flowing LAVA failed (bid=%d lvl=%d slot=%d)" % [stone_from_air_bid, stone_from_air_lvl, slot_after_flow_lava]
+	if stone_from_lava_bid != _Blocks.BATU or stone_from_lava_lvl != 0 or slot_after_water_src != _Items.EMBER_BESI:
+		return "Pouring EMBER_LAVA on AIR source failed (bid=%d lvl=%d slot=%d)" % [stone_from_lava_bid, stone_from_lava_lvl, slot_after_water_src]
+	if bucket_events.size() != 4:
+		return "Expected 4 fluid_bucket_used events, got %s" % str(bucket_events)
+	if bam_base_bid != _Blocks.AIR or bam_mid_bid != _Blocks.UDARA or bam_top_bid != _Blocks.UDARA:
+		return "Bucket wash on BAMBU base left floating bamboo (base=%d mid=%d top=%d)" % [bam_base_bid, bam_mid_bid, bam_top_bid]
+	return "OK"
+
+
+func test_v14_crop_cap_256_rejects_with_feedback_without_consuming() -> String:
+	var _BlockMeta := preload("res://scripts/world/block_meta_store.gd")
+	var _CropMgr := preload("res://scripts/world/crop_manager.gd")
+
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	var meta := _BlockMeta.new()
+	var crop := _CropMgr.new()
+	var inv := _Inventory.new()
+	var inter := InteractorScript.new()
+
+	cm.block_meta_store = meta
+	crop.chunk_manager = cm
+	crop.block_meta_store = meta
+	inter.chunk_manager = cm
+	inter.set("block_meta_store", meta)
+	inter.set("crop_manager", crop)
+	inter.inventory = inv
+
+	add_child(cm); add_child(meta); add_child(crop); add_child(inv); add_child(inter)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+
+	for x in range(2, 8):
+		for z in range(2, 6):
+			cm.set_block_world(Vector3i(x, 29, z), _Blocks.TANAH)
+			cm.set_block_world(Vector3i(x, 30, z), _Blocks.UDARA)
+
+	# Fill CropManager to MAX_TRACKED_CROPS (256).
+	for i in range(crop.MAX_TRACKED_CROPS):
+		crop.register_farmland(Vector3i(100 + i, 29, 100))
+	var full_count: int = crop.get_tracked_count()
+
+	var feedbacks: Array[String] = []
+	inter.interaction_feedback.connect(func(m: String) -> void: feedbacks.append(m))
+
+	# 1. _try_till_soil() rejects cleanly and emits 256 feedback.
+	inv.add_item(_Items.CANGKUL_KAYU, 1)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": Vector3i(4, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.TANAH}
+	inter._try_place()
+	var soil_after_till: int = cm.get_block_world(Vector3i(4, 29, 4))
+
+	# 2. _try_plant_rice_seed() rejects without placing PADI_1 or consuming BIBIT_PADI, emits 256 feedback.
+	cm.set_block_world(Vector3i(5, 29, 4), _Blocks.TANAH_GARAPAN_BASAH)
+	inv.add_item(_Items.BIBIT_PADI, 3)
+	inter._select_slot(1)
+	inter._current_hit = {"hit": true, "block": Vector3i(5, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.TANAH_GARAPAN_BASAH}
+	inter._try_place()
+	var crop_after_plant: int = cm.get_block_world(Vector3i(5, 30, 4))
+	var seeds_after_plant: int = inv.count_item(_Items.BIBIT_PADI)
+
+	# 3. _try_place() for BIBIT_POHON rejects without placing or consuming sapling, emits 256 feedback.
+	cm.set_block_world(Vector3i(6, 29, 4), _Blocks.RUMPUT)
+	inv.add_item(_Blocks.BIBIT_POHON, 2)
+	inter._select_slot(2)
+	inter._current_hit = {"hit": true, "block": Vector3i(6, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.RUMPUT}
+	inter._try_place()
+	var sap_after_place: int = cm.get_block_world(Vector3i(6, 30, 4))
+	var sap_inv_after: int = inv.count_item(_Blocks.BIBIT_POHON)
+
+	inter.queue_free(); inv.queue_free(); crop.queue_free(); meta.queue_free(); cm.queue_free()
+
+	if full_count != 256:
+		return "Expected CropManager tracked count 256, got %d" % full_count
+	if soil_after_till != _Blocks.TANAH:
+		return "Hoe tilling should reject at 256 cap, got block %d" % soil_after_till
+	if crop_after_plant != _Blocks.UDARA or seeds_after_plant != 3:
+		return "Rice planting should reject at 256 cap without consuming seed (bid=%d seeds=%d)" % [crop_after_plant, seeds_after_plant]
+	if sap_after_place != _Blocks.UDARA or sap_inv_after != 2:
+		return "Sapling placement should reject at 256 cap without consuming sapling (bid=%d inv=%d)" % [sap_after_place, sap_inv_after]
+	if feedbacks.size() != 3:
+		return "Expected 3 cap-reached feedback messages, got %s" % str(feedbacks)
+	for fb in feedbacks:
+		if not fb.contains("256"):
+			return "Expected '256' in feedback message, got '%s'" % fb
+	return "OK"

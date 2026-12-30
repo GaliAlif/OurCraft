@@ -159,7 +159,11 @@ func _is_chunk_loaded_at(wpos: Vector3i) -> bool:
 
 
 func _is_solid_at(wpos: Vector3i) -> bool:
-	if chunk_manager == null or not chunk_manager.has_method("get_block_world"):
+	if chunk_manager == null:
+		return false
+	if chunk_manager.has_method("is_block_solid_for_entity"):
+		return bool(chunk_manager.is_block_solid_for_entity(wpos))
+	if not chunk_manager.has_method("get_block_world"):
 		return false
 	return _Blocks.is_solid(int(chunk_manager.get_block_world(wpos)))
 

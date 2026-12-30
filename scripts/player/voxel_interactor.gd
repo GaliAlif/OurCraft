@@ -785,6 +785,11 @@ func _try_place() -> void:
 		if not _is_valid_sapling_soil(below_bid):
 			interaction_feedback.emit("Bibit Pohon hanya bisa ditanam di tanah atau rumput!")
 			return
+		if crop_manager != null and crop_manager.has_method("get_tracked_count") and int(crop_manager.get_tracked_count()) >= int(crop_manager.MAX_TRACKED_CROPS):
+			var already_tracked: bool = ("_saplings" in crop_manager) and (crop_manager._saplings is Dictionary) and (crop_manager._saplings as Dictionary).has(place_pos)
+			if not already_tracked:
+				interaction_feedback.emit("Batas lahan/tanaman aktif tercapai (256)!")
+				return
 	if _Blocks.is_solid(bid) and player_body != null:
 		var pfeet: Vector3 = player_body.global_position if player_body.is_inside_tree() else player_body.position
 		if overlaps_player(place_pos, pfeet):
@@ -883,11 +888,16 @@ func _try_till_soil() -> void:
 	if above_pos.y >= _Math.CHUNK_H or int(chunk_manager.get_block_world(above_pos)) != _Blocks.UDARA:
 		interaction_feedback.emit("Kosongkan blok di atas tanah sebelum mencangkul!")
 		return
+	if crop_manager != null and crop_manager.has_method("register_farmland"):
+		if not bool(crop_manager.register_farmland(hit_pos)):
+			interaction_feedback.emit("Batas lahan/tanaman aktif tercapai (256)!")
+			return
 	var wet: bool = crop_manager != null and crop_manager.has_method("is_hydrated") and bool(crop_manager.is_hydrated(hit_pos))
 	var farm_bid: int = _Blocks.TANAH_GARAPAN_BASAH if wet else _Blocks.TANAH_GARAPAN
-	chunk_manager.set_block_world(hit_pos, farm_bid, true)
-	if crop_manager != null and crop_manager.has_method("register_farmland"):
-		crop_manager.register_farmland(hit_pos)
+	if not chunk_manager.set_block_world(hit_pos, farm_bid, true):
+		if crop_manager != null and crop_manager.has_method("remove_at"):
+			crop_manager.remove_at(hit_pos)
+		return
 	swing_triggered.emit()
 	soil_tilled.emit(hit_pos)
 	interaction_feedback.emit("Tanah dicangkul siap tanam!")
@@ -904,13 +914,17 @@ func _try_plant_rice_seed() -> void:
 		return
 	if int(chunk_manager.get_block_world(plant_pos)) != _Blocks.UDARA:
 		return
+	if crop_manager != null and crop_manager.has_method("register_crop"):
+		if not bool(crop_manager.register_crop(plant_pos)):
+			interaction_feedback.emit("Batas lahan/tanaman aktif tercapai (256)!")
+			return
 	if chunk_manager.set_block_world(plant_pos, _Blocks.PADI_1, true):
-		if crop_manager != null and crop_manager.has_method("register_crop"):
-			crop_manager.register_crop(plant_pos)
 		if inventory != null and inventory.has_method("consume_slot"):
 			inventory.consume_slot(_selected_slot, 1)
 		swing_triggered.emit()
 		block_placed.emit(_Blocks.PADI_1, plant_pos)
+	elif crop_manager != null and crop_manager.has_method("remove_at"):
+		crop_manager.remove_at(plant_pos)
 
 
 func _try_scoop_bucket() -> void:
@@ -950,13 +964,28 @@ func _try_pour_bucket(bucket_id: int) -> void:
 		return
 	if not _replace_selected_single_item(bucket_id, _Items.EMBER_BESI):
 		return
+	var liq_id: int = _Blocks.AIR if bucket_id == _Items.EMBER_AIR else _Blocks.LAVA
+	if (liq_id == _Blocks.AIR and existing == _Blocks.LAVA) or (liq_id == _Blocks.LAVA and existing == _Blocks.AIR):
+		var ex_lvl: int = int(block_meta_store.get_fluid_level(place_pos)) if (block_meta_store != null and block_meta_store.has_method("get_fluid_level")) else 0
+		var solid_out: int = _Blocks.OBSIDIAN if (liq_id == _Blocks.AIR and ex_lvl == 0) else _Blocks.BATU
+		if block_meta_store != null and block_meta_store.has_method("remove_fluid"):
+			block_meta_store.remove_fluid(place_pos)
+		chunk_manager.set_block_world(place_pos, solid_out, true)
+		if chunk_manager.has_method("mark_block_visual_dirty"):
+			chunk_manager.mark_block_visual_dirty(place_pos, true)
+		if block_physics != null and block_physics.has_method("on_block_placed"):
+			block_physics.on_block_placed(place_pos, solid_out)
+		swing_triggered.emit()
+		fluid_bucket_used.emit(place_pos, true, liq_id)
+		return
 	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
 	if _Blocks.is_washable_plant(existing):
 		if crop_manager != null and crop_manager.has_method("remove_at") and (_Blocks.is_crop(existing) or _Blocks.is_farmland(existing)):
 			crop_manager.remove_at(place_pos)
 		if not is_creative:
 			_emit_survival_drops_for_block(place_pos, existing, 1)
-	var liq_id: int = _Blocks.AIR if bucket_id == _Items.EMBER_AIR else _Blocks.LAVA
+		if block_physics != null and block_physics.has_method("on_block_broken"):
+			block_physics.on_block_broken(place_pos, existing)
 	if block_meta_store != null and block_meta_store.has_method("remove_fluid"):
 		block_meta_store.remove_fluid(place_pos)
 	chunk_manager.set_block_world(place_pos, liq_id, true)

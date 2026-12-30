@@ -504,3 +504,36 @@ func test_spawn_thrown_drop_flies_forward_and_delays_magnet_pickup() -> String:
 	if inv_after != 5:
 		return "Thrown drop must be collectible after throw grace delay (got %d)" % inv_after
 	return "OK"
+
+
+func test_v14_open_door_non_solid_for_dropped_items() -> String:
+	var _BlockMeta := preload("res://scripts/world/block_meta_store.gd")
+
+	var cm := _ChunkManager.new()
+	cm.world_seed = 1337
+	var meta := _BlockMeta.new()
+	cm.block_meta_store = meta
+	var mgr := _DropMgr.new()
+	mgr.chunk_manager = cm
+	add_child(cm)
+	add_child(meta)
+	add_child(mgr)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+
+	var door_pos := Vector3i(4, 20, 4)
+	cm.set_block_world(door_pos, _Blocks.PINTU_KAYU)
+	meta.set_door(door_pos, false, 0, false)
+
+	var closed_solid: bool = mgr._is_solid_at(door_pos)
+	meta.toggle_door(door_pos)
+	var open_solid: bool = mgr._is_solid_at(door_pos)
+
+	mgr.queue_free()
+	meta.queue_free()
+	cm.queue_free()
+
+	if not closed_solid:
+		return "Closed PINTU_KAYU must be solid for DroppedItemManager._is_solid_at()"
+	if open_solid:
+		return "Open PINTU_KAYU must be non-solid for DroppedItemManager._is_solid_at()"
+	return "OK"

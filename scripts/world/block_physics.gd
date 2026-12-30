@@ -409,6 +409,8 @@ func _flow_into_cell(target: Vector3i, liquid_id: int, other_liquid: int, new_le
 	if target_bid == _Blocks.UDARA or _Blocks.is_washable_plant(target_bid):
 		if _Blocks.is_washable_plant(target_bid):
 			_record_plant_drop(washed_drops, target_bid)
+			if target_bid == _Blocks.BAMBU:
+				_queue_bamboo_collapse(target)
 		chunk_manager.set_block_world(target, liquid_id)
 		_set_fluid_meta(target, new_level)
 		_mark_visual_dirty(target)

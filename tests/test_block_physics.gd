@@ -547,3 +547,46 @@ func test_water_lava_reaction_obsidian_vs_stone_and_plant_wash() -> String:
 	if padi_liar_cnt != 2 or bibit_cnt != 1:
 		return "expected PADI_3 wash to emit 2 PADI_LIAR + 1 BIBIT_PADI, got %d + %d" % [padi_liar_cnt, bibit_cnt]
 	return "OK"
+
+
+func test_v14_water_flowing_onto_bamboo_base_collapses_upper_stalk() -> String:
+	var triple := _setup_fluid_world()
+	var cm: Node3D = triple[0]
+	var bp: Node = triple[1]
+	var store: Node = triple[2]
+
+	var harvested: Dictionary = {}
+	bp.blocks_harvested.connect(func(bid: int, cnt: int) -> void:
+		harvested[bid] = int(harvested.get(bid, 0)) + cnt
+	)
+
+	# 3-block BAMBU stalk at (6, 62..64, 7), water source at (5, 62, 7).
+	for y in range(62, 65):
+		cm.set_block_world(Vector3i(6, y, 7), BlockRegistryScript.BAMBU)
+	var water_src := Vector3i(5, 62, 7)
+	cm.set_block_world(water_src, BlockRegistryScript.AIR)
+	store.set_fluid_level(water_src, 0)
+	bp.enqueue_fluid(water_src, BlockRegistryScript.AIR)
+
+	bp.step_fluid_tick(BlockRegistryScript.AIR)
+	var guard: int = 0
+	while bp._felling_queue.size() > 0 and guard < 20:
+		bp.step_felling_tick()
+		guard += 1
+
+	var base_bid: int = cm.get_block_world(Vector3i(6, 62, 7))
+	var mid_bid: int = cm.get_block_world(Vector3i(6, 63, 7))
+	var top_bid: int = cm.get_block_world(Vector3i(6, 64, 7))
+	var bamboo_drops: int = int(harvested.get(BlockRegistryScript.BAMBU, 0))
+
+	bp.queue_free()
+	cm.queue_free()
+	store.queue_free()
+
+	if base_bid != BlockRegistryScript.AIR:
+		return "expected water to wash bamboo base into AIR, got %d" % base_bid
+	if mid_bid != BlockRegistryScript.UDARA or top_bid != BlockRegistryScript.UDARA:
+		return "expected upper bamboo blocks to collapse to UDARA, got mid=%d top=%d" % [mid_bid, top_bid]
+	if bamboo_drops != 3:
+		return "expected 3 BAMBU drops harvested (1 washed + 2 collapsed), got %d" % bamboo_drops
+	return "OK"

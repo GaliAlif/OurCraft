@@ -403,3 +403,39 @@ func test_ladder_climb_velocity_and_fall_damage_reset() -> String:
 	if not is_equal_approx(hp_after, 100.0):
 		return "expected hp=100.0 after ladder catch, got %.2f" % hp_after
 	return "OK"
+
+
+func test_v14_open_door_non_solid_for_player_and_camera() -> String:
+	var _BlockMeta := preload("res://scripts/world/block_meta_store.gd")
+
+	var cm: Node3D = ChunkManagerScript.new()
+	cm.world_seed = 1337
+	var meta := _BlockMeta.new()
+	cm.block_meta_store = meta
+	var player: CharacterBody3D = PlayerScript.new()
+	player.chunk_manager = cm
+	add_child(cm)
+	add_child(meta)
+	add_child(player)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+
+	var door_pos := Vector3i(4, 20, 4)
+	cm.set_block_world(door_pos, BlockRegistryScript.PINTU_KAYU)
+	meta.set_door(door_pos, false, 0, false)
+
+	var closed_solid: bool = player._is_solid_world_block(door_pos)
+	var closed_cam: int = player._get_solid_block_for_camera(door_pos)
+
+	meta.toggle_door(door_pos)
+	var open_solid: bool = player._is_solid_world_block(door_pos)
+	var open_cam: int = player._get_solid_block_for_camera(door_pos)
+
+	player.queue_free()
+	meta.queue_free()
+	cm.queue_free()
+
+	if not closed_solid or closed_cam != BlockRegistryScript.BATU:
+		return "Closed PINTU_KAYU must be solid for player/camera (solid=%s cam=%d)" % [str(closed_solid), closed_cam]
+	if open_solid or open_cam != BlockRegistryScript.UDARA:
+		return "Open PINTU_KAYU must be non-solid for player/camera (solid=%s cam=%d)" % [str(open_solid), open_cam]
+	return "OK"

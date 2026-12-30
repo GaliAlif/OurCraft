@@ -185,16 +185,17 @@ func _get_held_viewmodel() -> Node3D:
 
 
 func _is_solid_world_block(wpos: Vector3i) -> bool:
-	if chunk_manager == null or not chunk_manager.has_method("get_block_world"):
+	if chunk_manager == null:
+		return false
+	if chunk_manager.has_method("is_block_solid_for_entity"):
+		return bool(chunk_manager.is_block_solid_for_entity(wpos))
+	if not chunk_manager.has_method("get_block_world"):
 		return false
 	return _Blocks.is_solid(int(chunk_manager.get_block_world(wpos)))
 
 
 func _get_solid_block_for_camera(wpos: Vector3i) -> int:
-	if chunk_manager == null or not chunk_manager.has_method("get_block_world"):
-		return _Blocks.UDARA
-	var bid: int = int(chunk_manager.get_block_world(wpos))
-	return bid if _Blocks.is_solid(bid) else _Blocks.UDARA
+	return _Blocks.BATU if _is_solid_world_block(wpos) else _Blocks.UDARA
 
 
 func _ensure_avatar_built() -> void:
