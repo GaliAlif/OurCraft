@@ -18,11 +18,15 @@ signal food_eaten()
 signal water_drunk()
 signal sleep_requested(wpos: Vector3i)
 signal mob_hit(kind: int, world_pos: Vector3, killed: bool)
+signal door_toggled(wpos: Vector3i, is_open: bool)
+signal soil_tilled(wpos: Vector3i)
+signal fluid_bucket_used(wpos: Vector3i, is_pour: bool, liquid_id: int)
 
 const _Blocks := preload("res://scripts/core/block_registry.gd")
 const _Items := preload("res://scripts/core/item_catalog.gd")
 const _Math := preload("res://scripts/core/voxel_math.gd")
 const _Skills := preload("res://scripts/player/skill_system.gd")
+const _Biomes := preload("res://scripts/world/biome_registry.gd")
 
 const PLAYER_HALF_W: float = 0.35
 const PLAYER_HEIGHT: float = 1.75
@@ -43,6 +47,8 @@ const _CRACK_END_COLOR := Color(0.96, 0.24, 0.06, 0.52)
 @export var survival_stats: Node
 @export var skill_system: Node
 @export var station_store: Node
+@export var block_meta_store: Node
+@export var crop_manager: Node
 @export var dropped_item_manager: Node3D
 @export var mob_manager: Node3D
 @export var day_night: Node
@@ -189,6 +195,10 @@ func get_interact_prompt() -> String:
 			return "[F] Buka Meja Tempa"
 		if hit_bid == _Blocks.TIKAR_TIDUR:
 			return "[F] Tidur / Set Titik Spawn"
+		if hit_bid == _Blocks.PINTU_KAYU:
+			var hit_pos: Vector3i = _current_hit.get("block", Vector3i.ZERO)
+			var is_open: bool = block_meta_store != null and block_meta_store.has_method("is_door_open") and bool(block_meta_store.is_door_open(hit_pos))
+			return "[F] Tutup Pintu" if is_open else "[F] Buka Pintu"
 		if hit_bid == _Blocks.API_UNGGUN:
 			if selected == _Items.DAGING_MENTAH:
 				return "[F] Panggang Daging Mentah"
@@ -311,8 +321,32 @@ func _select_slot(idx: int) -> void:
 func _get_solid_block_for_melee(wpos: Vector3i) -> int:
 	if chunk_manager == null or not chunk_manager.has_method("get_block_world"):
 		return _Blocks.UDARA
+	if chunk_manager.has_method("is_block_solid_for_entity"):
+		return _Blocks.BATU if bool(chunk_manager.is_block_solid_for_entity(wpos)) else _Blocks.UDARA
 	var bid: int = int(chunk_manager.get_block_world(wpos))
-	return bid if _Blocks.is_solid(bid) else _Blocks.UDARA
+	return _Blocks.BATU if _Blocks.is_solid(bid) else _Blocks.UDARA
+
+
+func _compute_cardinal_facing() -> int:
+	if camera == null:
+		return 0
+	var basis: Basis = camera.global_transform.basis if camera.is_inside_tree() else camera.transform.basis
+	var fwd: Vector3 = -basis.z
+	if absf(fwd.z) >= absf(fwd.x):
+		return 0 if fwd.z >= 0.0 else 1
+	return 2 if fwd.x >= 0.0 else 3
+
+
+static func _compute_ladder_facing(normal: Vector3i, fallback_facing: int) -> int:
+	if normal == Vector3i(0, 0, -1):
+		return 0
+	if normal == Vector3i(0, 0, 1):
+		return 1
+	if normal == Vector3i(-1, 0, 0):
+		return 2
+	if normal == Vector3i(1, 0, 0):
+		return 3
+	return fallback_facing
 
 
 static func _ray_block_entry_dist(origin: Vector3, dir: Vector3, bpos: Vector3i) -> float:
@@ -401,7 +435,7 @@ func _process(delta: float) -> void:
 	var dir: Vector3 = -camera.global_transform.basis.z
 	_current_hit = _Math.raycast_dda(origin, dir, reach, chunk_manager.get_block_world)
 	var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA)) if _current_hit.get("hit", false) else _Blocks.UDARA
-	if hit_bid == _Blocks.MEJA_TEMPA or hit_bid == _Blocks.API_UNGGUN or hit_bid == _Blocks.PETI_KAYU or hit_bid == _Blocks.TUNGKU:
+	if hit_bid == _Blocks.MEJA_TEMPA or hit_bid == _Blocks.API_UNGGUN or hit_bid == _Blocks.PETI_KAYU or hit_bid == _Blocks.TUNGKU or hit_bid == _Blocks.TIKAR_TIDUR or hit_bid == _Blocks.PINTU_KAYU:
 		_current_liquid_hit = {"hit": false}
 	else:
 		_current_liquid_hit = _Math.raycast_dda(origin, dir, reach, chunk_manager.get_block_world, true)
@@ -596,8 +630,28 @@ func _complete_break(pos: Vector3i, bid: int) -> void:
 			_tier_warn_cd = 1.2
 			interaction_feedback.emit(blocked_msg)
 		return
+	var has_door_pair: bool = false
+	var door_pair_pos := Vector3i.ZERO
+	if bid == _Blocks.PINTU_KAYU:
+		if block_meta_store != null and block_meta_store.has_method("has_door") and bool(block_meta_store.has_door(pos)):
+			door_pair_pos = block_meta_store.get_door_pair_pos(pos)
+			has_door_pair = true
+		elif pos.y + 1 < _Math.CHUNK_H and int(chunk_manager.get_block_world(pos + Vector3i.UP)) == _Blocks.PINTU_KAYU:
+			door_pair_pos = pos + Vector3i.UP
+			has_door_pair = true
+		elif pos.y > 0 and int(chunk_manager.get_block_world(pos + Vector3i.DOWN)) == _Blocks.PINTU_KAYU:
+			door_pair_pos = pos + Vector3i.DOWN
+			has_door_pair = true
+
 	if not chunk_manager.set_block_world(pos, _Blocks.UDARA, true):
 		return
+	if bid == _Blocks.PINTU_KAYU and has_door_pair and door_pair_pos.y >= 0 and door_pair_pos.y < _Math.CHUNK_H:
+		if int(chunk_manager.get_block_world(door_pair_pos)) == _Blocks.PINTU_KAYU:
+			chunk_manager.set_block_world(door_pair_pos, _Blocks.UDARA, true)
+			if block_physics != null and block_physics.has_method("on_block_broken"):
+				block_physics.on_block_broken(door_pair_pos, _Blocks.PINTU_KAYU)
+	if crop_manager != null and crop_manager.has_method("remove_at") and (_Blocks.is_crop(bid) or _Blocks.is_farmland(bid)):
+		crop_manager.remove_at(pos)
 	if station_store != null:
 		if bid == _Blocks.PETI_KAYU and station_store.has_method("remove_chest"):
 			station_store.remove_chest(pos)
@@ -651,22 +705,37 @@ func _complete_break(pos: Vector3i, bid: int) -> void:
 			drop_count = 2
 
 	if not is_creative:
-		if bid == _Blocks.SEMAK_KERING:
-			_emit_break_drop(pos, _Items.TONGKAT, 1)
-			_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
-		else:
-			_emit_break_drop(pos, bid, drop_count)
-			if bid == _Blocks.DAUN_TROPIS or bid == _Blocks.DAUN_KELAPA or bid == _Blocks.DAUN_AKASIA:
-				if _rng.randf() < 0.45:
-					_emit_break_drop(pos, _Items.TONGKAT, 1)
-				if _rng.randf() < 0.65:
-					_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
-			elif bid == _Blocks.PADI_LIAR:
-				if _rng.randf() < 0.65:
-					_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
+		_emit_survival_drops_for_block(pos, bid, drop_count)
 	if block_physics != null and block_physics.has_method("on_block_broken"):
 		block_physics.on_block_broken(pos, bid)
 	block_mined.emit(bid, pos)
+
+
+func _emit_survival_drops_for_block(pos: Vector3i, bid: int, drop_count: int) -> void:
+	if bid == _Blocks.SEMAK_KERING:
+		_emit_break_drop(pos, _Items.TONGKAT, 1)
+		_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
+	elif bid == _Blocks.PADI_3:
+		_emit_break_drop(pos, _Blocks.PADI_LIAR, _rng.randi_range(2, 3))
+		_emit_break_drop(pos, _Items.BIBIT_PADI, _rng.randi_range(1, 2))
+	elif bid == _Blocks.PADI_1 or bid == _Blocks.PADI_2:
+		_emit_break_drop(pos, _Items.BIBIT_PADI, 1)
+	elif bid == _Blocks.TANAH_GARAPAN or bid == _Blocks.TANAH_GARAPAN_BASAH:
+		_emit_break_drop(pos, _Blocks.TANAH, 1)
+	elif bid == _Blocks.PINTU_KAYU:
+		_emit_break_drop(pos, _Blocks.PINTU_KAYU, 1)
+	else:
+		_emit_break_drop(pos, bid, drop_count)
+		if bid == _Blocks.DAUN_TROPIS or bid == _Blocks.DAUN_KELAPA or bid == _Blocks.DAUN_AKASIA:
+			if _rng.randf() < 0.45:
+				_emit_break_drop(pos, _Items.TONGKAT, 1)
+			if _rng.randf() < 0.65:
+				_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
+			if _rng.randf() < 0.12:
+				_emit_break_drop(pos, _Blocks.BIBIT_POHON, 1)
+		elif bid == _Blocks.PADI_LIAR:
+			if _rng.randf() < 0.65:
+				_emit_break_drop(pos, _Items.SERAT_ALAM, 1)
 
 
 func _emit_break_drop(pos: Vector3i, item_id: int, qty: int) -> void:
@@ -680,12 +749,20 @@ func _try_place() -> void:
 	var bid: int = get_selected_block()
 	if bid == _Blocks.UDARA or _Items.is_shield(bid):
 		return
-	# Non-placeable items: water tubes interact/drink, food can be eaten with RMB; gear (>=100) is never placed as a block.
+	# Non-placeable items: water tubes, hoes, seeds, buckets, food; gear (>=100) is never placed as a block.
 	if not _Blocks.is_placeable(bid):
 		if bid == _Items.TABUNG_AIR:
 			_try_fill_water_tube(_resolve_liquid_hit())
 		elif bid == _Items.TABUNG_AIR_ISI:
 			_try_drink_water_tube()
+		elif _Items.is_hoe(bid):
+			_try_till_soil()
+		elif bid == _Items.BIBIT_PADI:
+			_try_plant_rice_seed()
+		elif bid == _Items.EMBER_BESI:
+			_try_scoop_bucket()
+		elif bid == _Items.EMBER_AIR or bid == _Items.EMBER_LAVA:
+			_try_pour_bucket(bid)
 		elif _Blocks.is_edible(bid) or _Items.is_edible_item(bid):
 			_try_eat_selected()
 		return
@@ -700,10 +777,20 @@ func _try_place() -> void:
 	var existing: int = int(chunk_manager.get_block_world(place_pos))
 	if existing != _Blocks.UDARA and not _Blocks.is_liquid(existing):
 		return
+	if bid == _Blocks.PINTU_KAYU:
+		_try_place_door(place_pos)
+		return
+	if bid == _Blocks.BIBIT_POHON:
+		var below_bid: int = int(chunk_manager.get_block_world(place_pos + Vector3i.DOWN))
+		if not _is_valid_sapling_soil(below_bid):
+			interaction_feedback.emit("Bibit Pohon hanya bisa ditanam di tanah atau rumput!")
+			return
 	if _Blocks.is_solid(bid) and player_body != null:
-		if overlaps_player(place_pos, player_body.global_position):
+		var pfeet: Vector3 = player_body.global_position if player_body.is_inside_tree() else player_body.position
+		if overlaps_player(place_pos, pfeet):
 			return
 	if chunk_manager.set_block_world(place_pos, bid, true):
+		_apply_placed_block_meta(place_pos, bid, normal)
 		if inventory != null and inventory.has_method("consume_slot"):
 			inventory.consume_slot(_selected_slot, 1)
 		if block_physics != null and block_physics.has_method("on_block_placed"):
@@ -713,6 +800,172 @@ func _try_place() -> void:
 			interaction_feedback.emit("Api Unggun dipasang! Titik respawn diperbarui")
 		elif bid == _Blocks.MEJA_TEMPA:
 			interaction_feedback.emit("Meja Tempa dipasang! Arahkan & tekan F untuk menempa")
+
+
+static func _is_tillable_soil(bid: int) -> bool:
+	return (
+		bid == _Blocks.TANAH
+		or bid == _Blocks.RUMPUT
+		or bid == _Blocks.TANAH_SUBUR
+		or bid == _Blocks.RUMPUT_RAWA
+		or bid == _Blocks.RUMPUT_KERING
+	)
+
+
+static func _is_valid_sapling_soil(bid: int) -> bool:
+	return _is_tillable_soil(bid) or bid == _Blocks.LUMPUR
+
+
+func _try_place_door(place_pos: Vector3i) -> void:
+	var top_pos: Vector3i = place_pos + Vector3i.UP
+	var top_blocked: bool = top_pos.y >= _Math.CHUNK_H
+	if not top_blocked:
+		var top_existing: int = int(chunk_manager.get_block_world(top_pos))
+		top_blocked = (top_existing != _Blocks.UDARA and not _Blocks.is_liquid(top_existing))
+	if not top_blocked and player_body != null:
+		var pfeet: Vector3 = player_body.global_position if player_body.is_inside_tree() else player_body.position
+		top_blocked = overlaps_player(place_pos, pfeet) or overlaps_player(top_pos, pfeet)
+	if top_blocked:
+		interaction_feedback.emit("Ruang tidak cukup untuk Pintu Kayu (butuh tinggi 2 blok)!")
+		return
+	var facing: int = _compute_cardinal_facing()
+	if not chunk_manager.set_block_world(place_pos, _Blocks.PINTU_KAYU, true):
+		return
+	chunk_manager.set_block_world(top_pos, _Blocks.PINTU_KAYU, true)
+	if block_meta_store != null and block_meta_store.has_method("set_door"):
+		block_meta_store.set_door(place_pos, false, facing, false)
+		block_meta_store.set_door(top_pos, false, facing, true)
+	if chunk_manager.has_method("mark_block_visual_dirty"):
+		chunk_manager.mark_block_visual_dirty(place_pos, true)
+		chunk_manager.mark_block_visual_dirty(top_pos, true)
+	if inventory != null and inventory.has_method("consume_slot"):
+		inventory.consume_slot(_selected_slot, 1)
+	if block_physics != null and block_physics.has_method("on_block_placed"):
+		block_physics.on_block_placed(place_pos, _Blocks.PINTU_KAYU)
+		block_physics.on_block_placed(top_pos, _Blocks.PINTU_KAYU)
+	block_placed.emit(_Blocks.PINTU_KAYU, place_pos)
+
+
+func _apply_placed_block_meta(place_pos: Vector3i, bid: int, normal: Vector3i) -> void:
+	if bid == _Blocks.TANGGA_BLOK:
+		if block_meta_store != null and block_meta_store.has_method("set_facing"):
+			block_meta_store.set_facing(place_pos, _compute_cardinal_facing())
+		if chunk_manager.has_method("mark_block_visual_dirty"):
+			chunk_manager.mark_block_visual_dirty(place_pos, true)
+	elif bid == _Blocks.TANGGA_BAMBU:
+		var ladder_facing: int = _compute_ladder_facing(normal, _compute_cardinal_facing())
+		if block_meta_store != null and block_meta_store.has_method("set_facing"):
+			block_meta_store.set_facing(place_pos, ladder_facing)
+		if chunk_manager.has_method("mark_block_visual_dirty"):
+			chunk_manager.mark_block_visual_dirty(place_pos, true)
+	elif bid == _Blocks.BIBIT_POHON:
+		var species: int = 0
+		if chunk_manager.has_method("get_biome_at_world"):
+			var biome: int = int(chunk_manager.get_biome_at_world(Vector3(float(place_pos.x), float(place_pos.y), float(place_pos.z))))
+			if biome == _Biomes.SAVANA_SAWAH:
+				species = 2
+			elif biome == _Biomes.HUTAN_TROPIS and place_pos.y <= _Math.SEA_LEVEL + 5:
+				species = 1
+		if block_meta_store != null and block_meta_store.has_method("set_sapling_species"):
+			block_meta_store.set_sapling_species(place_pos, species)
+		if crop_manager != null and crop_manager.has_method("register_sapling"):
+			crop_manager.register_sapling(place_pos, species)
+
+
+func _try_till_soil() -> void:
+	if not _current_hit.get("hit", false) or chunk_manager == null:
+		return
+	var hit_pos: Vector3i = _current_hit.block
+	var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
+	if not _is_tillable_soil(hit_bid):
+		return
+	var above_pos: Vector3i = hit_pos + Vector3i.UP
+	if above_pos.y >= _Math.CHUNK_H or int(chunk_manager.get_block_world(above_pos)) != _Blocks.UDARA:
+		interaction_feedback.emit("Kosongkan blok di atas tanah sebelum mencangkul!")
+		return
+	var wet: bool = crop_manager != null and crop_manager.has_method("is_hydrated") and bool(crop_manager.is_hydrated(hit_pos))
+	var farm_bid: int = _Blocks.TANAH_GARAPAN_BASAH if wet else _Blocks.TANAH_GARAPAN
+	chunk_manager.set_block_world(hit_pos, farm_bid, true)
+	if crop_manager != null and crop_manager.has_method("register_farmland"):
+		crop_manager.register_farmland(hit_pos)
+	swing_triggered.emit()
+	soil_tilled.emit(hit_pos)
+	interaction_feedback.emit("Tanah dicangkul siap tanam!")
+
+
+func _try_plant_rice_seed() -> void:
+	if not _current_hit.get("hit", false) or chunk_manager == null:
+		return
+	var hit_bid: int = int(_current_hit.get("block_id", _Blocks.UDARA))
+	if not _Blocks.is_farmland(hit_bid) or _current_hit.get("normal", Vector3i.ZERO) != Vector3i.UP:
+		return
+	var plant_pos: Vector3i = _current_hit.block + Vector3i.UP
+	if plant_pos.y <= 0 or plant_pos.y >= _Math.CHUNK_H:
+		return
+	if int(chunk_manager.get_block_world(plant_pos)) != _Blocks.UDARA:
+		return
+	if chunk_manager.set_block_world(plant_pos, _Blocks.PADI_1, true):
+		if crop_manager != null and crop_manager.has_method("register_crop"):
+			crop_manager.register_crop(plant_pos)
+		if inventory != null and inventory.has_method("consume_slot"):
+			inventory.consume_slot(_selected_slot, 1)
+		swing_triggered.emit()
+		block_placed.emit(_Blocks.PADI_1, plant_pos)
+
+
+func _try_scoop_bucket() -> void:
+	if chunk_manager == null:
+		return
+	var liq_hit: Dictionary = _resolve_liquid_hit()
+	if not liq_hit.get("hit", false):
+		return
+	var liq_bid: int = int(liq_hit.get("block_id", _Blocks.UDARA))
+	if liq_bid != _Blocks.AIR and liq_bid != _Blocks.LAVA:
+		return
+	var liq_pos: Vector3i = liq_hit.block
+	if block_meta_store != null and block_meta_store.has_method("get_fluid_level") and int(block_meta_store.get_fluid_level(liq_pos)) > 0:
+		interaction_feedback.emit("Hanya bisa mengambil sumber cairan (bukan aliran)!")
+		return
+	var filled_id: int = _Items.EMBER_AIR if liq_bid == _Blocks.AIR else _Items.EMBER_LAVA
+	if not _replace_selected_single_item(_Items.EMBER_BESI, filled_id):
+		return
+	chunk_manager.set_block_world(liq_pos, _Blocks.UDARA, true)
+	if block_physics != null and block_physics.has_method("on_block_broken"):
+		block_physics.on_block_broken(liq_pos, liq_bid)
+	swing_triggered.emit()
+	fluid_bucket_used.emit(liq_pos, false, liq_bid)
+
+
+func _try_pour_bucket(bucket_id: int) -> void:
+	if not _current_hit.get("hit", false) or chunk_manager == null:
+		return
+	var normal: Vector3i = _current_hit.get("normal", Vector3i.ZERO)
+	if normal == Vector3i.ZERO:
+		return
+	var place_pos: Vector3i = _current_hit.block + normal
+	if place_pos.y <= 0 or place_pos.y >= _Math.CHUNK_H:
+		return
+	var existing: int = int(chunk_manager.get_block_world(place_pos))
+	if existing != _Blocks.UDARA and not _Blocks.is_liquid(existing) and not _Blocks.is_washable_plant(existing):
+		return
+	if not _replace_selected_single_item(bucket_id, _Items.EMBER_BESI):
+		return
+	var is_creative: bool = inventory != null and bool(inventory.creative_mode)
+	if _Blocks.is_washable_plant(existing):
+		if crop_manager != null and crop_manager.has_method("remove_at") and (_Blocks.is_crop(existing) or _Blocks.is_farmland(existing)):
+			crop_manager.remove_at(place_pos)
+		if not is_creative:
+			_emit_survival_drops_for_block(place_pos, existing, 1)
+	var liq_id: int = _Blocks.AIR if bucket_id == _Items.EMBER_AIR else _Blocks.LAVA
+	if block_meta_store != null and block_meta_store.has_method("remove_fluid"):
+		block_meta_store.remove_fluid(place_pos)
+	chunk_manager.set_block_world(place_pos, liq_id, true)
+	if chunk_manager.has_method("mark_block_visual_dirty"):
+		chunk_manager.mark_block_visual_dirty(place_pos, true)
+	if block_physics != null and block_physics.has_method("on_block_placed"):
+		block_physics.on_block_placed(place_pos, liq_id)
+	swing_triggered.emit()
+	fluid_bucket_used.emit(place_pos, true, liq_id)
 
 
 func _try_eat_selected() -> bool:
@@ -834,6 +1087,28 @@ func _try_interact() -> void:
 				interaction_feedback.emit("Tidak bisa tidur, ada monster di dekatmu!")
 				return
 			sleep_requested.emit(hit_pos)
+			return
+		if hit_bid == _Blocks.PINTU_KAYU:
+			swing_triggered.emit()
+			if block_meta_store != null and block_meta_store.has_method("toggle_door"):
+				if not block_meta_store.has_door(hit_pos):
+					var facing: int = _compute_cardinal_facing()
+					var above_pos: Vector3i = hit_pos + Vector3i.UP
+					var below_pos: Vector3i = hit_pos + Vector3i.DOWN
+					if chunk_manager != null and above_pos.y < _Math.CHUNK_H and int(chunk_manager.get_block_world(above_pos)) == _Blocks.PINTU_KAYU:
+						block_meta_store.set_door(hit_pos, false, facing, false)
+						block_meta_store.set_door(above_pos, false, facing, true)
+					elif chunk_manager != null and below_pos.y >= 0 and int(chunk_manager.get_block_world(below_pos)) == _Blocks.PINTU_KAYU:
+						block_meta_store.set_door(below_pos, false, facing, false)
+						block_meta_store.set_door(hit_pos, false, facing, true)
+					else:
+						block_meta_store.set_door(hit_pos, false, facing, false)
+				var res: Dictionary = block_meta_store.toggle_door(hit_pos)
+				if chunk_manager != null and chunk_manager.has_method("mark_block_visual_dirty"):
+					for p in res.get("positions", [hit_pos]):
+						chunk_manager.mark_block_visual_dirty(p as Vector3i, true)
+				door_toggled.emit(hit_pos, bool(res.get("open", false)))
+			station_interacted.emit(hit_pos, "door")
 			return
 		if hit_bid == _Blocks.API_UNGGUN:
 			swing_triggered.emit()

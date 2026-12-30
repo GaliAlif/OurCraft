@@ -1017,3 +1017,389 @@ func test_rmb_try_place_eats_daging_panggang_and_restores_hunger() -> String:
 	if left_raw != 0 or hunger_after_raw <= hunger_before_raw:
 		return "RMB _try_place() failed to eat DAGING_MENTAH (left=%d, hunger=%.1f)" % [left_raw, hunger_after_raw]
 	return "OK"
+
+
+func test_v14_door_placement_headroom_toggle_paired_break_and_open_melee() -> String:
+	var _BlockMeta := preload("res://scripts/world/block_meta_store.gd")
+	var _BlockPhysics := preload("res://scripts/world/block_physics.gd")
+	var _MobMgr := preload("res://scripts/entities/mob_manager.gd")
+	var _MobReg := preload("res://scripts/entities/mob_registry.gd")
+
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	cm.render_distance = 3
+	var meta := _BlockMeta.new()
+	var phys := _BlockPhysics.new()
+	var inv := _Inventory.new()
+	var mobs: Node3D = _MobMgr.new()
+	var cam := Camera3D.new()
+	var inter := InteractorScript.new()
+
+	cm.block_meta_store = meta
+	phys.chunk_manager = cm
+	phys.block_meta_store = meta
+	mobs.chunk_manager = cm
+	mobs.auto_spawn_enabled = false
+	inter.chunk_manager = cm
+	inter.set("block_meta_store", meta)
+	inter.block_physics = phys
+	inter.inventory = inv
+	inter.mob_manager = mobs
+	inter.camera = cam
+
+	add_child(cm); add_child(meta); add_child(phys); add_child(inv); add_child(mobs); add_child(cam); add_child(inter)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+	cm.ensure_chunk_sync(Vector2i(0, -1))
+
+	for x in range(-1, 2):
+		for z in range(-4, 2):
+			cm.set_block_world(Vector3i(x, 9, z), _Blocks.BATU)
+			for y in range(10, 14):
+				cm.set_block_world(Vector3i(x, y, z), _Blocks.UDARA)
+
+	var feedbacks: Array[String] = []
+	var door_events: Array = []
+	inter.interaction_feedback.connect(func(m: String) -> void: feedbacks.append(m))
+	if inter.has_signal("door_toggled"):
+		inter.connect("door_toggled", func(p: Vector3i, o: bool) -> void: door_events.append([p, o]))
+
+	# 1. Blocked headroom (1-block gap under BATU ceiling at y=11): must reject without consuming door.
+	cm.set_block_world(Vector3i(0, 11, -2), _Blocks.BATU)
+	inv.add_item(_Blocks.PINTU_KAYU, 2)
+	inter._select_slot(0)
+	cam.position = Vector3(0.0, 11.5, 0.0)
+	cam.rotation = Vector3.ZERO
+	inter._current_hit = {"hit": true, "block": Vector3i(0, 9, -2), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var blocked_bottom: int = cm.get_block_world(Vector3i(0, 10, -2))
+	var doors_after_blocked: int = inv.count_item(_Blocks.PINTU_KAYU)
+
+	# 2. Clear 2-block headroom: places both (0,10,-2) and (0,11,-2), consumes 1 door.
+	cm.set_block_world(Vector3i(0, 11, -2), _Blocks.UDARA)
+	inter._try_place()
+	var bot_bid: int = cm.get_block_world(Vector3i(0, 10, -2))
+	var top_bid: int = cm.get_block_world(Vector3i(0, 11, -2))
+	var doors_after_place: int = inv.count_item(_Blocks.PINTU_KAYU)
+	var meta_closed: bool = meta.has_door(Vector3i(0, 10, -2)) and meta.has_door(Vector3i(0, 11, -2)) and not meta.is_door_open(Vector3i(0, 10, -2))
+
+	# 3. Prompt & melee occlusion when CLOSED vs pass-through when OPEN.
+	inter._current_hit = {"hit": true, "block": Vector3i(0, 11, -2), "normal": Vector3i.BACK, "block_id": _Blocks.PINTU_KAYU}
+	var prompt_closed: String = inter.get_interact_prompt()
+
+	var mob_id: int = mobs.spawn_mob(_MobReg.HANTU_RIMBA, Vector3(0.0, 10.0, -3.0))
+	inv.add_item(_Items.TOMBAK_BESI, 1)
+	inter._select_slot(1)
+	inter.set("_melee_cd", 0.0)
+	var hit_closed: bool = inter.try_attack_mob()
+
+	# Toggle OPEN via F on top half -> both halves open, melee hits through open door!
+	inter._try_interact()
+	var meta_opened: bool = meta.is_door_open(Vector3i(0, 10, -2)) and meta.is_door_open(Vector3i(0, 11, -2))
+	var prompt_open: String = inter.get_interact_prompt()
+	inter.set("_melee_cd", 0.0)
+	var hit_open: bool = inter.try_attack_mob()
+	var mob_hp_after_open: float = float(mobs.get_mob_state(mob_id).get("hp", -1.0))
+
+	# Toggle CLOSED again -> melee blocked again.
+	inter._try_interact()
+	inter.set("_melee_cd", 0.0)
+	var hit_reclosed: bool = inter.try_attack_mob()
+
+	# 4. Breaking top half clears BOTH halves and drops exactly 1x PINTU_KAYU.
+	inter._complete_break(Vector3i(0, 11, -2), _Blocks.PINTU_KAYU)
+	var bot_after_break: int = cm.get_block_world(Vector3i(0, 10, -2))
+	var top_after_break: int = cm.get_block_world(Vector3i(0, 11, -2))
+	var meta_cleared: bool = not meta.has_door(Vector3i(0, 10, -2)) and not meta.has_door(Vector3i(0, 11, -2))
+	var doors_after_break: int = inv.count_item(_Blocks.PINTU_KAYU)
+
+	inter.queue_free(); cam.queue_free(); mobs.queue_free(); inv.queue_free(); phys.queue_free(); meta.queue_free(); cm.queue_free()
+
+	if blocked_bottom != _Blocks.UDARA or doors_after_blocked != 2 or feedbacks.is_empty():
+		return "Blocked door placement must fail without consuming item (bot=%d doors=%d fb=%s)" % [blocked_bottom, doors_after_blocked, str(feedbacks)]
+	if bot_bid != _Blocks.PINTU_KAYU or top_bid != _Blocks.PINTU_KAYU or doors_after_place != 1 or not meta_closed:
+		return "2-block door placement failed (bot=%d top=%d doors=%d meta=%s)" % [bot_bid, top_bid, doors_after_place, str(meta_closed)]
+	if prompt_closed != "[F] Buka Pintu" or prompt_open != "[F] Tutup Pintu":
+		return "Door prompt mismatch (closed='%s', open='%s')" % [prompt_closed, prompt_open]
+	if hit_closed or not meta_opened or not hit_open or not is_equal_approx(mob_hp_after_open, 17.0) or hit_reclosed:
+		return "Door melee pass-through failed (hit_closed=%s opened=%s hit_open=%s hp=%.1f hit_reclosed=%s)" % [str(hit_closed), str(meta_opened), str(hit_open), mob_hp_after_open, str(hit_reclosed)]
+	if door_events.size() != 2 or door_events[0] != [Vector3i(0, 11, -2), true] or door_events[1] != [Vector3i(0, 11, -2), false]:
+		return "door_toggled signal mismatch: %s" % str(door_events)
+	if bot_after_break != _Blocks.UDARA or top_after_break != _Blocks.UDARA or not meta_cleared or doors_after_break != 2:
+		return "Paired door break failed (bot=%d top=%d cleared=%s doors=%d)" % [bot_after_break, top_after_break, str(meta_cleared), doors_after_break]
+	return "OK"
+
+
+func test_v14_hoe_till_seed_plant_and_padi3_harvest_drops() -> String:
+	var _BlockMeta := preload("res://scripts/world/block_meta_store.gd")
+	var _CropMgr := preload("res://scripts/world/crop_manager.gd")
+
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	var meta := _BlockMeta.new()
+	var crop := _CropMgr.new()
+	var inv := _Inventory.new()
+	var inter := InteractorScript.new()
+
+	cm.block_meta_store = meta
+	crop.chunk_manager = cm
+	crop.block_meta_store = meta
+	inter.chunk_manager = cm
+	inter.set("block_meta_store", meta)
+	inter.set("crop_manager", crop)
+	inter.inventory = inv
+
+	add_child(cm); add_child(meta); add_child(crop); add_child(inv); add_child(inter)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+
+	for x in range(3, 8):
+		for z in range(3, 6):
+			cm.set_block_world(Vector3i(x, 28, z), _Blocks.BATU)
+			cm.set_block_world(Vector3i(x, 29, z), _Blocks.TANAH)
+			cm.set_block_world(Vector3i(x, 30, z), _Blocks.UDARA)
+
+	var tilled_events: Array[Vector3i] = []
+	if inter.has_signal("soil_tilled"):
+		inter.connect("soil_tilled", func(p: Vector3i) -> void: tilled_events.append(p))
+
+	# 1. Hoe tilling rejected when solid block is above soil.
+	inv.add_item(_Items.CANGKUL_KAYU, 1)
+	inter._select_slot(0)
+	cm.set_block_world(Vector3i(4, 30, 4), _Blocks.BATU)
+	inter._current_hit = {"hit": true, "block": Vector3i(4, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.TANAH}
+	inter._try_place()
+	var blocked_soil: int = cm.get_block_world(Vector3i(4, 29, 4))
+
+	# 2. Clear above -> tills into dry TANAH_GARAPAN; near water -> TANAH_GARAPAN_BASAH.
+	cm.set_block_world(Vector3i(4, 30, 4), _Blocks.UDARA)
+	inter._try_place()
+	var dry_soil: int = cm.get_block_world(Vector3i(4, 29, 4))
+
+	cm.set_block_world(Vector3i(6, 29, 4), _Blocks.AIR)
+	cm.set_block_world(Vector3i(5, 29, 4), _Blocks.RUMPUT)
+	inter._current_hit = {"hit": true, "block": Vector3i(5, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.RUMPUT}
+	inter._try_place()
+	var wet_soil: int = cm.get_block_world(Vector3i(5, 29, 4))
+	var tracked_after_till: int = crop.get_tracked_count()
+
+	# 3. Plant BIBIT_PADI on farmland -> places PADI_1, consumes 1 seed, registers crop.
+	inv.add_item(_Items.BIBIT_PADI, 3)
+	inter._select_slot(1)
+	inter._current_hit = {"hit": true, "block": Vector3i(5, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.TANAH_GARAPAN_BASAH}
+	inter._try_place()
+	var planted_bid: int = cm.get_block_world(Vector3i(5, 30, 4))
+	var seeds_after_plant: int = inv.count_item(_Items.BIBIT_PADI)
+
+	# 4. Break PADI_3 -> drops 2..3 PADI_LIAR + 1..2 BIBIT_PADI, NEVER PADI_3.
+	inv.clear_all()
+	cm.set_block_world(Vector3i(5, 30, 4), _Blocks.PADI_3)
+	inter._complete_break(Vector3i(5, 30, 4), _Blocks.PADI_3)
+	var rice_dropped: int = inv.count_item(_Blocks.PADI_LIAR)
+	var seeds_from_padi3: int = inv.count_item(_Items.BIBIT_PADI)
+	var raw_padi3_dropped: int = inv.count_item(_Blocks.PADI_3)
+
+	# 5. Break PADI_1 -> drops 1 BIBIT_PADI, NEVER PADI_1; break TANAH_GARAPAN -> drops 1 TANAH.
+	inv.clear_all()
+	cm.set_block_world(Vector3i(4, 30, 4), _Blocks.PADI_1)
+	inter._complete_break(Vector3i(4, 30, 4), _Blocks.PADI_1)
+	var seeds_from_padi1: int = inv.count_item(_Items.BIBIT_PADI)
+	var raw_padi1_dropped: int = inv.count_item(_Blocks.PADI_1)
+
+	inv.clear_all()
+	inter._complete_break(Vector3i(4, 29, 4), _Blocks.TANAH_GARAPAN)
+	var dirt_from_farm: int = inv.count_item(_Blocks.TANAH)
+	var raw_farm_dropped: int = inv.count_item(_Blocks.TANAH_GARAPAN)
+
+	inter.queue_free(); inv.queue_free(); crop.queue_free(); meta.queue_free(); cm.queue_free()
+
+	if blocked_soil != _Blocks.TANAH:
+		return "Hoe tilling must be rejected when block above is non-air (got %d)" % blocked_soil
+	if dry_soil != _Blocks.TANAH_GARAPAN or wet_soil != _Blocks.TANAH_GARAPAN_BASAH or tilled_events.size() != 2 or tracked_after_till < 2:
+		return "Hoe tilling failed (dry=%d wet=%d events=%s tracked=%d)" % [dry_soil, wet_soil, str(tilled_events), tracked_after_till]
+	if planted_bid != _Blocks.PADI_1 or seeds_after_plant != 2:
+		return "BIBIT_PADI planting failed (bid=%d seeds_left=%d)" % [planted_bid, seeds_after_plant]
+	if rice_dropped < 2 or rice_dropped > 3 or seeds_from_padi3 < 1 or seeds_from_padi3 > 2 or raw_padi3_dropped != 0:
+		return "PADI_3 harvest drops invalid (rice=%d seeds=%d raw=%d)" % [rice_dropped, seeds_from_padi3, raw_padi3_dropped]
+	if seeds_from_padi1 != 1 or raw_padi1_dropped != 0:
+		return "PADI_1 break drops invalid (seeds=%d raw=%d)" % [seeds_from_padi1, raw_padi1_dropped]
+	if dirt_from_farm != 1 or raw_farm_dropped != 0:
+		return "TANAH_GARAPAN break drops invalid (tanah=%d raw=%d)" % [dirt_from_farm, raw_farm_dropped]
+	return "OK"
+
+
+func test_v14_bucket_scoops_source_rejects_flowing_and_pours_fluid() -> String:
+	var _BlockMeta := preload("res://scripts/world/block_meta_store.gd")
+	var _BlockPhysics := preload("res://scripts/world/block_physics.gd")
+
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	var meta := _BlockMeta.new()
+	var phys := _BlockPhysics.new()
+	var inv := _Inventory.new()
+	var inter := InteractorScript.new()
+
+	cm.block_meta_store = meta
+	phys.chunk_manager = cm
+	phys.block_meta_store = meta
+	inter.chunk_manager = cm
+	inter.set("block_meta_store", meta)
+	inter.block_physics = phys
+	inter.inventory = inv
+
+	add_child(cm); add_child(meta); add_child(phys); add_child(inv); add_child(inter)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+
+	for x in range(3, 10):
+		for z in range(3, 6):
+			cm.set_block_world(Vector3i(x, 29, z), _Blocks.BATU)
+			cm.set_block_world(Vector3i(x, 30, z), _Blocks.UDARA)
+
+	var bucket_events: Array = []
+	if inter.has_signal("fluid_bucket_used"):
+		inter.connect("fluid_bucket_used", func(p: Vector3i, pour: bool, lid: int) -> void:
+			bucket_events.append([p, pour, lid])
+		)
+
+	# 1. Flowing water (level > 0) MUST be rejected by EMBER_BESI.
+	inv.add_item(_Items.EMBER_BESI, 1)
+	inter._select_slot(0)
+	var water_pos := Vector3i(4, 30, 4)
+	cm.set_block_world(water_pos, _Blocks.AIR)
+	meta.set_fluid_level(water_pos, 2)
+	inter._current_hit = {"hit": false}
+	inter._current_liquid_hit = {"hit": true, "block": water_pos, "block_id": _Blocks.AIR}
+	inter._try_place()
+	var still_flowing: int = cm.get_block_world(water_pos)
+	var slot_after_flowing: int = int(inv.get_slot(0).block_id)
+
+	# 2. Source water (level == 0) is scooped -> UDARA + EMBER_AIR.
+	meta.set_fluid_level(water_pos, 0)
+	inter._try_place()
+	var after_scoop_water: int = cm.get_block_world(water_pos)
+	var slot_after_scoop_water: int = int(inv.get_slot(0).block_id)
+
+	# 3. Pour EMBER_AIR onto BATU -> AIR source (level == 0), EMBER_BESI, wakes BlockPhysics!
+	phys.clear_queues()
+	var pour_water_pos := Vector3i(6, 30, 4)
+	inter._current_liquid_hit = {"hit": false}
+	inter._current_hit = {"hit": true, "block": Vector3i(6, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var poured_water: int = cm.get_block_world(pour_water_pos)
+	var poured_water_lvl: int = meta.get_fluid_level(pour_water_pos)
+	var slot_after_pour_water: int = int(inv.get_slot(0).block_id)
+	var pending_after_water: int = phys.get_pending_fluid_count()
+
+	# 4. Scoop & pour LAVA via EMBER_LAVA.
+	var lava_pos := Vector3i(8, 30, 4)
+	cm.set_block_world(lava_pos, _Blocks.LAVA)
+	meta.set_fluid_level(lava_pos, 0)
+	inter._current_hit = {"hit": false}
+	inter._current_liquid_hit = {"hit": true, "block": lava_pos, "block_id": _Blocks.LAVA}
+	inter._try_place()
+	var after_scoop_lava: int = cm.get_block_world(lava_pos)
+	var slot_after_scoop_lava: int = int(inv.get_slot(0).block_id)
+
+	phys.clear_queues()
+	inter._current_liquid_hit = {"hit": false}
+	inter._current_hit = {"hit": true, "block": Vector3i(8, 29, 4), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var poured_lava: int = cm.get_block_world(lava_pos)
+	var poured_lava_lvl: int = meta.get_fluid_level(lava_pos)
+	var slot_after_pour_lava: int = int(inv.get_slot(0).block_id)
+	var pending_after_lava: int = phys.get_pending_fluid_count()
+
+	inter.queue_free(); inv.queue_free(); phys.queue_free(); meta.queue_free(); cm.queue_free()
+
+	if still_flowing != _Blocks.AIR or slot_after_flowing != _Items.EMBER_BESI:
+		return "Bucket must reject flowing fluid (bid=%d slot=%d)" % [still_flowing, slot_after_flowing]
+	if after_scoop_water != _Blocks.UDARA or slot_after_scoop_water != _Items.EMBER_AIR:
+		return "Bucket scoop source AIR failed (bid=%d slot=%d)" % [after_scoop_water, slot_after_scoop_water]
+	if poured_water != _Blocks.AIR or poured_water_lvl != 0 or slot_after_pour_water != _Items.EMBER_BESI or pending_after_water <= 0:
+		return "Bucket pour EMBER_AIR failed (bid=%d lvl=%d slot=%d pending=%d)" % [poured_water, poured_water_lvl, slot_after_pour_water, pending_after_water]
+	if after_scoop_lava != _Blocks.UDARA or slot_after_scoop_lava != _Items.EMBER_LAVA:
+		return "Bucket scoop source LAVA failed (bid=%d slot=%d)" % [after_scoop_lava, slot_after_scoop_lava]
+	if poured_lava != _Blocks.LAVA or poured_lava_lvl != 0 or slot_after_pour_lava != _Items.EMBER_BESI or pending_after_lava <= 0:
+		return "Bucket pour EMBER_LAVA failed (bid=%d lvl=%d slot=%d pending=%d)" % [poured_lava, poured_lava_lvl, slot_after_pour_lava, pending_after_lava]
+	if bucket_events.size() != 4:
+		return "Expected 4 fluid_bucket_used events, got %s" % str(bucket_events)
+	return "OK"
+
+
+func test_v14_directional_blocks_and_sapling_placement() -> String:
+	var _BlockMeta := preload("res://scripts/world/block_meta_store.gd")
+	var _CropMgr := preload("res://scripts/world/crop_manager.gd")
+
+	var cm := _ChunkMgr.new()
+	cm.world_seed = 1337
+	var meta := _BlockMeta.new()
+	var crop := _CropMgr.new()
+	var inv := _Inventory.new()
+	var cam := Camera3D.new()
+	var inter := InteractorScript.new()
+
+	cm.block_meta_store = meta
+	crop.chunk_manager = cm
+	crop.block_meta_store = meta
+	inter.chunk_manager = cm
+	inter.set("block_meta_store", meta)
+	inter.set("crop_manager", crop)
+	inter.inventory = inv
+	inter.camera = cam
+
+	add_child(cm); add_child(meta); add_child(crop); add_child(inv); add_child(cam); add_child(inter)
+	cm.ensure_chunk_sync(Vector2i(0, 0))
+
+	for x in range(2, 8):
+		for z in range(2, 6):
+			cm.set_block_world(Vector3i(x, 29, z), _Blocks.BATU)
+			cm.set_block_world(Vector3i(x, 30, z), _Blocks.UDARA)
+
+	# 1. TANGGA_BLOK uses camera cardinal facing (+X -> 2).
+	cam.rotation = Vector3(0.0, -PI * 0.5, 0.0) # -basis.z points +X
+	inv.add_item(_Blocks.TANGGA_BLOK, 1)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": Vector3i(3, 29, 3), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var stair_facing: int = meta.get_facing(Vector3i(3, 30, 3), -1)
+
+	# 2. TANGGA_BAMBU uses wall-attached normal (normal (0,0,-1) -> 0).
+	inv.clear_all()
+	inv.add_item(_Blocks.TANGGA_BAMBU, 1)
+	inter._select_slot(0)
+	cm.set_block_world(Vector3i(4, 30, 4), _Blocks.BATU)
+	inter._current_hit = {"hit": true, "block": Vector3i(4, 30, 4), "normal": Vector3i(0, 0, -1), "block_id": _Blocks.BATU}
+	inter._try_place()
+	var ladder_facing: int = meta.get_facing(Vector3i(4, 30, 3), -1)
+
+	# 3. BIBIT_POHON rejected on BATU, accepted on RUMPUT & registered.
+	inv.clear_all()
+	inv.add_item(_Blocks.BIBIT_POHON, 2)
+	inter._select_slot(0)
+	inter._current_hit = {"hit": true, "block": Vector3i(5, 29, 3), "normal": Vector3i.UP, "block_id": _Blocks.BATU}
+	inter._try_place()
+	var sap_on_stone: int = cm.get_block_world(Vector3i(5, 30, 3))
+	cm.set_block_world(Vector3i(5, 29, 3), _Blocks.RUMPUT)
+	inter._current_hit = {"hit": true, "block": Vector3i(5, 29, 3), "normal": Vector3i.UP, "block_id": _Blocks.RUMPUT}
+	inter._try_place()
+	var sap_on_grass: int = cm.get_block_world(Vector3i(5, 30, 3))
+	var sap_tracked: int = crop.get_tracked_count()
+
+	# 4. DAUN_TROPIS has 12% chance to drop BIBIT_POHON over 60 breaks.
+	inv.clear_all()
+	inter._rng.seed = 99
+	for i in range(60):
+		var lp := Vector3i(2 + (i % 5), 31 + int(i / 5), 2)
+		cm.set_block_world(lp, _Blocks.DAUN_TROPIS)
+		inter._complete_break(lp, _Blocks.DAUN_TROPIS)
+	var sapling_drops: int = inv.count_item(_Blocks.BIBIT_POHON)
+
+	inter.queue_free(); cam.queue_free(); inv.queue_free(); crop.queue_free(); meta.queue_free(); cm.queue_free()
+
+	if stair_facing != 2:
+		return "Expected TANGGA_BLOK facing 2 (+X), got %d" % stair_facing
+	if ladder_facing != 0:
+		return "Expected TANGGA_BAMBU facing 0 for normal (0,0,-1), got %d" % ladder_facing
+	if sap_on_stone != _Blocks.UDARA or sap_on_grass != _Blocks.BIBIT_POHON or sap_tracked != 1:
+		return "Sapling placement failed (stone=%d grass=%d tracked=%d)" % [sap_on_stone, sap_on_grass, sap_tracked]
+	if sapling_drops <= 0 or sapling_drops >= 60:
+		return "Expected probabilistic BIBIT_POHON drops from DAUN_TROPIS, got %d/60" % sapling_drops
+	return "OK"
