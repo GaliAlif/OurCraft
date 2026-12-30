@@ -1,7 +1,9 @@
 extends Node
 
 const BlockRegistryScript := preload("res://scripts/core/block_registry.gd")
+const ItemCatalogScript := preload("res://scripts/core/item_catalog.gd")
 const ChunkManagerScript := preload("res://scripts/world/chunk_manager.gd")
+const BlockMetaStoreScript := preload("res://scripts/world/block_meta_store.gd")
 const BlockPhysicsScript := preload("res://scripts/world/block_physics.gd")
 
 
@@ -294,4 +296,254 @@ func test_breaking_ground_under_torch_and_dry_bush_collapses_and_harvests() -> S
 		return "expected 1 OBOR_BAMBU harvested, got %d" % torch_drops
 	if bush_drops != 1:
 		return "expected 1 SEMAK_KERING harvested, got %d" % bush_drops
+	return "OK"
+
+
+func _setup_fluid_world() -> Array:
+	var store: Node = BlockMetaStoreScript.new()
+	add_child(store)
+	var cm: Node3D = ChunkManagerScript.new()
+	cm.world_seed = 1337
+	cm.render_distance = 3
+	cm.block_meta_store = store
+	add_child(cm)
+	cm.initialize_spawn()
+	# Flat stone floor at y=61 and clean UDARA at y=62..66 across (-4..15, -1..15)
+	for z in range(-1, 16):
+		for x in range(-4, 16):
+			cm.set_block_world(Vector3i(x, 61, z), BlockRegistryScript.BATU)
+			for y in range(62, 67):
+				cm.set_block_world(Vector3i(x, y, z), BlockRegistryScript.UDARA)
+	var bp: Node = BlockPhysicsScript.new()
+	bp.chunk_manager = cm
+	bp.block_meta_store = store
+	add_child(bp)
+	return [cm, bp, store]
+
+
+func test_water_and_lava_spread_respects_max_distance_and_step_cap() -> String:
+	var triple := _setup_fluid_world()
+	var cm: Node3D = triple[0]
+	var bp: Node = triple[1]
+	var store: Node = triple[2]
+
+	# Place water source at (4, 62, 7) on flat stone floor
+	var water_src := Vector3i(4, 62, 7)
+	cm.set_block_world(water_src, BlockRegistryScript.AIR)
+	store.set_fluid_level(water_src, 0)
+	bp.on_block_placed(water_src, BlockRegistryScript.AIR)
+
+	var guard: int = 0
+	var max_step_changes: int = 0
+	while bp.get_pending_fluid_count() > 0 and guard < 60:
+		var ch: int = bp.step_fluid_tick(BlockRegistryScript.AIR)
+		max_step_changes = maxi(max_step_changes, ch)
+		guard += 1
+
+	var msg: String = "OK"
+	if guard >= 60:
+		msg = "water spread did not settle within 60 ticks"
+	elif max_step_changes > BlockPhysicsScript.FLUID_STEPS_PER_TICK:
+		msg = "step_fluid_tick exceeded FLUID_STEPS_PER_TICK: %d" % max_step_changes
+	else:
+		for dist in range(1, 8):
+			var p := Vector3i(4 + dist, 62, 7)
+			if cm.get_block_world(p) != BlockRegistryScript.AIR:
+				msg = "expected water at Manhattan dist %d (%s)" % [dist, str(p)]
+				break
+			if store.get_fluid_level(p) != dist:
+				msg = "expected water level %d at dist %d, got %d" % [dist, dist, store.get_fluid_level(p)]
+				break
+		if msg == "OK" and cm.get_block_world(Vector3i(4 + 8, 62, 7)) != BlockRegistryScript.UDARA:
+			msg = "water spread beyond max distance 7 to dist 8"
+
+	if msg == "OK":
+		# Test lava max distance 3 (and NOT 4) in separate area
+		for z in range(2, 12):
+			for x in range(0, 14):
+				cm.set_block_world(Vector3i(x, 62, z), BlockRegistryScript.UDARA)
+		bp.clear_queues()
+		var lava_src := Vector3i(4, 62, 7)
+		cm.set_block_world(lava_src, BlockRegistryScript.LAVA)
+		store.set_fluid_level(lava_src, 0)
+		bp.on_block_placed(lava_src, BlockRegistryScript.LAVA)
+
+		var lguard: int = 0
+		while bp.get_pending_fluid_count() > 0 and lguard < 30:
+			bp.step_fluid_tick(BlockRegistryScript.LAVA)
+			lguard += 1
+
+		for dist in range(1, 4):
+			var lp := Vector3i(4 + dist, 62, 7)
+			if cm.get_block_world(lp) != BlockRegistryScript.LAVA:
+				msg = "expected lava at dist %d" % dist
+				break
+			if store.get_fluid_level(lp) != dist:
+				msg = "expected lava level %d at dist %d, got %d" % [dist, dist, store.get_fluid_level(lp)]
+				break
+		if msg == "OK" and cm.get_block_world(Vector3i(4 + 4, 62, 7)) != BlockRegistryScript.UDARA:
+			msg = "lava spread beyond max distance 3 to dist 4"
+
+	if msg == "OK":
+		# Verify single step_fluid_tick never pops more than FLUID_STEPS_PER_TICK (24)
+		for z in range(2, 12):
+			for x in range(0, 14):
+				cm.set_block_world(Vector3i(x, 62, z), BlockRegistryScript.UDARA)
+		bp.clear_queues()
+		for i in range(30):
+			var sx: int = 1 + (i % 10)
+			var sz: int = 2 + (i / 10) * 2
+			var sp := Vector3i(sx, 62, sz)
+			cm.set_block_world(sp, BlockRegistryScript.AIR)
+			store.set_fluid_level(sp, 0)
+			bp.enqueue_fluid(sp, BlockRegistryScript.AIR)
+		var before_cnt: int = bp.get_pending_fluid_count()
+		bp.step_fluid_tick(BlockRegistryScript.AIR)
+		# Even with enqueued neighbors, at least (30 - 24) = 6 original sources remain + new neighbors
+		if before_cnt != 30:
+			msg = "expected 30 queued sources before cap test, got %d" % before_cnt
+		elif bp.get_pending_fluid_count() < 6:
+			msg = "step_fluid_tick processed more than FLUID_STEPS_PER_TICK (24)"
+		elif cm.get_block_world(Vector3i(11, 62, 6)) != BlockRegistryScript.UDARA:
+			msg = "step_fluid_tick popped beyond FLUID_STEPS_PER_TICK (source #30 at (10,62,6) already spread)"
+
+	bp.queue_free()
+	cm.queue_free()
+	store.queue_free()
+	return msg
+
+
+func test_fluid_dries_up_when_source_removed_and_respects_unloaded_chunks() -> String:
+	var triple := _setup_fluid_world()
+	var cm: Node3D = triple[0]
+	var bp: Node = triple[1]
+	var store: Node = triple[2]
+
+	var src := Vector3i(4, 62, 7)
+	cm.set_block_world(src, BlockRegistryScript.AIR)
+	store.set_fluid_level(src, 0)
+	bp.on_block_placed(src, BlockRegistryScript.AIR)
+
+	var guard: int = 0
+	while bp.get_pending_fluid_count() > 0 and guard < 60:
+		bp.step_fluid_tick(BlockRegistryScript.AIR)
+		guard += 1
+
+	# Remove source and notify BlockPhysics
+	cm.set_block_world(src, BlockRegistryScript.UDARA)
+	bp.on_block_broken(src, BlockRegistryScript.AIR)
+
+	var dry_guard: int = 0
+	while bp.get_pending_fluid_count() > 0 and dry_guard < 120:
+		bp.step_fluid_tick(BlockRegistryScript.AIR)
+		dry_guard += 1
+
+	var msg: String = "OK"
+	if bp.get_pending_fluid_count() != 0:
+		msg = "fluid decay did not finish within 120 ticks (%d pending)" % bp.get_pending_fluid_count()
+	else:
+		for z in range(0, 15):
+			for x in range(-3, 13):
+				var p := Vector3i(x, 62, z)
+				if cm.get_block_world(p) != BlockRegistryScript.UDARA:
+					msg = "fluid cell did not dry up at %s (got %d)" % [str(p), cm.get_block_world(p)]
+					break
+				if store.get_fluid_level(p) != 0:
+					msg = "leftover fluid meta at %s (level %d)" % [str(p), store.get_fluid_level(p)]
+					break
+			if msg != "OK":
+				break
+
+	if msg == "OK":
+		# Review Focus #3: unload chunk (1, 0) while keeping chunk (0, 0) loaded.
+		# With render_distance = 3 (keep_r = 4), viewer at (-4, 0) keeps (0,0) (dist_sq=16) and unloads (1,0) (dist_sq=25).
+		cm.update_viewer_position(Vector3(-56.0, 64.0, 8.0))
+		cm.unload_far_chunks_now()
+		var edge := Vector3i(15, 62, 7)
+		var outside := Vector3i(16, 62, 7)
+		if not cm.is_chunk_loaded_at(edge) or cm.is_chunk_loaded_at(outside):
+			msg = "precondition failed: edge loaded=%s outside loaded=%s" % [str(cm.is_chunk_loaded_at(edge)), str(cm.is_chunk_loaded_at(outside))]
+		else:
+			cm.set_block_world(edge, BlockRegistryScript.AIR)
+			store.set_fluid_level(edge, 0)
+			bp.on_block_placed(edge, BlockRegistryScript.AIR)
+			var edge_guard: int = 0
+			while bp.get_pending_fluid_count() > 0 and edge_guard < 40:
+				bp.step_fluid_tick(BlockRegistryScript.AIR)
+				edge_guard += 1
+			if cm.is_chunk_loaded_at(outside):
+				msg = "fluid tick loaded unloaded chunk (1,0)"
+			elif cm.get_block_world(outside) != BlockRegistryScript.UDARA or store.get_fluid_level(outside) != 0:
+				msg = "fluid mutated unloaded cell at (16, 62, 7)"
+			elif cm.get_block_world(Vector3i(14, 62, 7)) != BlockRegistryScript.AIR:
+				msg = "water at chunk edge failed to spread inward to (14, 62, 7)"
+
+	bp.queue_free()
+	cm.queue_free()
+	store.queue_free()
+	return msg
+
+
+func test_water_lava_reaction_obsidian_vs_stone_and_plant_wash() -> String:
+	var triple := _setup_fluid_world()
+	var cm: Node3D = triple[0]
+	var bp: Node = triple[1]
+	var store: Node = triple[2]
+
+	var harvested: Dictionary = {}
+	bp.blocks_harvested.connect(func(bid: int, cnt: int) -> void:
+		harvested[bid] = int(harvested.get(bid, 0)) + cnt
+	)
+
+	# Case 1: Water flowing into lava source (level == 0) produces OBSIDIAN
+	var w1 := Vector3i(4, 62, 5)
+	var lava_src := Vector3i(5, 62, 5)
+	cm.set_block_world(w1, BlockRegistryScript.AIR)
+	store.set_fluid_level(w1, 0)
+	cm.set_block_world(lava_src, BlockRegistryScript.LAVA)
+	store.set_fluid_level(lava_src, 0)
+	bp.enqueue_fluid(w1, BlockRegistryScript.AIR)
+	bp.step_fluid_tick(BlockRegistryScript.AIR)
+
+	# Case 2: Water flowing into flowing lava (level == 1) produces BATU
+	var w2 := Vector3i(4, 62, 9)
+	var lava_flow := Vector3i(5, 62, 9)
+	cm.set_block_world(w2, BlockRegistryScript.AIR)
+	store.set_fluid_level(w2, 0)
+	cm.set_block_world(lava_flow, BlockRegistryScript.LAVA)
+	store.set_fluid_level(lava_flow, 1)
+	bp.enqueue_fluid(w2, BlockRegistryScript.AIR)
+	bp.step_fluid_tick(BlockRegistryScript.AIR)
+
+	# Case 3: Water flowing over PADI_3 washes it away and emits PADI_LIAR + BIBIT_PADI (not raw PADI_3)
+	var w3 := Vector3i(9, 62, 7)
+	var crop_pos := Vector3i(10, 62, 7)
+	cm.set_block_world(Vector3i(10, 61, 7), BlockRegistryScript.TANAH_GARAPAN_BASAH)
+	cm.set_block_world(crop_pos, BlockRegistryScript.PADI_3)
+	cm.set_block_world(w3, BlockRegistryScript.AIR)
+	store.set_fluid_level(w3, 0)
+	bp.enqueue_fluid(w3, BlockRegistryScript.AIR)
+	bp.step_fluid_tick(BlockRegistryScript.AIR)
+
+	var b_obs: int = cm.get_block_world(lava_src)
+	var b_stone: int = cm.get_block_world(lava_flow)
+	var b_crop: int = cm.get_block_world(crop_pos)
+	var padi_liar_cnt: int = int(harvested.get(BlockRegistryScript.PADI_LIAR, 0))
+	var bibit_cnt: int = int(harvested.get(ItemCatalogScript.BIBIT_PADI, 0))
+	var raw_padi3_cnt: int = int(harvested.get(BlockRegistryScript.PADI_3, 0))
+
+	bp.queue_free()
+	cm.queue_free()
+	store.queue_free()
+
+	if b_obs != BlockRegistryScript.OBSIDIAN:
+		return "expected water into lava source to produce OBSIDIAN, got %d" % b_obs
+	if b_stone != BlockRegistryScript.BATU:
+		return "expected water into flowing lava to produce BATU, got %d" % b_stone
+	if b_crop != BlockRegistryScript.AIR:
+		return "expected water to wash PADI_3 and replace with AIR, got %d" % b_crop
+	if raw_padi3_cnt != 0:
+		return "raw PADI_3 must never be emitted on wash, got %d" % raw_padi3_cnt
+	if padi_liar_cnt != 2 or bibit_cnt != 1:
+		return "expected PADI_3 wash to emit 2 PADI_LIAR + 1 BIBIT_PADI, got %d + %d" % [padi_liar_cnt, bibit_cnt]
 	return "OK"
