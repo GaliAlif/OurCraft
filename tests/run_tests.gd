@@ -30,6 +30,7 @@ const TEST_FILES: Array[String] = [
 	"res://tests/test_v1_4_assets_and_catalog.gd",
 	"res://tests/test_mob_manager.gd",
 	"res://tests/test_block_meta_store.gd",
+	"res://tests/test_crop_manager.gd",
 ]
 
 

@@ -387,3 +387,57 @@ func _place_acacia_tree(blocks: PackedByteArray, lx: int, ground_y: int, lz: int
 			var ys: int = _set_in_chunk(blocks, lx + dx, crown_y, lz + dz, _Blocks.DAUN_AKASIA, false)
 			if ys > top_y: top_y = ys
 	return top_y
+
+
+static func get_tree_offsets(species: int, hsh: int = 0) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var h: int = absi(hsh)
+	var sp: int = clampi(species, 0, 2)
+
+	if sp == 1:
+		var trunk_h: int = 5 + ((h >> 15) % 3)
+		for dy in range(0, trunk_h):
+			out.append({"offset": Vector3i(0, dy, 0), "bid": _Blocks.KAYU_KELAPA, "overwrite": true})
+		var crown_dy: int = trunk_h - 1
+		out.append({"offset": Vector3i(0, crown_dy + 1, 0), "bid": _Blocks.DAUN_KELAPA, "overwrite": false})
+		for arm in range(4):
+			var dx: int = 1 if arm == 0 else (-1 if arm == 1 else 0)
+			var dz: int = 1 if arm == 2 else (-1 if arm == 3 else 0)
+			out.append({"offset": Vector3i(dx, crown_dy + 1, dz), "bid": _Blocks.DAUN_KELAPA, "overwrite": false})
+			out.append({"offset": Vector3i(dx * 2, crown_dy, dz * 2), "bid": _Blocks.DAUN_KELAPA, "overwrite": false})
+			if ((h >> (18 + arm)) & 1) == 1 or arm == 0:
+				out.append({"offset": Vector3i(dx, crown_dy, dz), "bid": _Blocks.BUAH_KELAPA, "overwrite": false})
+		return out
+
+	if sp == 2:
+		var trunk_h: int = 4 + ((h >> 15) % 2)
+		for dy in range(0, trunk_h):
+			out.append({"offset": Vector3i(0, dy, 0), "bid": _Blocks.KAYU_AKASIA, "overwrite": true})
+		var crown_dy: int = trunk_h - 1
+		for dz in range(-2, 3):
+			for dx in range(-2, 3):
+				if absi(dx) == 2 and absi(dz) == 2:
+					continue
+				out.append({"offset": Vector3i(dx, crown_dy + 1, dz), "bid": _Blocks.DAUN_AKASIA, "overwrite": false})
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				if dx == 0 and dz == 0:
+					continue
+				out.append({"offset": Vector3i(dx, crown_dy, dz), "bid": _Blocks.DAUN_AKASIA, "overwrite": false})
+		return out
+
+	# Species 0: Tropis
+	var trunk_h: int = 4 + ((h >> 15) % 3)
+	for dy in range(0, trunk_h):
+		out.append({"offset": Vector3i(0, dy, 0), "bid": _Blocks.KAYU_TROPIS, "overwrite": true})
+	var crown_dy: int = trunk_h - 1
+	for dy in range(-1, 2):
+		var rad: int = 2 if dy < 1 else 1
+		for dz in range(-rad, rad + 1):
+			for dx in range(-rad, rad + 1):
+				if rad == 2 and absi(dx) == 2 and absi(dz) == 2:
+					continue
+				if dx == 0 and dz == 0 and dy <= 0:
+					continue
+				out.append({"offset": Vector3i(dx, crown_dy + dy, dz), "bid": _Blocks.DAUN_TROPIS, "overwrite": false})
+	return out
